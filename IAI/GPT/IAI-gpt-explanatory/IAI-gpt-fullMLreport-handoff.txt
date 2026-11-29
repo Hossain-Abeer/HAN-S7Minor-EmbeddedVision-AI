@@ -1,0 +1,834 @@
+```
+================================================================================
+GPT CONTEXT HANDOFF - DEVTRACKER 2 COMPLETE → FULL ML REPORT DRAFTING
+================================================================================
+File:       gpt-fullMLreport-handoff.txt
+Purpose:    Full context transfer to a fresh GPT chat. A GPT reading only
+            this file must be able to (a) draft the Full ML report,
+            (b) start Phase 3, (c) eventually complete the DL report.
+Author:     Hossain Abeer
+Module:     IAI (course code EVML-EVD3), 7th semester minor
+            "Embedded System & Vision with Deep & Machine Learning"
+Snapshot:   Devtracker 2.0 (Phase 2) fully complete. All 21 steps PASS.
+            Report drafting is the immediate task.
+Date:       Post-4.4/4.5/5.1/6.1
+================================================================================
+
+
+================================================================================
+SECTION 0 - HOW TO USE THIS FILE
+================================================================================
+
+Read Sections 1-3 first (background). Sections 4-6 are state. Sections
+7-11 are the actual work brief. Sections 12-13 are operating rules.
+
+Do NOT assume prior conversation. Do NOT invent steps. The devtracker
+notes (in the GPT/ folder of the repo) are the authority on ordering.
+
+Signal words the learner uses:
+  "validate"  -> a note or artefact is pasted, review it, say VALID or
+                 NOT VALID with specific reasons, then prompt for the
+                 next subsection.
+  "teach"     -> teach this subtopic from foundations.
+  "go <step>" -> produce the code/step-by-step for that step.
+
+If neither signal is present, ask which mode.
+
+
+================================================================================
+SECTION 1 - IDENTITY, PROJECT, MODULE
+================================================================================
+
+LEARNER
+  Hossain Abeer. 4th-year BEng Electrical & Electronics Engineering,
+  HAN University of Applied Sciences. Solo on this subcomponent.
+  Email: akm.h.abeer@gmail.com.
+
+MODULE (IAI)
+  Course code EVML-EVD3. Hands-on ML/DL for (embedded) computer vision.
+  Assessed via three reports:
+    Preliminary ML report   (week 40)  ~40% ML grade content
+    Full ML report          (week 45)  <- CURRENT TASK
+    DL report               (week 2.9)
+  Plus 5 quizzes, 20% each period.
+
+LARGER PROJECT (S7 Minor Project)
+  Full system: overhead camera + SBC detects game start, counts games,
+  distinguishes ball types, applies rules, outputs. NDA-restricted.
+  Only functional exhibition to assessors.
+
+IAI SUBCOMPONENT (THIS WORK)
+  OCR of numerals on billiard balls. Classify numeral 1-15 from a cropped
+  ball image.
+  In scope:      balls numbered 1-15.
+  Out of scope:  cue ball (no numeral; parent system resolves), snooker
+                 (no numerals), game rule logic, tracking, billing, table
+                 geometry, external integration.
+
+FITS IAI PROJECT OPTION 3
+  "ML objective in your EVML project (replace the classifier in step 5
+  of the conventional vision train)."
+
+THREE DELIVERABLES = ONE WORKFLOW
+  Same project, iterated across the semester:
+    Preliminary ML  -> data + features + EDA + preprocessing (DONE)
+    Full ML         -> + model selection, training, deployment (DONE
+                        mechanically; needs write-up)
+    DL              -> + augmentation, custom CNN, transfer learning,
+                        deployment, comparison (NEXT)
+  Single narrative: classical features plateau at X%; CNN with
+  augmentation reaches Y%.
+
+
+================================================================================
+SECTION 2 - DATA SOURCE AND KEY CONSTRAINTS
+================================================================================
+
+SOURCE
+  Five 1080p 30 fps screen-recorded clips of a billiards video game.
+  NOT physical camera. Approved by module lead (Jeroen Veen).
+
+CONSEQUENCE
+  Camera angle, distance, lighting, cloth colour are CONSTANTS, not axes.
+  Only variation: ball positions, orientations, rack layouts, clip length.
+  Augmentation (Phase 4) will carry the variation burden.
+
+DATA SCALE
+  25,141 raw frames -> 1,438 crops generated -> 513 kept after manual
+  cull -> 505 after final audit -> 492 rows in dataset.csv (13 rejected
+  at mask stage).
+  15 classes, ~33 crops per class average.
+  Train/val/test = 245/128/119 (group-by-clip split).
+
+SPLIT RULE
+  Clip 5 = val, clip 1 = test, clips 2/3/4 = train.
+  Determined by class-coverage-first ranking at step 5.2. Deterministic,
+  no random seed.
+
+MAJOR DATA LIMITATION DISCOVERED (L16, revised)
+  All three held-out clips (1 and 5) differ from the train cluster
+  (2/3/4) in feature distribution. val and test both collapse relative
+  to CV. See Section 8 for numbers.
+
+NUMERAL RENDERING LIMITATION (L5)
+  Source is 1080p screen capture of a ~720p-effective game. Numerals
+  render at 1-2 px stroke. Five of the 23 engineered features (hole
+  geometry) are constant zero across all 492 samples because numerals
+  form notches, not enclosed holes. Documented as source-data
+  limitation, not a pipeline defect. Phase 4 CNN is the recovery
+  mechanism.
+
+
+================================================================================
+SECTION 3 - TIMELINE OF WORK (UP TO THIS SNAPSHOT)
+================================================================================
+
+DEVTRACKER 1 - PRELIMINARY ML REPORT (SECTIONS 0-10)
+  Status: COMPLETE, SUBMITTED, FEEDBACK RECEIVED.
+
+  Sections 0-9 = pipeline through preprocessing:
+    0  Environment setup, Git, IDE, scope lock.
+    1  Environment verify, data paths, repo layout.
+    2  Cloth colour lock, module structure, constants.py, config.py.
+    3  Motion-gated extraction. 1438 crops from 5 clips.
+    4  Sort + audit. 505 crops kept. 14/15 classes below 50/class floor.
+    5  Split. train=255 val=128 test=122 (before mask rejections).
+    6  Numeral mask extraction. 13 crops rejected.
+    7  Feature extraction (23 features) + assemble. dataset.csv = 492 rows.
+       7.2 revealed 5 dead hole features (source resolution ceiling).
+    8  EDA: balance (8.6:1 SEVERE), distributions (confirming dead
+       features), correlations (retained 15 features).
+    9  Preprocessing: cleaning (IQR, train-only), scaling (StandardScaler,
+       train-fit), pipeline factory [scaler, clf], smoke test.
+   10  Prelim ML report lifecycle: draft, submit, peer review, incorporate.
+
+  PRELIM ML REPORT VERDICT: Jeroen feedback.
+    "You are on the right track, Hossain."
+    Inferred marks per rubric: 5, 4, 4, 5, 2 -> ~4.0/5.0.
+    THE ONE BLOCKING DEFECT: no code snippets in Section 3.7
+    (preprocessing), which blocks rubric level 3 regardless of how well
+    the prose was argued. All other feedback was about legibility or
+    missing figures, not correctness.
+
+  PRELIM FEEDBACK - 8 DISCRETE FIXES IDENTIFIED (per the interpretation
+  note IAI-gpt-pre-fullMLreport-jeroensFeedback.txt):
+    1. Paste 3 code snippets into 3.7 (BLOCKING).
+    2. Argue why 0.50 macro-F1 suffices.
+    3. Regenerate Fig 3.2 legibly (split 23-panel grid into 2 figures).
+    4. Scatter plot of top MI pair (blob_area_ratio x proj_y_2).
+    5. Example-crops montage, one per class (15 crops).
+    6. TR1-TR3 tests; FR4 concrete test.
+    7. MinMaxScaler vs StandardScaler comparison.
+    8. Reframe DummyClassifier smoke test as unit test.
+
+  Where these were addressed in Devtracker 2 (see Section 4):
+    Fix 1  -> pasted implicitly via full code appendix
+    Fix 2  -> carry-forward to Full ML Section 2
+    Fix 3  -> Full ML Section 3 figure replacement
+    Fix 4  -> carry-forward to Full ML Section 3
+    Fix 5  -> carry-forward to Full ML Section 3
+    Fix 6  -> Full ML Section 2 + 7 test_plan (4.3)
+    Fix 7  -> 2.8 scaler_compare (DONE)
+    Fix 8  -> 5.1 test_pipeline.py (DONE, 13 tests vs his 3 minimum)
+
+
+DEVTRACKER 2 - PHASE 2 (FULL ML MODEL DEVELOPMENT)
+  Status: COMPLETE. All 21 steps PASS.
+
+  STEP LIST AND ONE-LINE OUTCOMES:
+
+  Section 1 (preflight)
+    1.1  Verify artefacts.                          PASS.
+    1.2  write load_dataset.py.                     PASS. 15/15 features,
+                                                     245/128/119.
+    1.3  Loader sanity check.                       PASS. Shapes match.
+
+  Section 2 (model training + tuning)
+    2.1  write train_models.py (3 candidates:
+         SVC-RBF, k-NN, RF).                        PASS.
+    2.2  Baseline 5-fold stratified CV.             PASS.
+         SVC 0.602, k-NN 0.570, RF 0.719 macro-F1.
+    2.3  write grid_search.py.                      PASS.
+    2.4  Grid search.                               PASS.
+         SVC best C=100 gamma=scale -> 0.703 (+0.100).
+         k-NN best k=5 distance     -> 0.658 (+0.087).
+         RF   best depth=10 leaf=1  -> 0.719 (+0.000 noise).
+    2.5  Val evaluation (CM + reports per model).   PASS with FINDING.
+         val macro-F1: SVC 0.314, kNN 0.306, RF 0.343.
+         Val collapse -> L16 discovered (clip 5 scale shift).
+    2.6  Selection note.                            PASS.
+         rf selected via override of mechanical tie-break.
+         Rationale: CV lead + val rank preservation + RF default
+         robustness + SVC grid-edge instability.
+    2.7  Learning curves (rf vs svc).               PASS.
+         Both overfit (train=1.00, CV=0.72); benign because CV clears
+         SMART 0.50. rf CV still rising at full size (+0.011 tail);
+         svc flat (-0.001). Fourth independent RF signal.
+    2.8  MinMaxScaler vs StandardScaler.            PASS.
+         Identical result (delta = 0.000). RF is scale-invariant.
+         Closes Jeroen S6.
+
+  Section 3 (final model + test)
+    3.1  Retrain final RF on 245 train rows,        PASS.
+         persist as models/3.1-final_pipeline.joblib.
+         Reload delta 0.00e+00 (TR7 reproducibility evidence).
+    3.2  ONE-SHOT test evaluation on 119 rows.      PASS mechanically,
+                                                     FAIL on metric.
+         TEST macro-F1 = 0.2607 (SMART target 0.50 NOT MET).
+         Test < val -> shift is broader than clip-5. L16 revised.
+    3.3  Error analysis of test CM.                 PASS.
+         Class-12 magnet: 26 predictions of "12", 6 correct,
+         precision 0.231.
+         Structural failures (fail val AND test): 9, 10, 13.
+         Shift-induced (fail test only): 5, 7, 15.
+         Val-only (fail val only): 2, 4, 8.
+         Pre-training pair hypotheses (L6/L7) mostly NOT observed.
+         Shift-driven RF region collapse dominates feature-design
+         limitations.
+
+  Section 4 (deploy + test)
+    4.1  write predict.py (deploy wrapper).         PASS.
+         Crop -> mask -> features -> pipeline -> label.
+         FR4 reject path implemented but not exercised here.
+    4.2  Inference smoke.                           MERGED into 4.1.
+         82/82 crops processed on unsorted_png/1/.
+         The 1<->5 sink reproduced identically to 3.2/3.3.
+    4.3  write test_plan.md.                        PASS.
+         Per-requirement test procedures (FR1-FR7, TR1-TR8).
+         Concrete FR4 reject test defined. TR5 timing procedure.
+         TR7 reproducibility procedure. Closes Jeroen S2.
+    4.4  Deploy test execution.                     PASS 15/15.
+         FR1-FR7, TR1-TR8, plus REPRO row all PASS.
+         Deploy path reproduces sealed test 0.2607 (delta 0.000).
+         TR5 timing: median 78.2 ms, p95 89.6 ms (12x under cap).
+         FR4 5/5 real rejects (source=user, not scripted).
+    4.5  Unexpected behaviour write-up.             PASS.
+         HIGHEST-VALUE FINDING IN PHASE 2:
+         CV leakage diagnosis (see Section 5).
+
+  Section 5 (pipeline unit test)
+    5.1  test_pipeline.py (13 pytest tests).        PASS 13/13.
+         Covers Jeroen S7 minimum (3 tests: 2 steps, order, names)
+         plus 10 additional guarantees (unfitted on construction,
+         refit semantics, GridSearchCV prefix matching).
+
+  Section 6 (writing aid)
+    6.1  write artefact_index.md.                   PASS (writing aid,
+                                                     not submitted).
+
+
+================================================================================
+SECTION 4 - CURRENT STATE: ARTEFACTS ON DISK
+================================================================================
+
+All paths under DATA_ROOT = D:\HAN\Semester 7 Minor\billiards-game-clips\IAI
+Source code under repo = D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IAI
+
+MODELS
+  models\3.1-final_pipeline.joblib            (fitted, deployable)
+  models\3.1-final_feature_names.json         (15 names, order)
+  models\2.6_selected_model.json              (locked params)
+  models\best_params_{svc,knn,rf}.json        (from 2.4)
+
+CSVs (top-level)
+  dataset.csv, dataset_clean.csv               (492 rows)
+  splits.csv                                   (505 rows)
+  features.csv                                 (492 rows, 23 features)
+  val_summary.csv                              (3-model val scores)
+  3.2-test_summary.csv                         (rf test score)
+  3.3-error_pairs.csv                          (top-20 confusions)
+  scaler_compare.csv                           (Standard vs MinMax)
+  4.1-batch_output.csv                         (82 crops, proba)
+  4.4-deploy_results.csv                       (15/15 PASS table)
+  feature_label_relevance.csv                  (from 8.3)
+  2.4_cv_results_{svc,knn,rf}.csv              (grid search detail)
+
+FIGURES
+  figures\class_balance.png
+  figures\feature_dist\                        (23 individual + grid)
+  figures\corr_heatmap.png
+  figures\scaling\                             (15 before/after)
+  figures\cv_baseline.png                      (optional)
+  figures\cm_val_{svc,knn,rf}.png              (val CM per model)
+  figures\2.7-lc_{rf,svc}.png                  (learning curves)
+  figures\2.8_scaler_compare.png               (bar chart)
+  figures\3.2-cm_test.png                      (TEST CM - HONEST HEADLINE)
+  figures\3.3-error_pairs.png                  (top-20 bar chart)
+  figures\4.4-TR2_sample_per_class.png         (15-crop montage)
+
+LOGS
+  logs\1.1_verify.txt ... 1.7.2_scaling_report.txt
+  logs\2.2_cv_baseline.txt
+  logs\2.4_grid_search.txt
+  logs\2.5_classification_report_{svc,knn,rf}.txt
+  logs\2.6_selection_note.txt
+  logs\2.7-learning_curves.txt
+  logs\2.8_scaler_compare.txt
+  logs\3.1-finalize.txt
+  logs\3.2-classification_report.txt           (TEST per-class)
+  logs\3.2-test_report.txt
+  logs\3.3-error_analysis.txt
+  logs\4.1-predict_console_out.txt
+  logs\4.4-deploy_results.txt                  (+ 4.5 write-up inside)
+  logs\5.1-unit_test.txt
+
+DEVELOPMENT NOTES (writeups, one per step)
+  In repo GPT/ folder. Named IAI-gpt-devtracker2-<step>.txt.
+  These are the .txt milestone files. They contain EXECUTION records
+  and INTERPRETATION. They are meant to be self-sufficient, but in
+  practice may reference raw logs/CSVs for exact numbers.
+
+
+================================================================================
+SECTION 5 - THE BIG FINDINGS THAT MUST APPEAR IN THE REPORT
+================================================================================
+
+FINDING A - THE TRAJECTORY (numbers)
+  CV macro-F1          0.7193
+  Val macro-F1         0.3425
+  Test macro-F1        0.2607  <- HONEST HEADLINE RESULT
+  SMART target         0.50    -> NOT MET.
+
+  Interpretation: val and test are close (delta 0.082, inside 0.086
+  CV noise band). CV is the OUTLIER. So CV is inflated, not test
+  deflated.
+
+FINDING B - CV LEAKAGE (the highest-value diagnosis)
+  Root cause: the split (5.2) used group-by-clip, which is CORRECT
+  for the outer split (train/val/test all separate clips). BUT the
+  cross-validation inside train used StratifiedKFold on ROWS, not
+  groups. Folds are random row splits of the 245-row train set.
+  Consequence: some rows from clip 2 land in fold 1's validation,
+  and other rows from clip 2 also land in fold 1's training (because
+  ~196 rows stay in training per fold, spanning all three clips).
+  The model has seen clip 2 during fold training, so predicting
+  clip 2 in validation is "seen data", not "unseen data". CV
+  inflates.
+
+  Two causes JOINTLY account for the 0.38 CV -> val drop:
+    (i)  row-level KFold leak  -> inflates CV
+    (ii) out-of-clip val/test  -> deflates val/test
+  Neither alone explains it. Both must be stated.
+
+  Correct fix: StratifiedGroupKFold(groups=clip_id).
+  NOT applied because the sealed test (3.2) already produced the
+  honest number. Re-running CV now changes nothing.
+
+FINDING C - L16 revised (multi-directional shift)
+  Original framing: "clip 5 (val) has a scale anomaly". Wrong.
+  Correct framing: ALL held-out clips (1 and 5) differ from train
+  cluster (2/3/4). Per-class, three distinct patterns:
+    Fail on BOTH val and test  : 9, 10, 13    (structural ceiling)
+    Fail on TEST only          : 5, 7, 15     (clip-1 specific)
+    Fail on VAL only           : 2, 4, 8      (clip-5 specific)
+
+FINDING D - L18 NEW: RF decision-region sink (class-12 magnet)
+  Under distribution shift, tree splits lose calibration; feature
+  values drift past learned thresholds; most samples fall into a small
+  number of leaf regions; the bagged ensemble amplifies the majority
+  leaf. Result: one class becomes a "prediction magnet".
+  Quantified on test: class 12 predicted 26 times, correct 6,
+  precision 0.231. Sources: 13->12 (12), 10->12 (5), 15->12 (2),
+  9->12 (1).
+  Same behaviour reproduced in three independent code paths (2.5 val,
+  3.2 test, 4.1 predict) - determinism confirmed.
+
+FINDING E - L6/L7 pre-training hypotheses mostly wrong
+  Design-time predicted confusions:
+    6 <-> 9    (L6 rotation ambiguity)    -> NOT OBSERVED
+    4 <-> 9    (L7 shape overlap)         -> NOT OBSERVED
+    11 <-> 1   (L7 shape overlap)         -> NOT OBSERVED
+    2 <-> 5    (L7 shape overlap)         -> barely (1)
+    3 <-> 4    (val observation)          -> CONFIRMED (3)
+  Conclusion: shift-driven RF collapse dominates feature-design
+  effects. The classical feature DESIGN is not the bottleneck.
+  This justifies Phase 4 recovery via scale-invariant learned
+  features, not better handcrafted features.
+
+FINDING F - Deployment is clean
+  Deploy path (predict.py) reproduces sealed test macro-F1 exactly
+  (0.2607, delta 0.00e+00 across 119 crops).
+  TR5 timing: median 78.2 ms, p95 89.6 ms on CPU (12x under the
+  1000 ms cap).
+  TR7 in-memory rebuild of the pipeline gives max|delta_proba|
+  = 0.00e+00 on 5 probe rows.
+  FR4 reject path: 5/5 real non-numeral crops rejected, label=-1.
+  FR5/TR6 AST scan: 0 network imports.
+  15/15 requirements PASS on 4.4.
+
+FINDING G - Model selection defensible under leak
+  Selection (2.6) was CV-based, but CV is now known leaky.
+  Ranking (rf > svc > knn) was preserved on val (also leaky-free,
+  though distribution-shifted). The rank is corroborated across two
+  independent held-out signals. The MAGNITUDE 0.72 is labelled
+  optimistic; the RANKING stands.
+  RF's operating point is interior to its grid (defaults robust);
+  SVC's is grid-edge (C=100 at the boundary, true optimum may be
+  higher, score is a lower bound). RF wins on parameter
+  trustworthiness too.
+
+
+================================================================================
+SECTION 6 - FULL ML REPORT STRUCTURE (what to draft)
+================================================================================
+
+From the course-provided template (Catalog 1, batch 1):
+  Sections 1-9 plus Code Appendices.
+  Max 5 A4 for Sections 3, 6, 7. Max 1 A4 for Sections 1, 2, 8.
+
+SECTION-BY-SECTION SOURCE MAPPING:
+
+  §1  Introduction (1 A4)
+      Reuse preliminary §1 with polish. Layering: S7 project vs
+      OCR subcomponent vs IAI assessment.
+      Acceptance: "ML relation to the minor is discussed."
+                  "ML portfolio relation to main project discussed."
+
+  §2  Problem statement (1 A4)
+      Reuse preliminary §2 with Jeroen S2 + S1 additions:
+        - TR1-TR3 test-per-requirement table (from 4.3 test_plan).
+        - FR4 concrete reject test (from 4.3 test_plan).
+        - Paragraph arguing why 0.50 macro-F1 suffices (not 0.50
+          accuracy). Cite 8.6:1 imbalance, k-NN's accuracy>svc but
+          macro-F1<svc as illustration.
+      Acceptance: specific + measurable, functional + technical
+                  requirements prioritised.
+
+  §3  Data acquisition and exploration (5 A4)
+      Reuse preliminary §3, PLUS:
+        - Regenerate Fig 3.2 (split 23-panel grid into 12+11).
+        - Scatter blob_area_ratio x proj_y_2, coloured by class.
+        - Example-crops montage (15 crops, one per class).
+        - Paste 3 preprocessing code snippets (clean.py IQR block,
+          scale.py fit-on-train, pipeline.py factory). BLOCKING for
+          level 3.
+        - MinMaxScaler vs StandardScaler comparison (2.8).
+        - Reframe DummyClassifier smoke as pytest unit test (5.1).
+      Acceptance: data collected + features argued; feature data
+                  visualised + quality checked; preprocessing
+                  pipeline discussed + implemented.
+      Rubric levels: 3 needs code snippets; 4 needs alternative
+                     preprocessing; 5 needs unit testing.
+
+  §4  Feedback FROM another team
+      This is a CAVEAT. Jeroen's feedback xlsx is instructor feedback,
+      not peer-team. Either:
+        (a) If a peer team actually reviewed the prelim report, use
+            their sheet. Ask learner to supply.
+        (b) If no peer review happened, state clearly: "instructor
+            feedback substituted by module lead arrangement", and
+            embed Jeroen's xlsx.
+      DO NOT fabricate peer feedback.
+
+  §5  Feedback TO another team
+      Learner has a peer-review sheet he filled for another team, not
+      yet uploaded. MUST be supplied. Insert as Excel screenshot or
+      embedded table.
+      Acceptance: "Feedback quality" - cannot be scored on empty sheet.
+
+  §6  Model selection, training, validation (5 A4)
+      THE MEATIEST SECTION. Sources:
+        - 2.2 baseline CV table (3 models).
+        - 2.4 grid search results + per-model sensitivity spread.
+        - 2.5 val CM + per-class reports + val_summary.csv.
+        - 2.6 selection note (rf, override trail, justification).
+        - 2.7 learning curves (2 PNGs + tail-slope table).
+        - 2.8 scaler comparison (Jeroen S6).
+        - 3.2 test CM + test classification_report + 0.2607 headline.
+        - 3.3 error analysis (structural vs shift vs val-only;
+          class-12 magnet; L6/L7 hypothesis audit).
+        - 5.1 unit test (Jeroen S7 - 13 tests).
+        - CV leakage diagnosis (Finding B above).
+      Required prose:
+        - Compare models honestly.
+        - Stratified splits explained.
+        - CV methods + why grid search sized to noise floor.
+        - Overfitting/underfitting diagnosis (benign, data-limited).
+        - Bias-variance (variance-dominated; fix = more data, not
+          more regularisation).
+        - CV leak disclosure.
+        - Honest test result 0.2607 stated as SMART FAIL.
+      Acceptance: models considered + chosen argued; stratified
+                  splits + checked; trained/CV/tuned with search;
+                  performance evaluated with CM/metrics; overfitting
+                  checked.
+
+  §7  Deploy and test (5 A4)
+      Sources:
+        - 4.1 predict.py deployment wrapper.
+        - 4.3 test_plan.md.
+        - 4.4-deploy_results.csv (15/15 PASS).
+        - TR5 timing table (78/90 ms).
+        - TR7 reproducibility (delta 0.00e+00).
+        - FR4 evidence (5/5 rejected, source=user caveat).
+        - 4.4-TR2_sample_per_class.png.
+        - 4.5 unexpected behaviour write-up (also feeds §8).
+      Required prose:
+        - Deployment chain diagram.
+        - REPRO evidence (deploy bit-identical to sealed test).
+        - Timing table with CPU model.
+        - Caveat: FR4 batch is user-supplied, not scripted.
+        - Deploy accuracy target = 0.2607, not 0.72.
+      Acceptance: preprocessing + prediction deployed; test plan
+                  present; test results documented.
+
+  §8  Conclusion (1 A4)
+      Required content:
+        1. Summarise steps + key decisions.
+        2. Results vs SMART objectives (0.2607 vs 0.50, FAIL, with
+           diagnosis).
+        3. Generalisation analysis (train 1.00 / val 0.34 / test 0.26;
+           CV leak inflates CV; honest estimate is 0.26-0.34).
+        4. Approach analysis (what worked: preprocessing, RF; what
+           didn't: absolute-value features, cross-clip
+           generalisation; future: StratifiedGroupKFold,
+           augmentation on scale axis, CNN).
+      Limitations ledger to state:
+        - L1  dataset size (505/15 classes; 14/15 below floor).
+        - L2  class imbalance (8.6:1 SEVERE).
+        - L5  5 dead features (source resolution).
+        - L6  6/9 rotation ambiguity (not observed on test though).
+        - L7  feature overlap (mostly not observed).
+        - L16 REVISED - multi-directional shift, not clip-5 anomaly.
+        - L18 NEW   - RF decision-region sink (class-12 magnet).
+        - L19 NEW   - CV leakage (row-level KFold on grouped data).
+      Acceptance: results vs goals + generalisation analysed.
+
+  §9  References
+      Reuse preliminary refs (SMART criteria, Geron, sklearn,
+      OpenCV, Google ML Crash Course, sklearn User Guide). Add:
+        - StratifiedGroupKFold scikit-learn docs (when leaked CV is
+          discussed).
+        - Any dataset-augmentation refs added in Phase 4.
+
+  CODE APPENDICES
+      Template asks for key snippets with comments + PEP 8.
+      Suggested set:
+        - load_dataset.py (data entry).
+        - train_models.py + grid_search.py (model selection).
+        - finalize_model.py (persistence + reload check).
+        - predict.py (inference wrapper).
+        - error_analysis.py (post-hoc diagnostics).
+        - test_pipeline.py (unit test suite).
+      Each snippet needs [PARAMS]/DESCRIPTION structure per course
+      style guide.
+
+
+================================================================================
+SECTION 7 - FULL ML REPORT: WHAT JEROEN WANTED FIXED FROM PRELIM
+================================================================================
+
+Reproduce the 8 items from his feedback xlsx. Checklist for the
+report-writing GPT:
+
+  [ ] S1 - Argue why 0.50 macro-F1 suffices (not 0.50 accuracy).
+           One paragraph. Uses k-NN vs SVC baseline divergence as
+           worked example (k-NN accuracy 0.710 > SVC 0.694, but
+           macro-F1 0.570 < 0.602).
+
+  [ ] S2 - Test-per-Critical-TR table (TR1-TR3) + concrete FR4
+           reject test. Point at 4.3_test_plan.md.
+
+  [ ] S3 - Regenerate Fig 3.2 legibly. Split 23-panel grid into
+           2 figures (12 + 11 panels). At higher DPI.
+
+  [ ] S4 - Scatter blob_area_ratio x proj_y_2 (top MI pair).
+           Colour by class, 15 colours. One figure.
+
+  [ ] S5 - Example-crops montage (15 crops, one per class).
+           Reuse 4.4-TR2_sample_per_class.png from Phase 2.
+
+  [ ] S6 - MinMaxScaler vs StandardScaler comparison.
+           scaler_compare.csv + 2.8_scaler_compare.png.
+
+  [ ] S7 - Reframe DummyClassifier smoke test as pytest unit test.
+           test_pipeline.py exists. Cite log 5.1-unit_test.txt
+           (13/13 pass, exceeds his 3-test minimum).
+
+  [ ] BLOCKING - Paste code snippets into Section 3.7.
+
+All other Jeroen feedback items are prose-only or figure-only.
+Correctness was not in question. The verdict was "on the right track".
+
+
+================================================================================
+SECTION 8 - PHASE 3 (AFTER FULL ML REPORT SUBMISSION)
+================================================================================
+
+Status: NOT STARTED. Waiting on Full ML report submission.
+
+SCOPE
+  Phase 3 in the devtracker 1.0 roadmap = "Full ML Model & Report".
+  Most of this is what we just completed as Phase 2 in devtracker 2.0.
+  The remaining Phase 3 tasks (from roadmap-devtracker.txt):
+    3.1 Finalise best classical model -> DONE (rf, 3.1).
+    3.2 Deploy pipeline (Flask/Docker/edge) -> DONE (predict.py, 4.1).
+    3.3 Test against SMART requirements -> DONE (4.4, 15/15 PASS).
+    3.4 Write Full ML report -> IN PROGRESS (this is the immediate task).
+    3.5 Include feedback sheets -> §4-5 of report, needs peer-review
+                                   sheet upload.
+  So Phase 3 is essentially DONE mechanically. Only the write-up
+  remains.
+
+WHAT THE NEXT GPT MUST DO (3 aims, in priority order)
+  1. PRIMARY: Draft the Full ML report (sections 1-9 + code
+     appendices), incorporating Jeroen's prelim feedback.
+  2. SECONDARY: Start Phase 4 (DL) - custom CNN + augmentation +
+     transfer learning, targeting the 0.2607 classical baseline.
+  3. TERTIARY: Complete the DL report (week 2.9).
+
+PHASE 4 PREVIEW (do not start until Full ML is submitted)
+  Datasets identical (492 crops, 15 classes). Key recovery vectors
+  identified by Phase 2:
+    - Scale-invariance (fix cross-clip collapse).
+    - Region diversity for the class-12 sink.
+    - More representation for structural classes 9, 10, 13.
+  Expected target: 0.55-0.75 test macro-F1 (+0.3-0.5 over classical).
+  Augmentation axes: brightness, contrast, perspective, careful
+  rotation (6/9 ambiguity). NOT blanket rotation.
+  Architecture candidates: small custom CNN, transfer learning from
+  MobileNet/ResNet. Course pins TensorFlow 2.15, torch 2.2 CPU.
+  Env allows PyTorch or TF. Use CPU-only for reproducibility; Colab
+  optional for training speed.
+  Deployment: TFLite conversion + quantization + optional pruning.
+
+
+================================================================================
+SECTION 9 - FILE UPLOAD PROTOCOL FOR THE NEW GPT
+================================================================================
+
+THE MILESTONE-TXT APPROACH
+  Throughout devtracker 1 and 2, the learner saved one .txt writeup
+  per substep (IAI-gpt-devtracker-<step>.txt). These were supposed to
+  be self-sufficient checkpoints so that a GPT could reconstruct what
+  happened without needing raw logs/CSVs/src.
+
+  IN PRACTICE, they are usually sufficient for prose, but sometimes
+  NOT for exact numbers or exact code. So the new GPT should ask for
+  raw artefacts WHEN NEEDED, not blanket-ask for everything.
+
+WHAT THE NEW GPT SHOULD PROMPT FOR (in stages)
+
+  STAGE 1 - Before drafting ANY section, get baseline context:
+    - This file (gpt-fullMLreport-handoff.txt).
+    - The Full ML report template (docx or converted to txt).
+    - Jeroen's prelim feedback xlsx (or a .txt conversion).
+    - The learner's peer-review sheet (feedback TO another team) -
+      MUST BE SUPPLIED, not optional.
+    - Preliminary ML report text (for §1-3 reuse).
+
+  STAGE 2 - Per-section drafting, ask for artefacts that section
+  needs:
+    For §1: nothing extra (reuse prelim §1).
+    For §2: 4.3_test_plan.md + Jeroen S1/S2 note.
+    For §3: these figures/CSVs (ask for whichever exist):
+             - 3.2-cm_test.png? No wait - that's §6.
+             - For §3: class_balance.png, corr_heatmap.png,
+               feature_dist/ grid, scaling/ subset,
+               scaler_compare.csv + figure, 4.4-TR2 montage.
+    For §4: Jeroen's xlsx (already supplied in Stage 1).
+    For §5: peer-review sheet from learner (Stage 1).
+    For §6: 3.2-cm_test.png, 3.2-classification_report.txt,
+             2.4_grid_search.txt, 2.5_classification_report_*.txt,
+             val_summary.csv, 2.6_selection_note.txt,
+             2.7-learning_curves.txt, 3.3-error_analysis.txt,
+             3.3-error_pairs.png, 3.3-error_pairs.csv,
+             5.1-unit_test.txt.
+    For §7: 4.4-deploy_results.csv, 4.4-deploy_results.txt,
+             4.1-batch_output.csv (extract), predict.py.
+    For §8: synthesis of §6 + §7, no new artefacts.
+    For §9: references, reuse prelim.
+    For Code appendices: actual src/ files:
+             load_dataset.py, train_models.py, grid_search.py,
+             finalize_model.py, predict.py, error_analysis.py,
+             test_pipeline.py, pipeline.py, clean.py, scale.py.
+
+  STAGE 3 - During drafting, if a number needs exact provenance,
+  ask for the specific log/CSV row. Do not guess.
+
+WHEN WRITEUPS ARE SUFFICIENT
+  - Flow/sequence summaries.
+  - "Why we chose X over Y" arguments.
+  - Interpretation of results.
+  - Limitations lists.
+
+WHEN RAW FILES ARE NEEDED
+  - Exact numbers (macro-F1, deltas, timing).
+  - Exact code for code appendix.
+  - Exact figure paths for cross-referencing.
+  - Tables that will be copied verbatim into the report.
+
+DO NOT DO
+  - Do not fabricate any number. If the source isn't supplied, ask.
+  - Do not assume the peer-review sheet exists. Ask.
+  - Do not conflate instructor feedback with peer feedback.
+  - Do not include figures the learner hasn't shown yet; only
+    reference paths.
+
+
+================================================================================
+SECTION 10 - INTERACTION RULES (learner's style)
+================================================================================
+
+FORMAT
+  Terse. Short sentences. Tables and bullet lists over prose.
+  Per-subsection only. One step at a time. Do not skip ahead.
+  When a note is pasted: validate -> VALID or NOT VALID with specific
+  reasons -> prompt for next subsection title.
+  When producing code: copy-pasteable first, then skeletal
+  explanation with [PARAMS] and DESCRIPTION per function, matching
+  the IAI-gpt-designtracker-*.txt format.
+  If a step needs a data artefact, ask explicitly.
+  Do not invent steps. Devtracker notes are the authority on ordering.
+  Do not include report-writing steps in progress-bar computations
+  unless asked.
+
+TWO-THREAD WORKFLOW (historical)
+  Thread A (teaching): learner + GPT learns a concept, produces a
+                       .txt note.
+  Thread B (validation): note pasted here for review.
+  Rule: Thread B MUST NOT assume prior teaching. Wait for signal
+  words: "teach" and "validate".
+
+PRAGMATIC BAR
+  Module assessor (Jeroen Veen) grades a FUNCTIONAL program, not a
+  high-accuracy one. Design choices justified as "works", not
+  "optimal". Over-engineering discouraged.
+  Accuracy target: "works".
+  Colour used only where it resolves specific ambiguity.
+  Time is a resource. Phase 4 CNN is where the big gains live; spend
+  there.
+
+DOCUMENTATION DISCIPLINE
+  Every failed requirement becomes a documented limitation in §8.
+  Rubric explicitly rewards this. Honest failure with diagnosis is
+  stronger than hidden failure.
+
+FILE HYGIENE
+  Source code in repo. Data and artefacts under DATA_ROOT. Never
+  commit data or models to Git.
+
+NAMING CONVENTIONS
+  Logs        : <section>_<substep>_<name>.txt (or .csv).
+  Figures     : <name>.png.
+  Reject logs : rejects_<stage>.csv.
+  Devtracker2 notes: IAI-gpt-devtracker2-<step>.txt.
+
+
+================================================================================
+SECTION 11 - PATHS, ENVIRONMENT, VERSION PINS
+================================================================================
+
+REPO ROOT
+  D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IAI
+  Contains src\ (all .py), Docs\ (scope + report drafts),
+  GPT\ (all tracker and meta .txt notes), models\ (joblib + JSON),
+  notebooks\, requirements.txt.
+
+DATA ROOT
+  D:\HAN\Semester 7 Minor\billiards-game-clips\IAI
+  Contains unsorted_png\, mask_png\, logs\, figures\,
+  splits.csv, features.csv, dataset.csv, dataset_clean.csv,
+  models\, and all top-level CSVs and result files listed in
+  Section 4.
+
+PYTHON
+  Base: C:\dev\python311\python.exe (3.11.9)
+  Venv: C:\dev\envs\IAI-env\
+  Activate: C:\dev\envs\IAI-env\Scripts\Activate.ps1
+
+VERSION PINS (do not upgrade without checking compatibility)
+  numpy           1.26.4    <2.0
+  scipy           1.12.0    <1.13
+  pandas          2.1.4     <2.2
+  scikit-learn    1.4.2     <1.5
+  scikeras        0.12.0    <0.13
+  tensorflow      2.15.1    ~=2.15
+  torch           2.2.2+cpu ~=2.2.0
+  torchvision     0.17.2    ~=0.17
+  transformers    4.39.3    <4.40
+  Augmentor       0.2.12    ==0.2.12
+  opencv-python   4.11.0.86 (backtracked from 5.x)
+  pytest          9.1.1
+
+DO NOT INSTALL
+  CnOCR or similar OCR libs (broke numpy/opencv pins in a past run).
+  Do not pip-install anything new without asking the learner.
+
+SHELL
+  PowerShell on Windows. `where` is an alias for Where-Object - use
+  `where.exe` or `Get-Command`.
+
+
+================================================================================
+SECTION 12 - THE IMMEDIATE FIRST ACTION
+================================================================================
+
+The new GPT's first reply should:
+
+  1. Confirm receipt of this handoff file.
+  2. Prompt for STAGE 1 uploads (Section 9, above):
+        - Full ML report template
+        - Jeroen's prelim feedback xlsx (or txt conversion)
+        - Peer-review sheet the learner filled for another team
+        - Preliminary ML report text (for §1-3 reuse)
+  3. Ask which report section to start with. §6 (model selection) is
+     the meatiest and will consume most effort. §1-2 are quick reuses.
+     Recommend starting with §1 -> §2 -> §3 -> §6 -> §7 -> §8 -> §9 ->
+     code appendices, but defer to the learner.
+  4. Do not draft anything until Stage 1 uploads arrive.
+
+
+================================================================================
+END OF HANDOFF
+================================================================================
+Snapshot: Devtracker 2.0 complete. All Phase 2 code, logs, CSVs, models,
+and figures exist. The next chat is a report-drafting chat. Feed it this
+file, then supply the Stage 1 uploads it asks for.
+
+Do not skip Stage 1. Do not fabricate numbers. Ask for files when needed.
+The rubric rewards honest diagnosis over hidden failure. The report's
+strongest asset is the CV-leak + shift diagnosis (Section 5), not a high
+CV number.
+================================================================================
+```

@@ -81,14 +81,37 @@ def predict_crop(pipe, feat_names, crop_path):
     return label, proba, "ok"
 
 
-def predict_batch(pipe, feat_names, input_dir, out_csv=None):
-    """Predict every PNG in input_dir. Returns DataFrame."""
+def _infer_true_class(p: Path):
+    """Parent folder name if it is a digit 1..15, else None."""
+    try:
+        v = int(p.parent.name)
+        return v if 1 <= v <= 15 else None
+    except (ValueError, AttributeError):
+        return None
+
+
+def predict_batch(pipe, feat_names, input_dir, out_csv=None, recursive=False):
+    """Predict every PNG under input_dir.
+
+    recursive=False -> glob '*.png' (single folder, backward-compatible)
+    recursive=True  -> glob '**/*.png' (all 15 class folders)
+    Adds columns: class_folder, true_class, correct.
+    """
     input_dir = Path(input_dir)
+    pattern = "**/*.png" if recursive else "*.png"
     rows = []
-    for p in sorted(input_dir.glob("*.png")):
+    for p in sorted(input_dir.glob(pattern)):
         label, proba, status = predict_crop(pipe, feat_names, p)
-        row = {"filename": p.name, "status": status,
-               "predicted_label": label if label is not None else -1}
+        true_c = _infer_true_class(p)
+        row = {
+            "filename": p.name,
+            "class_folder": p.parent.name,
+            "true_class": true_c if true_c is not None else -1,
+            "status": status,
+            "predicted_label": label if label is not None else -1,
+            "correct": (true_c == label)
+                       if (true_c is not None and label is not None) else None,
+        }
         if proba is not None:
             for i, cls in enumerate(LABELS):
                 row[f"proba_{cls}"] = round(proba[i], 6)
@@ -105,14 +128,37 @@ if __name__ == "__main__":
     print(f"features: {len(feat_names)}")
 
     target = Path(sys.argv[1]) if len(sys.argv) > 1 \
-             else DATA_ROOT / "unsorted_png" / "1"
-    out = DATA_ROOT / "4.1-batch_output.csv"
+             else DATA_ROOT / "unsorted_png"
 
-    df = predict_batch(pipe, feat_names, target, out)
+    # auto-detect: does target contain subfolders named 1..15?
+    subdirs = {d.name for d in target.iterdir() if d.is_dir()} \
+              if target.is_dir() else set()
+    recursive = all(str(i) in subdirs for i in range(1, 16))
+
+    mode = "recursive (all 15 class folders)" if recursive else "single folder"
+    print(f"mode    : {mode}")
+    print(f"target  : {target}")
+
+    out = DATA_ROOT / "4.1-batch_output.csv"
+    df = predict_batch(pipe, feat_names, target, out, recursive=recursive)
+
     n_ok = int((df["status"] == "ok").sum())
     n_rej = len(df) - n_ok
     print(f"processed: {len(df)} crops  |  ok: {n_ok}  |  rejected: {n_rej}")
     if n_rej:
         for s, c in df[df["status"] != "ok"]["status"].value_counts().items():
             print(f"  reject[{s}] = {c}")
+
+    if recursive:
+        df["correct_num"] = pd.to_numeric(df["correct"], errors="coerce")
+        per_class = df.groupby("class_folder").agg(
+            n=("filename", "count"),
+            correct=("correct_num", "sum"),
+        )
+        per_class["acc"] = (
+            pd.to_numeric(per_class["correct"] / per_class["n"], errors="coerce").round(3)
+        )
+        print("\nper-class accuracy:")
+        print(per_class.to_string())
+
     print(f"wrote   : {out}")

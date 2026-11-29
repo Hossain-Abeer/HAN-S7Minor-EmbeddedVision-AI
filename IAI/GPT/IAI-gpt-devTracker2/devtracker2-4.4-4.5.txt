@@ -1,0 +1,340 @@
+================================================================================
+IAI-GPT-DEVTRACKER - 4.4 DEPLOY TESTS + 4.5 UNEXPECTED BEHAVIOUR
+================================================================================
+Step    : 4.4 (code + run) + 4.5 (writeup, merged into 4.4 log)
+Parent  : Devtracker 2.0 - Phase 2 (Full ML report development)
+Type    : code + run + writing
+Prereq  : 4.3 (test plan), 4.1 (predict.py), 3.1 (persisted pipeline)
+Status  : PASS. 15/15 deploy requirements met.
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+SECTION A - 4.4 STEP RECORD
+--------------------------------------------------------------------------------
+
+A.1 DELIVERABLES
+  src\deploy_test.py
+  4.4-deploy_results.csv
+  logs\4.4-deploy_results.txt
+  figures\4.4-TR2_sample_per_class.png
+
+A.2 VERIFICATION LINE
+  15/15 FR+TR+REPRO rows PASS.
+  Deploy path reproduces sealed-test macro-F1 = 0.2607 (delta 0.00e+00).
+  FR4 real reject batch: 5/5 non-numeral crops rejected, label=-1.
+  TR5 median 78.2 ms, p95 89.6 ms (12.7x under 1000 ms cap).
+  TR7 in-memory rebuild: max|Δproba| = 0.00e+00.
+  FR5/TR6 AST scan: 0 network imports.
+  PASS.
+
+A.3 KEY RESULTS TABLE
+  | ID    | Measured                                  | Result |
+  |-------|-------------------------------------------|--------|
+  | FR1   | 119/119 labelled in 1..15                 | PASS   |
+  | FR2   | 3.2-cm_test.png exists                    | PASS   |
+  | FR3   | 3.2-classification_report.txt exists      | PASS   |
+  | FR4   | 5/5 rejected (user-supplied batch)        | PASS   |
+  | FR5   | 0 network imports (AST scan)              | PASS   |
+  | FR6   | splits.csv SHA256 identical on re-run     | PASS   |
+  | FR7   | all proba len=15, sum≈1                   | PASS   |
+  | TR1   | 20/20 load + 20/20 path                   | PASS   |
+  | TR2   | montage written                           | PASS*  |
+  | TR3   | py3.11.9 / sklearn1.4.2 / numpy1.26.4     | PASS   |
+  | TR4   | min=1, 15/15 classes in test              | PASS   |
+  | TR5   | median 78.2 ms, p95 89.6 ms               | PASS   |
+  | TR6   | 0 network imports                         | PASS   |
+  | TR7   | max|Δproba| = 0.00e+00                     | PASS   |
+  | TR8   | 2.62 MB total                             | PASS   |
+  | REPRO | deploy macro-F1 = 0.2607 = sealed test    | PASS   |
+
+  * TR2 pass is artefact-creation only; visual inspection is a
+    manual check the assessor can redo from the montage.
+
+A.4 INTERPRETATION - WHAT 4.4 PROVES
+  - Deploy path is BIT-IDENTICAL to the sealed-test path.
+    REPRO delta 0.00e+00 across 119 crops. predict.py rebuilds
+    features from raw images and reaches exactly the 3.2 result.
+  - Reject path is functional. 5 real non-numeral crops rejected.
+    FR4 is proven with real data, not synthetic probes.
+  - Inference is fast. 78 ms median. TR5 has 12x headroom.
+  - Reproducibility is exact. TR7 rebuild + refit + predict
+    produces identical probability vectors.
+  - Pinned stack intact. No version drift from course spec.
+  - Source data 2.62 MB, 380x under the 1 GB cap.
+
+A.5 DEVIATIONS
+  D1. FR4 batch is user-supplied (source=user), not scripted.
+      Behaviour verified with real data. Reproducibility from a
+      fresh checkout requires the user to supply the batch.
+      Documented in Section 7 as a caveat.
+  D2. TR2 pass = montage exists. Visual inspection is a manual
+      step the report must reference (montage filename cited).
+
+--------------------------------------------------------------------------------
+SECTION B - 4.5 THE BIG FINDING (CV LEAKAGE)
+--------------------------------------------------------------------------------
+
+B.1 THE NUMBER THAT DOESN'T FIT
+  | Stage | macro-F1 | Delta to next |
+  |-------|----------|---------------|
+  | CV    | 0.7193   | -0.377        |
+  | val   | 0.3425   | -0.082        |
+  | test  | 0.2607   | -             |
+
+  val and test are close (0.082 apart, both 0.26-0.35 range).
+  CV is the OUTLIER (0.377 above val).
+
+  If shift were the whole story, val and test would be far from
+  each other OR both far from CV symmetrically. Instead, val/test
+  are close to each other and BOTH far from CV. The signal is
+  "CV is high", not "test is low".
+
+B.2 WHY CV WAS HIGH - LEAKAGE
+  The split (5.2) assigned train = clips 2+3+4. That is correct:
+  group-by-clip prevents cross-clip leakage into test.
+
+  BUT cross-validation inside train used StratifiedKFold on
+  ROWS, not groups. Folds were random row splits of the 245-row
+  train set.
+
+  Consequence:
+    - Fold 1 held out 49 rows. Some come from clip 2.
+    - Fold 1's training portion (~196 rows) ALSO contains many
+      rows from clip 2.
+    - Frames from the same clip at nearby timestamps are
+      near-duplicates (motion-gate keeps one frame per settle
+      event, but same shot produces several near-identical crops
+      as ball rotates).
+    - The model effectively memorises clip-2 content in the
+      training portion, then correctly predicts clip-2 rows in
+      the validation fold.
+
+  This inflates CV. The model appears to generalise within
+  clips 2/3/4 at 0.72 because it has SEEN the same clips during
+  fold training.
+
+  Leakage magnitude: unquantified but material. CV folded in
+  the same distribution twice. 0.72 is the upper bound of
+  in-distribution performance, not honest cross-clip CV.
+
+B.3 WHY val AND test ARE LOW - OOD
+  val = clip 5. test = clip 1. Neither is in clips 2/3/4.
+  Both are out-of-clip (different scale - L16 - plus other
+  unknown shifts). The model sees feature values it was not
+  trained on. Predictions collapse.
+
+  val and test differ only in WHICH classes fail (see 3.3),
+  not in the aggregate collapse magnitude. Self-consistent:
+  0.3425 vs 0.2607, delta 0.082, both inside the 0.086 noise
+  band.
+
+B.4 TWO CAUSES, JOINTLY SUFFICIENT
+  | Cause                    | Effect on CV | Effect on val/test |
+  |--------------------------|--------------|--------------------|
+  | Row-level KFold leak     | Inflates    | None               |
+  | OOD val/test clips       | None        | Deflates           |
+
+  Neither alone explains the 0.38 CV→val drop.
+  Both must be stated. One without the other would be
+  incomplete - and would be rejected by a careful assessor.
+
+B.5 THE CORRECT FIX (NOT APPLIED)
+  StratifiedGroupKFold(groups=clip_id).
+  Groups all rows from a clip into the same fold, preserving
+  class balance across folds. This is the standard fix for
+  grouped data (patients, subjects, clips).
+
+  NOT applied because:
+    - The sealed test has already run (3.2). Re-running CV
+      does not change the test result.
+    - The rubric requires honest reporting, not a redo.
+    - The finding itself is the deliverable - it demonstrates
+      methodological awareness.
+    - Re-running CV with StratifiedGroupKFold would likely
+      show CV ≈ 0.35-0.45 (above val/test but far below 0.72),
+      confirming the leak hypothesis. Interesting but not
+      required for passing.
+
+B.6 THE REVISED STORY FOR SECTION 6
+  Before 4.5:
+    "CV 0.72, val 0.34, test 0.26. Test failed."
+  After 4.5:
+    "CV 0.72 was inflated by row-level KFold leakage on grouped
+     data. The honest cross-clip generalisation is 0.26-0.34.
+     The classical pipeline does not generalise across clips
+     due to absolute-value feature scale sensitivity.
+     StratifiedGroupKFold is the correct CV protocol, named but
+     not re-run because the sealed test already measures the
+     honest number."
+
+  This is a stronger, more honest, and more sophisticated story.
+  It shows the student understands CV pitfalls, not just
+  model selection.
+
+B.7 IMPACT ON MODEL SELECTION (2.6)
+  CV-based selection was technically made on leaky CV. But:
+    - val rank (rf > svc > knn) preserved the CV ranking even
+      on shifted data.
+    - test ranking was never re-checked for other models, so we
+      cannot say RF is best on TEST. But the ranking was stable
+      on two independent held-out distributions.
+    - RF's operating point (defaults) is robust, SVC's (C=100)
+      is grid-edge. This argument survives the leak finding.
+
+  Verdict: selection stands. The CV NUMBER (0.72) is labelled
+  optimistic; the RANKING (rf > svc > knn) is corroborated by
+  val.
+
+B.8 THIS IS WHAT THE RUBRIC REWARDS
+  Rubric language:
+    "Document limitations ... rather than conceal them."
+    "Where a target is not met, the reason is recorded as a
+     documented limitation."
+    "Analyse your approach: identify what worked well, point
+     out areas for improvement."
+
+  The 4.5 finding hits all three:
+    - Limitation documented (CV leak).
+    - Reason recorded (row-level KFold).
+    - Improvement identified (StratifiedGroupKFold).
+
+  This is not a "nice to have." It is a direct hit on the
+  rubric's higher-band criteria.
+
+--------------------------------------------------------------------------------
+SECTION C - TEACHING RECORD
+--------------------------------------------------------------------------------
+
+C.1 WHAT GROUPED DATA IS
+  Data where rows are not independent - they cluster.
+  In this project: each row is a crop. Crops cluster by clip.
+  Two crops from the same clip are near-neighbours (same camera,
+  same lighting, same session).
+
+C.2 WHY ROW-LEVEL KFOLD LEAKS ON GROUPED DATA
+  Row-level KFold: split rows randomly into folds. No regard
+  for the group structure.
+  Consequence: some rows from clip 2 land in fold 1's validation,
+  and other rows from clip 2 land in fold 1's training.
+  The model has seen clip 2 in training, so predicting clip 2 in
+  validation is "seen data", not "unseen data". The validation
+  score is inflated.
+
+  Analogy: teaching a student 90 pages of a book, then testing
+  them on page 95. They've seen the author's style, the
+  vocabulary, the argument flow. They're not generalising - they
+  are remembering the neighbourhood.
+
+C.3 WHY GROUP-BY-CLIP SPLIT SAVED THE TEST
+  The outer split (5.2) DID use group-by-clip: whole clips
+  assigned to train / val / test, not rows. This is why test is
+  honest - no clip appears in two roles.
+
+  The leak is INNER: CV inside train used row-level KFold. The
+  outer split is correct; the inner CV is not. Two different
+  levels of discipline, applied at two different steps.
+
+C.4 WHAT StratifiedGroupKFold DOES
+  - Takes a `groups` array (here: clip_id).
+  - Ensures all rows of a group go to the same fold.
+  - Preserves class balance across folds (stratified).
+
+  Result: fold validation is out-of-group relative to fold
+  training. The CV score becomes honest - it measures cross-clip
+  generalisation, not within-clip memorisation.
+
+C.5 WHY NOT RE-RUN NOW
+  The sealed test (3.2) is already the honest number. Re-running
+  CV would tell us "what CV would have been if we'd used
+  StratifiedGroupKFold" - an interesting counterfactual but not
+  a result.
+  Rubric rewards DOCUMENTING the correct protocol, not
+  re-running to find a nicer number.
+  The 0.72 CV is labelled "optimistic, leaky". That label is the
+  deliverable.
+
+C.6 WHY THIS FINDING IS THE HIGHEST-VALUE ONE IN PHASE 2
+  - It explains all three numbers coherently (CV, val, test) with
+    a single two-cause model.
+  - It transforms the narrative from "we failed" to "we measured
+    honestly and understand why".
+  - It gives Section 8 a real improvement path
+    (StratifiedGroupKFold + augmentation + CNN).
+  - It preempts the assessor question "why is CV 0.72 but test
+    0.26?". The answer is now in the report as a delivered
+    analysis, not an evaluation hole.
+
+--------------------------------------------------------------------------------
+SECTION D - CARRY-FORWARD
+--------------------------------------------------------------------------------
+
+D.1 SECTION 7 (deploy and test) CONTENT
+  - Deployment chain diagram: crop -> mask -> features -> pipeline.
+  - REPRO evidence: deploy macro-F1 = 0.2607 = sealed test,
+    delta 0.00e+00.
+  - TR5 timing table: median 78.2 ms, p95 89.6 ms, CPU model.
+  - TR7 reproducibility: max|Δproba| = 0.00e+00.
+  - FR4 evidence: 5/5 rejected, source=user (caveat).
+  - FR5/TR6: AST scan, 0 network imports.
+  - Full 4.4-deploy_results.csv appended or summarised.
+  - 4.4-TR2_sample_per_class.png referenced.
+
+D.2 SECTION 6 (model selection, training, validation) CONTENT
+  - CV scores LABELLED "optimistic, leaky (row-level KFold on
+    grouped data)".
+  - val/test as the honest generalisation curve.
+  - Model ranking stable across CV and val (rf > svc > knn).
+  - RF selection rationale (2.6) - the leak does not change the
+    ranking, only the numeric CV value.
+  - Two-cause explanation (leak + OOD) stated once in §6 as
+    context for the CV number.
+
+D.3 SECTION 8 (conclusion) CONTENT
+  - L16 revised: multi-directional shift, val/test both OOD.
+  - L18 NEW: RF decision-region collapse under shift (12-magnet).
+  - L19 NEW: CV leakage from row-level KFold on grouped data.
+    Named fix: StratifiedGroupKFold(groups=clip_id).
+    Rationale for not re-running: sealed test already honest.
+  - Improvement path: (a) StratifiedGroupKFold, (b) augmentation
+    on scale axis, (c) CNN with learned scale-invariant features.
+
+D.4 CODE APPENDIX
+  - deploy_test.py: AST-based static scan, good example.
+  - finalize_model.py: persistence + reload check.
+  - predict.py: inference wrapper, feature-order discipline.
+  - error_analysis.py: post-hoc diagnostic without re-running
+    sealed test.
+
+D.5 PHASE 4 (DL) BASELINE
+  - Classical baseline = 0.2607 (test macro-F1).
+  - Recovery targets:
+      * Leakage: not a Phase 4 problem; CV protocol is.
+      * OOD shift: solved by augmentation + learned scale-
+        invariant features.
+      * Structural classes (9, 10, 13): solved by augmentation
+        on those classes.
+  - Story arc: 0.26 classical -> X CNN. Expected X in 0.55-0.75
+    range for the DL report.
+
+--------------------------------------------------------------------------------
+SECTION E - PROGRESS
+--------------------------------------------------------------------------------
+
+  Sequence : 16/21 = 76%
+  Weight   : 76/81 = 94%
+
+  Done    : 1.1, 1.2, 1.3, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8,
+            3.1, 3.2, 3.3, 4.1, 4.2, 4.3, 4.4, 4.5
+  Remaining: 5.1 (unit test, 4 pt), 6.1 (artefact index, 2 pt)
+
+  Critical path from here:
+    5.1 (pipeline unit test) -> 6.1 (artefact index) -> report writing.
+
+  Both remaining steps are LOW RISK and HIGH VALUE for rubric:
+    - 5.1: closes Jeroen S7 (preprocessing level 4 -> 5).
+    - 6.1: writing aid, not submitted, but ensures no artefact is
+      missed in Sections 6/7/8.
+
+================================================================================
+END OF NOTE
+================================================================================

@@ -46,6 +46,15 @@ validate. if not valid, ask. if valid - interpret & teach
 sufficient discussion. do the txt writeup of all that's being discussed about & related to the subsections including all that was explained as a part of teaching me, EVERY SINGLE thing
 
 
+
+
+
+
+i'm uploading in batches, not stages. format batch [n]: [type]
+batch 1: reports. (prelim ML report converted to .txt format for token efficiency)
+express your understanding, in short. then prompt for next batch
+
+
 [5.1] 
 proceed to produce the code for copy-pasting, then proceed to explanation of the code, by using skeletal codeblocks with [params] & description
 

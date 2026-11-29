@@ -227,6 +227,9 @@ SECTION 4 - DEPLOY AND TEST (Full ML Section 7)
              pipeline.predict. Reuse mask.py + features.py helpers.
              Rejects crops where mask_is_usable() == False (FR4 path).
     Verify: Imports cleanly.
+    Update: 4.1 augmentation (post-hoc, for demo): predict.py gained an optional recursive mode to process all 15 class folders in one invocation, adding class_folder, true_class, correct columns. Original folder-1 output preserved as 4.1-batch_output_class1.csv. No change to predict_crop() or load_model(); no impact on §4.4, §6.9, or §7.4 results.
+
+
 
 [x] 4.2  RUN inference smoke test
     Type: run
