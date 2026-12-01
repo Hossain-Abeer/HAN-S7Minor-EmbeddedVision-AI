@@ -1,0 +1,76 @@
+============================================================
+BATCH 5 — DUAL-CORE + main.c (understanding)
+============================================================
+
+OK. No additional resolution needed. Contracts clear.
+
+------------------------------------------------------------
+KEY FACTS I NOW HOLD
+------------------------------------------------------------
+main.c (1392 lines)
+- Entry: EVDK_SystemInit() -> main() -> ONE example selected (currently ExampleWebcamBgr888).
+- EVDK_FinalAssignment() is MY stub to write = grading target.
+- Global images: cam = newUyvyImage(160,120), usb = newBgr888Image(160,120). Allocated in EVDK_SystemInit.
+- Pipeline: cam(UYVY) -> convertUyvyToUint8 -> ops on uint8 -> convertUint8ToBgr888 -> usb -> LCD(BGR565) + USB flag.
+- Timing: CTIMER0 brackets every frame. Reset per frame. CTIMER_GetTimerCountValue for us deltas.
+- Frame sync: camera_complete_flag set by SDMA_CompleteCallback. USB via g_image_available_for_usb=1.
+- EVDK_ExampleTemplate = my playground for timing experiments.
+- $$ main_extra_h and $$ main_extra_function_calls = insertion slots.
+- Heap fits ~17 uint8 images (19,200 B each). MAX_IMAGES=15 per image_fundamentals.c -> free intermediates on target.
+
+Dual-core scaleFast (W2 perf deliverable)
+- core0.c: scaleFast_dualcore(src,dst) STUB. dualcore_shared (core0-owned). Boots core1: memcpy FLASH->RAMH, CPBOOT=RAMH, CPUCTRL reset/release, wait CORE1_DONE_EVENT, then MAILBOX_SetValue(&dualcore_shared).
+- core0.h == core1.h except core1.h adds `extern volatile dualcore_shared_t *dualcore_shared`.
+- CORE1_DONE_EVENT = 0x80000000U. action bits: FIND_MINMAX=0x1, ASSIGN_LUT=0x2.
+- secondary_main.c IMPLEMENTED:
+  - Waits MAILBOX_GetMutex.
+  - FIND_MINMAX: LED_RED toggle; computes on SECOND HALF: findMinMax(src_data - length, length, &min, &max).
+  - ASSIGN_LUT: LED_GREEN toggle; applies to SECOND HALF: assignLut(src+length, dst+length, length, lut).
+  - Signals CORE1_DONE_EVENT via MAILBOX_SetValue(CORE0_MAILBOX_CPU_ID, ...).
+- So MY stub in core0.c must:
+  1. findMinMax FIRST half locally.
+  2. Signal core1 FIND_MINMAX (share pointer + length).
+  3. Wait core1 done.
+  4. Merge global min/max.
+  5. Build LUT on core0 only (256 calcs).
+  6. Signal core1 ASSIGN_LUT (share LUT + length).
+  7. assignLut FIRST half locally.
+  8. Wait core1 done.
+- Mutex rules: get mutex before mutating shared action/data; release via MAILBOX_SetMutex.
+- This split already encoded in secondary_main.c — I only write core0's orchestrator.
+
+Memory
+- ECC disabled -> all RAM available.
+- RAMH (32 kB) = core1 code+data.
+- SmartDMA writes directly into cam->data.
+- SMARTDMA frame size parameter 0x2 = half camera res (QQVGA @ 160x120).
+
+Markers
+- $$ main_extra_h (prototypes)
+- $$ main_extra_function_calls (main() dispatcher)
+- $$ scaleFast_dualcore (core0 stub)
+- $$ main_extra_function (likely in EVDK_FinalAssignment region — not confirmed, but pattern consistent)
+
+------------------------------------------------------------
+WHAT I DO NOT NEED MORE OF
+------------------------------------------------------------
+- Assembly .s files (asm is not my grading target except clearUint8Image_cm33 which I write fresh per slides pseudo).
+- USB descriptor details (use GUIDs already in notes).
+- LCD/FlexIO plumbing (framework-provided).
+
+------------------------------------------------------------
+OPEN, WILL RESOLVE IN IMPLEMENTATION
+------------------------------------------------------------
+- EVDK_FinalAssignment() exact body — inferred stub. Will need the actual 1193-1392 tail when we reach W6/W7. Not urgent.
+- Whether dualcore split uses "first half" = [0, len/2) or exact offset convention — secondary_main.c uses src_data - length (core0 covers SECOND half? actually subtract -> points to last `length` bytes) AND src_data + length (assignLUT on bytes AFTER `length`). Cross-check when implementing: probably length = total/2, so core0 handles [0, len/2), core1 handles [len/2, len). Verify by hand before coding.
+
+------------------------------------------------------------
+PRIORITY IMPLICATIONS
+------------------------------------------------------------
+1. Final assessment pipeline HINGES on: convertUyvyToUint8, threshold{Otsu|2Means}, removeBorderBlobsTwoPass, labelTwoPass, area/centroid/circularity/huInvariantMoments, textPut* + drawLine* for overlay, g_image_available_for_usb.
+2. Pyramid strategy: use zoomFactor to 40x30 for labelTwoPass, then scale coordinates back to 160x120 for measurement.
+3. For perf <33ms: convertUyvyToUint8 (~1-2ms) + thresholdOtsu at 40x30 (~0.3ms) + removeBorder + labelTwoPass (~1ms at 40x30) + measurement (~0.2ms) + convertUint8ToBgr888 (~1-2ms) = plenty of budget.
+4. Dual-core scaleFast is a W2 deliverable, orthogonal to final assessment. Implement standalone.
+
+STATUS
+Batch 5 absorbed. Ready for batch 6.

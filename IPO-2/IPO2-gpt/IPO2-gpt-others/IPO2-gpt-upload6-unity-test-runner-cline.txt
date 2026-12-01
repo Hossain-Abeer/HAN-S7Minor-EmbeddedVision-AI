@@ -1,0 +1,170 @@
+Here's batch 6:
+
+```
+============================================================
+BATCH 6 — UNITY HOST TEST RUNNER & ASSIGNMENT DELIVERABLE MAP (understanding)
+============================================================
+
+FILES PARSED:
+1. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch6\main.c   (6350 bytes)
+2. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch6\test_coding_and_compression.c   (2089 bytes)
+3. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch6\unity_config.h   (1807 bytes)
+
+NOTE: This main.c is NOT the EVDK main.c from batch5. This is a HOST-based UNITY unit test runner (Windows, GCC 14.2.0 x86_64). It runs on your PC, not the MCXN947.
+
+============================================================
+FILE 1: main.c — Unity test runner orchestrator
+============================================================
+
+PURPOSE: Entry point for all unit tests. Runs on host PC via Unity framework. Lists every RUN_TEST() organized by module.
+
+BUILD INFO (header comment)
+- GCC 14.2.0 x86_64-w64-mingw32 (ucrt64)
+- CMake for Visual Studio Code 0.0.17
+
+TOGGLE: TEST_ASSIGNMENTS_ONLY
+- #define TEST_ASSIGNMENTS_ONLY (1)  -> 1 = run ONLY assignment-critical tests; 0 = run all tests including non-assignment
+- When 1: only the graded deliverables execute. When 0: every test runs (regression).
+
+TEST GROUPS & MEMBERSHIP
+
+CODING AND COMPRESSION
+- TEST_ASSIGNMENTS_ONLY == 0: //RUN_TEST()  (commented out — no test exists, confirmed empty file)
+- No tests run in either mode -> fully empty territory
+
+GRAPHICS ALGORITHMS
+- Assignment-only (1): NONE gated here — all 5 run regardless
+- test_affineTransformation, test_warpPerspective, test_warpPerspectiveFast, test_zoom, test_zoomFactor
+- Non-assignment (0): same 5 — wait, they're inside #if (TEST_ASSIGNMENTS_ONLY == 0)? Re-reading: lines 67-74 show all 5 RUN_TEST inside #if (TEST_ASSIGNMENTS_ONLY == 0). So when TEST_ASSIGNMENTS_ONLY=1, NONE of these run. When 0, all 5 run.
+  -> Correction: graphics algorithms tests are NON-assignment (gated behind == 0)
+
+HISTOGRAM OPERATIONS
+- Assignment-only (1): test_contrast  (RUNS)
+- Non-assignment (0): test_brightness, test_histogram
+
+IMAGE FUNDAMENTALS
+- Assignment-only (1): test_convertUyvyToUint8, test_scaleFast, test_convolveFast, test_findMinMax, test_assignLut  (ALL RUN)
+- Non-assignment (0): test_convolve
+
+MENSURATION
+- Assignment-only (1): test_labelTwoPass, test_perimeter  (RUN)
+- Non-assignment (0): test_area, test_labelIterative
+
+MORPHOLOGICAL FILTERS
+- Assignment-only (1): test_fillHolesTwoPass, test_removeBorderBlobsTwoPass  (RUN)
+- Non-assignment (0): test_dilation, test_dilationGray, test_erosion, test_erosionGray, test_fillHolesIterative, test_hitmiss, test_removeBorderBlobsIterative, test_skeleton
+
+NOISE
+- Assignment-only (1): //RUN_TEST() (commented, none)
+- Non-assignment (0): none listed
+
+NONLINEAR FILTERS
+- Assignment-only (1): test_meanFast  (RUNS)
+- Non-assignment (0): test_harmonic, test_maximum, test_mean, test_median, test_midpoint, test_minimum, test_range
+
+SEGMENTATION
+- Assignment-only (1): test_threshold2Means, test_thresholdOtsu  (RUN)
+- Non-assignment (0): test_threshold, test_thresholdOptimum, test_lineDetector
+
+SPATIAL FILTERS
+- Assignment-only (1): test_sobelFast  (RUNS)
+- Non-assignment (0): test_gaussianFilter, test_laplacian, test_sobel
+
+SPATIAL FREQUENCY FILTERS
+- Assignment-only (1): //RUN_TEST() (commented, none)
+- Non-assignment (0): none
+
+TRANSFORMS
+- Assignment-only (1): //RUN_TEST() (commented, none)
+- Non-assignment (0): none
+
+prettyprint() (lines 174-216)
+- Debug utility: prints image grid to console row by row
+- Supports IMGTYPE_UINT8 (%3d), INT16 (%5d), INT32 (%5d), FLOAT (%8.3f), UYVY (0x%04X)
+- fflush(stdout) after each row and at end
+- Used in test files behind #if 0 for visual debugging
+
+STRUCTURE
+- UNITY_BEGIN() / UNITY_END() wrappers
+- setUp() / tearDown() — empty hooks
+- Module headers printed via printf("MODULE NAME\n")
+- Returns UNITY_END() result
+
+============================================================
+FILE 2: test_coding_and_compression.c — EMPTY STUB
+============================================================
+- Header comment only
+- #include "main.h"
+- ZERO test functions
+- Confirms: coding_and_compression has NO unit tests ever written
+
+============================================================
+FILE 3: unity_config.h — Unity framework configuration
+============================================================
+- #define UNITY_OUTPUT_COLOR  (enables colored test output)
+- // #define UNITY_PRINT_EOL()  (commented out — default EOL used)
+- Minimal config — no custom assertions, no timeout overrides
+
+============================================================
+CROSS-FILE SUMMARY — ASSIGNMENT DELIVERABLE MAP (TEST_ASSIGNMENTS_ONLY = 1)
+============================================================
+
+THESE ARE THE GRADED DELIVERABLES — each has a STUB in evdk_operators/ with $$ markers:
+
+MODULE                    | ASSIGNMENT TEST (must pass)     | STUB LOCATION
+--------------------------|---------------------------------|---------------------------
+coding_and_compression    | NONE (empty)                    | coding_and_compression.c (empty)
+graphics_algorithms       | NONE (gated off)                | — all implemented
+histogram_operations      | test_contrast                   | histogram_operations.c (contrast STUB)
+image_fundamentals        | test_convertUyvyToUint8         | image_fundamentals.c (STUB)
+                          | test_scaleFast                  | image_fundamentals.c (impl in gap)
+                          | test_convolveFast               | image_fundamentals.c (impl in gap)
+                          | test_findMinMax                 | image_fundamentals.c (impl in gap)
+                          | test_assignLut                  | image_fundamentals.c (impl in gap)
+mensuration               | test_labelTwoPass               | mensuration.c (STUB)
+                          | test_perimeter                  | mensuration.c (STUB)
+morphological_filters     | test_fillHolesTwoPass           | morphological_filters.c (STUB)
+                          | test_removeBorderBlobsTwoPass   | morphological_filters.c (STUB)
+nonlinear_filters         | test_meanFast                   | nonlinear_filters.c (STUB)
+segmentation              | test_threshold2Means            | segmentation.c (STUB)
+                          | test_thresholdOtsu              | segmentation.c (STUB)
+spatial_filters           | test_sobelFast                  | spatial_filters.c (STUB)
+
+TOTAL ASSIGNMENT TESTS THAT RUN WITH TEST_ASSIGNMENTS_ONLY=1: 14
+- contrast, convertUyvyToUint8, scaleFast, convolveFast, findMinMax, assignLut (6)
+- labelTwoPass, perimeter (2) -> 8
+- fillHolesTwoPass, removeBorderBlobsTwoPass (2) -> 10
+- meanFast (1) -> 11
+- threshold2Means, thresholdOtsu (2) -> 13
+- sobelFast (1) -> 14
+
+NON-ASSIGNMENT TESTS (run only when TEST_ASSIGNMENTS_ONLY=0):
+- Graphics: affine, warpPerspective, warpPerspectiveFast, zoom, zoomFactor (5)
+- Histogram: brightness, histogram (2)
+- Image Fundamentals: convolve (1)
+- Mensuration: area, labelIterative (2)
+- Morphological: dilation, dilationGray, erosion, erosionGray, fillHolesIterative, hitmiss, removeBorderBlobsIterative, skeleton (8)
+- Nonlinear: harmonic, maximum, mean, median, midpoint, minimum, range (7)
+- Segmentation: threshold, thresholdOptimum, lineDetector (3)
+- Spatial: gaussianFilter, laplacian, sobel (3)
+TOTAL NON-ASSIGNMENT: 31
+
+UNITY HOST RUNNER vs EVDK TARGET
+- This main.c runs on Windows host (GCC), NOT on MCXN947
+- Host tests validate algorithm correctness on 12x8 fixtures
+- EVDK main.c (batch5) validates real-time performance (30fps, <33ms/frame) on target
+- Both needed: host for correctness, target for perf
+
+IMPLICATIONS FOR MY WORKFLOW
+1. The 14 assignment tests are my correctness contract — implement stubs to pass these EXACTLY
+2. Host runner lets me iterate fast on PC before flashing to EVDK
+3. TEST_ASSIGNMENTS_ONLY=1 is the default — grading likely uses this mode
+4. 31 non-assignment tests are optional regression — nice to have, not graded
+5. coding_and_compression, noise, spatial_frequency_filters, transforms have NO tests — unique-operator territory if chosen
+6. prettyprint() is my debug tool — copy into my own test harness if needed
+
+STATUS
+Batch 6 absorbed. Ready to append to IPO2-gpt-upload6-unity-test-runner.txt. Awaiting batch 7.
+```
+
+Done. Review and append to `IPO2-gpt-upload6-unity-test-runner.txt`. Ready for batch 7 whenever you are.

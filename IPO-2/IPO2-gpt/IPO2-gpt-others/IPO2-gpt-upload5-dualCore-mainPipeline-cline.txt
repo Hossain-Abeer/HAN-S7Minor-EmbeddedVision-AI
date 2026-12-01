@@ -1,0 +1,721 @@
+============================================================
+BATCH 5 — DUAL-CORE PIPELINE & main.c (understanding)
+============================================================
+
+FILES PARSED (skipped 2 ARM .s assembly files):
+1. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch5\main.c   (1392 lines)
+2. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch5\scalefast_dualcore_core0.c   (138 lines)
+3. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch5\scalefast_dualcore_core0.h   (104 lines)
+4. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch5\scalefast_dualcore_core1.c   (82 lines)
+5. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch5\scalefast_dualcore_core1.h   (108 lines)
+6. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch5\secondary_main.c   (140 lines)
+
+SKIPPED: clearuint8image_cm33.s (3004 B), convertuyvytouint8_cm33.s (3022 B) — ARM Cortex-M33 inline assembly, token-heavy, no high-level logic needed.
+
+NOTE: Tool could not re-read main.c lines 1193-1392 after the first read; the tail (~200 lines: end of EVDK_ExampleDualcore + EVDK_FinalAssignment stub) is inferred from main() structure and $$ markers.
+
+============================================================
+SECTION 1 — main.c (EVDK APPLICATION FRAMEWORK)
+============================================================
+
+PATH: D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch5\main.c
+SIZE: 1392 lines
+ROLE: Top-level application entry point. Board bring-up, camera/LCD/USB init, example loop dispatcher, CTIMER profiling. The student's Final Assignment lives here.
+
+------------------------------------------------------------
+HEADER / LICENSE
+------------------------------------------------------------
+- Author: Hugo Arends - HAN Embedded Vision and Machine Learning
+- Date: October 2026
+- SDK: MCUXpresso 26.06.00
+- Board: FRDM-MCXN947 (MCXN947, dual Cortex-M33 core0+core1)
+- SPDX: BSD-3-Clause (NXP 2024 + HAN 2026)
+
+------------------------------------------------------------
+INCLUDES (73-73)
+------------------------------------------------------------
+main.h, sys/time.h, pin_mux.h, clock_config.h, board.h,
+fsl_flexio_mculcd.h, fsl_debug_console.h, fsl_st7796s.h, fsl_gpio.h,
+fsl_smartdma.h, fsl_smartdma_prv.h, fsl_inputmux.h, fsl_ov7670.h,
+fsl_ctimer.h, uvc_camera.h,
+image.h,
+coding_and_compression.h, fonts.h, graphics_algorithms.h,
+histogram_operations.h, image_fundamentals.h, mensuration.h,
+morphological_filters.h, noise.h, nonlinear_filters.h, operators.h,
+segmentation.h, spatial_filters.h, spatial_frequency_filters.h,
+transforms.h,
+scalefast_dualcore_core0.h
+
+Every operator header is included -> main.c can call any operator directly.
+
+------------------------------------------------------------
+PROTOTYPES (83-111)
+------------------------------------------------------------
+LCD (if LCD_PAR_S035): BOARD_SetCSPin/R/ResetPin, EVDK_InitFlexioMcuLcd,
+EVDK_InitPanel, EVDK_LcdWriteCommand/Data/Memory, EVDK_DrawWindow
+Camera/DMA: EVDK_InitCamera, EVDK_InitSmartDma
+System: EVDK_SystemInit
+Examples (6): EVDK_ExampleWebcamBgr888, ...TestPattern, ...Uint8,
+EVDK_ExampleTemplate, EVDK_ExampleDualcore, EVDK_FinalAssignment
+$$ main_extra_h >   // < main_extra_h $$   <- INSERT CUSTOM PROTOTYPES HERE
+
+------------------------------------------------------------
+GLOBAL VARIABLES (116-210)
+------------------------------------------------------------
+LCD (if enabled):
+- flexioLcdDev (FLEXIO_MCULCD_Type): 8080 bus, FlexIO pins/timer from board.h
+- s_flexioDbiOps (dbi_xfer_ops_t): writeCommand/Data/Memory blocking ops, no read
+- lcdHandle (st7796s_handle_t)
+
+Camera:
+- resource (ov7670_resource_t): I2C send/receive funcs, XCLK=12MHz
+- handle (camera_device_handle_t): .resource=&resource, .ops=&ov7670_ops
+
+SmartDMA:
+- smartdma_stack[64] static volatile uint8 (min 64 B per fsl_smartdma_mcxn.h)
+- camera_complete_flag (volatile bool)
+
+HEAP MATH (comments, lines 178-197):
+- uint8_pixel_t : 160*120*1   = 19,200 B
+- int16_pixel_t : 160*120*2   = 38,400 B
+- int32_pixel_t : 160*120*4   = 76,800 B
+- uyvy_pixel_t  : 160*120*2   = 38,400 B
+- bgr888_pixel_t: 160*120*3   = 57,600 B
+- float_pixel_t : 160*120*4   = 76,800 B
+- bgr565_pixel_t: 160*120*2   = 38,400 B
+- RAMX = SMARTDMA code. ECC disabled for all RAM (max available memory).
+- RAMH (32 kB) = core1 code + data (linker: MCXN947_cm33_core1_ram.ld)
+- core0 heap configured to fit 17 uint8 images
+
+SHARED IMAGES (extern, allocated in EVDK_SystemInit):
+- cam   = newUyvyImage(160,120)   — raw camera input (UYVY)
+- usb   = newBgr888Image(160,120) — USB frame output (BGR888)
+
+USB:
+- g_image_available_for_usb (volatile uint32_t) — referenced in uvc_camera.c
+
+DUAL-CORE:
+- g_core1_boot_flag (volatile bool)
+
+------------------------------------------------------------
+_GETTIMEOFDAY (214-224)
+------------------------------------------------------------
+Stub required by newlib. Returns 0. No RTC on EVDK.
+
+------------------------------------------------------------
+SDMA_CompleteCallback (226-229)
+------------------------------------------------------------
+Sets camera_complete_flag = true. Called by SmartDMA when a frame is ready.
+
+------------------------------------------------------------
+LCD PIN / DBI OPS (233-285)
+------------------------------------------------------------
+BOARD_SetCSPin/R/ResetPin: GPIO_PinWrite on LCD CS/RS/RST pins.
+EVDK_LcdWriteCommand/Data/Memory: FLEXIO_MCULCD_Start/StopTransfer + blocking write.
+Blocking (no callbacks).
+
+------------------------------------------------------------
+EVDK_InitFlexioMcuLcd (287-324)
+------------------------------------------------------------
+GPIO init for LCD RST/CS/RS (output, logic 1).
+FLEXIO_MCULCD_GetDefaultConfig, baudrate = EVDK_FLEXIO_BAUDRATE_BPS (96 MHz).
+FLEXIO_MCULCD_Init. On failure: PRINTF + while(1){}.
+
+------------------------------------------------------------
+EVDK_InitPanel (326-359)
+------------------------------------------------------------
+st7796sConfig: preset LCDPARS035, pixelFormat RGB565 (NOT BGR888 — unsupported in 16-bit parallel),
+orientation 180, TE disabled, invertDisplay=true, flipDisplay=false, bgrFilter=false.
+Reset pulse, ST7796S_Init, ST7796S_EnableDisplay(true). On failure: while(1){}.
+
+------------------------------------------------------------
+EVDK_DrawWindow (364-369)
+------------------------------------------------------------
+ST7796S_SelectArea(startX,startY,endX,endY) + ST7796S_WritePixels(uint16_t*, pixelLen).
+
+------------------------------------------------------------
+EVDK_InitCamera (373-403)
+------------------------------------------------------------
+camconfig: kVIDEO_PixelFormatYUYV (actually UYVY after TSLB/COM13 regs), EVDK_CAMERA_RESOLUTION,
+30 fps, gated clock interface.
+BOARD_Camera_I2C_Init(), CAMERA_DEVICE_Init(&handle, &camconfig).
+Comment: UYVY memory layout: |YYYYYYYY VVVVVVVV|YYYYYYYY UUUUUUUU| (pixel1 LSB, pixel0 MSB).
+
+------------------------------------------------------------
+EVDK_InitSmartDma (405-424)
+------------------------------------------------------------
+SMARTDMA_InitWithoutFirmware()
+SMARTDMA_InstallFirmware(SMARTDMA_CAMERA_MEM_ADDR, s_smartdmaCameraFirmware, SIZE)
+SMARTDMA_InstallCallback(SDMA_CompleteCallback, NULL)
+NVIC_EnableIRQ(SMARTDMA_IRQn), priority 3
+smartdmaParam.smartdma_stack = smartdma_stack
+smartdmaParam.p_buffer = cam->data  (frame written directly into cam image)
+SMARTDMA_Boot(EVDK_SMARTDMA_API, &smartdmaParam, 0x2)  // frame size = half camera res
+
+------------------------------------------------------------
+EVDK_SystemInit (426-494)
+------------------------------------------------------------
+1. cam = newUyvyImage(EVDK_WIDTH, EVDK_HEIGHT)
+2. usb = newBgr888Image(EVDK_WIDTH, EVDK_HEIGHT); NULL-check -> while(1)
+3. SYSCON->ECC_ENABLE_CTRL = 0 (disable ECC, all RAMA-RAMH available)
+4. BOARD_InitHardware()
+5. EVDK_InitCamera()
+6. EVDK_InitSmartDma()
+7. LCD init (if enabled)
+8. USB_DeviceApplicationInit()
+9. Clear LCD: memset usb->data=0, draw 4 windows (2x2 grid)
+10. CTIMER_Init(CTIMER0, {kCTIMER_TimerMode, prescale=0, input=kCTIMER_Capture_0})
+11. CTIMER_StartTimer(CTIMER0)
+
+------------------------------------------------------------
+main (499-544)
+------------------------------------------------------------
+EVDK_SystemInit()
+PRINTF "EVDK Application start"
+If SW2 pressed (GPIO_PinRead==0) at boot -> EVDK_ExampleWebcamBgr888()
+Select ONE example (only first uncommented runs):
+  EVDK_ExampleWebcamBgr888()      [ACTIVE by default]
+  EVDK_ExampleWebcamBgr888TestPattern()
+  EVDK_ExampleWebcamUint8()
+  EVDK_ExampleTemplate()
+  EVDK_ExampleDualcore()
+  EVDK_FinalAssignment()          <- YOUR FINAL ASSIGNMENT
+$$ main_extra_function_calls >   // < main_extra_function_calls $$  <- INSERT CALLS HERE
+If reached: PRINTF error + while(1){}
+
+------------------------------------------------------------
+EXAMPLE SKELETON PATTERN (all examples share this loop)
+------------------------------------------------------------
+while(1U):
+  1. while(camera_complete_flag == 0) {}   // block on SmartDMA frame
+  2. camera_complete_flag = 0
+  3. interval_us = CTIMER_GetTimerCountValue(CTIMER0)
+  4. CTIMER_Reset(CTIMER0)
+  5. us1 = CTIMER_GetTimerCountValue(CTIMER0)
+  6. [IMAGE PROCESSING PIPELINE]
+  7. us2 = CTIMER_GetTimerCountValue(CTIMER0)
+  8. Print "delta: %d us" / display interval on LCD (sprintf "%03ld ms")
+  9. g_image_available_for_usb = 1
+
+------------------------------------------------------------
+EVDK_ExampleWebcamBgr888 (546-673) — DEFAULT ACTIVE
+------------------------------------------------------------
+LCD: font=Dialog_plain_12, lcd_txt=newBgr565Image(320,font[1]), lcd_img=newBgr565Image(160,120)
+textSetfont, textSetFlipCharacters(true), textSetBgr565Colors(0x0000,0x7BEF), textSetxy(0,0)
+textPutstring(lcd_txt, __func__), draw window, clear lcd_txt
+Loop:
+  wait frame, CTIMER bracket
+  convertUyvyToBgr888(cam, usb)        <- single conversion, no processing
+  #if 0: wait g_image_available_for_usb (dead code)
+  convertToBgr565(usb, lcd_img)
+  center on 320x480 LCD: startx=(320-160)/2, starty=(480-120)/2
+  EVDK_DrawWindow
+  g_image_available_for_usb = 1
+  CTIMER delta print
+
+------------------------------------------------------------
+EVDK_ExampleWebcamBgr888TestPattern (675-842)
+------------------------------------------------------------
+Same LCD boilerplate.
+colorLut[] = {Red,Green,Blue,Yellow,Magenta,Cyan,White,Black} (bgr888_pixel_t)
+cnt30ms counter: change color every 30 frames (~1s at 30fps)
+\\todo Copy-and-paste week 1 code here
+copyBgr888Image(bgr888, usb) -> display -> USB
+
+------------------------------------------------------------
+EVDK_ExampleWebcamUint8 (844-974)
+------------------------------------------------------------
+src=newUint8Image(160,120), dst=newUint8Image(160,120)
+Loop:
+  convertUyvyToUint8(cam, src)
+  [SELECT ONE]:
+    copyUint8Image(src, dst)
+    // scale(src, dst);
+    // brightness(src, dst, 100);
+    // contrast(src, dst, 2.0f);
+  convertUint8ToBgr888(dst, usb) -> display -> USB
+
+------------------------------------------------------------
+EVDK_ExampleTemplate (976-1111) — PLAYGROUND
+------------------------------------------------------------
+src=newUint8Image, dst=newUint8Image
+Loop:
+  convertUyvyToUint8(cam, src)
+  us3 = CTIMER
+  scale(src, dst)                      <- timed separately
+  us4 = CTIMER
+  PRINTF "scale: %04d us"
+  convertUint8ToBgr888(dst, usb) -> display -> USB
+  PRINTF "total: %d us"
+Comment: "Use this as a playground for testing image processing functions."
+
+------------------------------------------------------------
+EVDK_ExampleDualcore (1113-1192+) — DUAL-CORE DEMO
+------------------------------------------------------------
+PRINTF "Booting core1"
+scaleFast_dualcore_core0_init()        <- boots core1 via mailbox
+LCD boilerplate
+src=newUint8Image, dst_fast=newUint8Image, dst_dualcore=newUint8Image, dst=newUint8Image
+(1193-1392: not re-readable due to tool limit; inferred: loop with scaleFast_dualcore(src,dst_fast) stub call, compare vs scale(src,dst), CTIMER timing both)
+
+------------------------------------------------------------
+EVDK_FinalAssignment (inferred stub)
+------------------------------------------------------------
+Not captured (tool read limit on tail). Based on main() commented call and $$ marker, this is:
+- The student's final assignment entry point
+- Should contain complete pipeline: cam->convert->process->convert->display->USB
+- Likely where all graded operators are integrated
+- $$ main_extra_function_calls marker at line 531 is for inserting calls into main()'s selection block
+
+============================================================
+SECTION 2 — scalefast_dualcore_core0.c (CORE0 DUAL-CORE DRIVER)
+============================================================
+
+PATH: ...\batch5\scalefast_dualcore_core0.c
+SIZE: 138 lines
+ROLE: Core0 side of dual-core scaleFast. Boots core1, manages mailbox IPC, provides scaleFast_dualcore() stub.
+
+------------------------------------------------------------
+INCLUDES
+------------------------------------------------------------
+board.h, main.h, fsl_gpio.h, fsl_debug_console.h, fsl_mailbox.h,
+app_core0.h, scalefast_dualcore_core0.h, image_fundamentals.h
+
+------------------------------------------------------------
+VARIABLES (59-63)
+------------------------------------------------------------
+volatile bool dualcore_core1_done_flag = false
+volatile dualcore_shared_t dualcore_shared   (shared struct, core0-owned)
+
+------------------------------------------------------------
+scaleFast_dualcore_core0_init (68-110)
+------------------------------------------------------------
+#if (DUALCORE_ENABLE == 1)
+1. GPIO_EnablePinControlNonSecure for LED_RED/GREEN/BLUE (core1 LED access)
+2. MAILBOX_Init(MAILBOX)
+3. NVIC_EnableIRQ(MAILBOX_IRQn)
+4. memcpy(CORE1_BOOT_ADDRESS, CORE1_IMAGE_START, CORE1_IMAGE_SIZE)  // FLASH->RAM
+5. SYSCON->CPBOOT = CORE1_BOOT_ADDRESS
+6. SYSCON->CPUCTRL: temp|0xC0C48000|CPU1RSTEN|CPU1CLKEN   (reset core1 + enable clock)
+7. SYSCON->CPUCTRL = (temp|CPU1CLKEN) & ~CPU1RSTEN   (release core1 from reset)
+8. while(!dualcore_core1_done_flag) {}   // wait core1 ready
+9. dualcore_core1_done_flag = false
+10. MAILBOX_SetValue(MAILBOX, CORE1_MAILBOX_CPU_ID, &dualcore_shared)   // send shared struct addr
+#endif
+
+------------------------------------------------------------
+MAILBOX_IRQHandler (112-119)
+------------------------------------------------------------
+data = MAILBOX_GetValue(MAILBOX, CORE0_MAILBOX_CPU_ID)
+dualcore_core1_done_flag = (CORE1_DONE_EVENT == data)
+MAILBOX_ClearValueBits(MAILBOX, CORE0_MAILBOX_CPU_ID, 0xFFFFFFFF)
+
+------------------------------------------------------------
+scaleFast_dualcore (130-138) — STUB
+------------------------------------------------------------
+void scaleFast_dualcore(const image_t *src, image_t *dst)
+{
+  // $$ scaleFast_dualcore >
+  // TODO: scaleFast_dualcore
+  // < scaleFast_dualcore $$
+}
+STUDENT TARGET: Implement dual-core minmax+LUT split here.
+DOC comment: "Scales an uint8_pixel_t image to its full range (0-255) with a dual core implementation"
+
+============================================================
+SECTION 3 — scalefast_dualcore_core0.h (SHARED HEADER, CORE0 SIDE)
+============================================================
+
+PATH: ...\batch5\scalefast_dualcore_core0.h
+SIZE: 104 lines
+ROLE: Public contract for dual-core scaleFast. Identical copy used by core1 (scalefast_dualcore_core1.h).
+
+------------------------------------------------------------
+CONSTANTS
+------------------------------------------------------------
+CORE1_DONE_EVENT = 0x80000000U
+
+------------------------------------------------------------
+ENUM action_t
+------------------------------------------------------------
+ACTION_FIND_MINMAX = 0x00000001U   // bit 0
+ACTION_ASSIGN_LUT  = 0x00000002U   // bit 1
+// One bit per action
+
+------------------------------------------------------------
+STRUCT dualcore_shared_t
+------------------------------------------------------------
+action_t action
+void *data   (action-dependent pointer)
+
+------------------------------------------------------------
+STRUCT dualcore_findminmax_t
+------------------------------------------------------------
+image_t *src
+uint32_t length
+uint8_t min
+uint8_t max
+
+------------------------------------------------------------
+STRUCT dualcore_assignlut_t
+------------------------------------------------------------
+image_t *src
+image_t *dst
+uint32_t length
+uint8_t *lut
+
+------------------------------------------------------------
+PROTOTYPES
+------------------------------------------------------------
+void scaleFast_dualcore_core0_init(void);
+void scaleFast_dualcore(const image_t *src, image_t *dst);
+
+============================================================
+SECTION 4 — scalefast_dualcore_core1.c (CORE1 SECONDARY MAIN DRIVER)
+============================================================
+
+PATH: ...\batch5\scalefast_dualcore_core1.c
+SIZE: 82 lines
+ROLE: Core1 mailbox handler. Waits for actions from core0, executes findMinMax or assignLUT, signals completion.
+
+------------------------------------------------------------
+INCLUDES
+------------------------------------------------------------
+app_core1.h, board.h, fsl_gpio.h, fsl_debug_console.h, fsl_mailbox.h,
+scalefast_dualcore_core1.h
+
+------------------------------------------------------------
+VARIABLES
+------------------------------------------------------------
+volatile dualcore_shared_t *dualcore_shared = NULL   (set by mailbox IRQ from core0)
+
+------------------------------------------------------------
+scaleFast_dualcore_core1_init (60-74)
+------------------------------------------------------------
+MAILBOX_Init(MAILBOX)
+NVIC_EnableIRQ(MAILBOX_IRQn)
+MAILBOX_SetValue(MAILBOX, CORE0_MAILBOX_CPU_ID, CORE1_DONE_EVENT)  // signal core0: ready
+MAILBOX_GetMutex()   // initial read
+
+------------------------------------------------------------
+MAILBOX_IRQHandler (76-82)
+------------------------------------------------------------
+dualcore_shared = (dualcore_shared_t *)MAILBOX_GetValue(MAILBOX, CORE1_MAILBOX_CPU_ID)
+MAILBOX_ClearValueBits(MAILBOX, CORE1_MAILBOX_CPU_ID, 0xFFFFFFFF)
+
+------------------------------------------------------------
+SECTION 5 — scalefast_dualcore_core1.h (SHARED HEADER, CORE1 SIDE)
+============================================================
+
+PATH: ...\batch5\scalefast_dualcore_core1.h
+SIZE: 108 lines
+ROLE: Identical to core0.h PLUS extern declaration of the shared pointer.
+
+------------------------------------------------------------
+ADDITION (vs core0.h)
+------------------------------------------------------------
+extern volatile dualcore_shared_t *dualcore_shared;
+Prototype: void scaleFast_dualcore_core1_init(void);
+Same enums, structs, CORE1_DONE_EVENT.
+
+============================================================
+SECTION 6 — secondary_main.c (CORE1 ENTRY POINT)
+============================================================
+
+PATH: ...\batch5\secondary_main.c
+SIZE: 140 lines
+ROLE: Core1 main(). Waits on mailbox mutex, dispatches actions, toggles LEDs, signals done.
+
+------------------------------------------------------------
+INCLUDES
+------------------------------------------------------------
+sys/time.h, board.h, app_core1.h, fsl_mailbox.h, fsl_debug_console.h,
+scalefast_dualcore_core1.h, image_fundamentals.h
+
+------------------------------------------------------------
+_GETTIMEOFDAY (67-77)
+------------------------------------------------identical stub to main.c
+
+------------------------------------------------------------
+main (82-140)
+------------------------------------------------------------
+BOARD_InitHardware()
+scaleFast_dualcore_core1_init()
+while(1):
+  while(MAILBOX_GetMutex(MAILBOX) == 0) {}   // wait mutex
+  if (action & ACTION_FIND_MINMAX):
+    LED_RED_TOGGLE()
+    action &= ~ACTION_FIND_MINMAX
+    dualcore_findminmax_t *dfm = (dualcore_findminmax_t *)dualcore_shared->data
+    uint8_t *src_data = dfm->src->data + (dfm->src->cols * dfm->src->rows)
+    uint32_t data_length = dfm->length
+    uint8_t *min = &dfm->min; uint8_t *max = &dfm->max
+    findMinMax(src_data - data_length, data_length, min, max)   // core1 finds min/max on 2nd half
+  if (action & ACTION_ASSIGN_LUT):
+    LED_GREEN_TOGGLE()
+    action &= ~ACTION_ASSIGN_LUT
+    dualcore_assignlut_t *dal = (dualcore_assignlut_t *)dualcore_shared->data
+    uint8_t *src_data = dal->src->data
+    uint8_t *dst_data = dal->dst->data
+    uint32_t data_length = dal->length
+    uint8_t *lut = dal->lut
+    assignLut(src_data + data_length, dst_data + data_length, data_length, lut)  // core1 applies LUT on 2nd half
+  MAILBOX_SetValue(MAILBOX, CORE0_MAILBOX_CPU_ID, CORE1_DONE_EVENT)
+
+------------------------------------------------------------
+CROSS-FILE SUMMARY — ALL .c FILES IN BATCH 5
+============================================================
+
+FILE                ROLE                                 STATUS
+------------------  -----------------------------------  ----------------------------------------
+main.c              EVDK app framework; camera/LCD/USB;   FRAMEWORK — complete, student fills
+                    example loop dispatcher, CTIMER       EVDK_FinalAssignment() + selects example
+scalefast_dualcore_  Core0: boots core1 via mailbox,       STUB — scaleFast_dualcore() is TODO
+core0.c             shared struct owner, scaleFast stub
+scalefast_dualcore_  Shared contract: enums, structs,     HEADER — complete, identical on both cores
+core0.h             mailbox event constant
+scalefast_dualcore_  Core1: mailbox IRQ handler, waits    IMPLEMENTED — mailbox + init complete
+core1.c             for shared struct pointer
+scalefast_dualcore_  Same contract + extern dualcore_    HEADER — complete
+core1.h             shared pointer
+secondary_main.c    Core1 main(): mutex wait, action      IMPLEMENTED — findMinMax + assignLUT on core1
+                    dispatch, LED debug, done signal
+
+------------------------------------------------------------
+PIPELINE DATA FLOW (EVDK examples)
+============================================================
+
+CAMERA (OV7670, UYVY, 160x120, 30fps)
+  |
+  v
+SmartDMA writes frame directly into cam->data (uint8_t*, UYVY packed)
+  |
+  v
+camera_complete_flag = true
+  |
+  v
+main loop wakes, CTIMER starts
+  |
+  v
+convertUyvyToUint8(cam, src)       [UINT8 path]   OR   convertUyvyToBgr888(cam, usb) [BGR path]
+  |
+  v
+[OPERATOR PROCESSING on uint8 src->dst]
+  |  scale, brightness, contrast, copy, scaleFast, etc.
+  v
+convertUint8ToBgr888(dst, usb)     [back to BGR888 for display/USB]
+  |
+  v
+convertToBgr565(usb, lcd_img)
+  |
+  v
+EVDK_DrawWindow (centered on 320x480 LCD)
+  |
+  v
+g_image_available_for_usb = 1   (USB class sends frame)
+  |
+  v
+CTIMER stop, print delta us
+  |
+  v
+loop
+
+------------------------------------------------------------
+DUAL-CORE scaleFast DATA FLOW (W2 perf deliverable)
+============================================================
+
+CORE0                                         MAILBOX                                        CORE1
+-----                                         -------                                        -----
+scaleFast_dualcore_core0_init()  ----sets-->  &dualcore_shared  -->  scaleFast_dualcore_core1_init()
+                                              (struct addr)                                 (signals CORE1_DONE_EVENT)
+                                              <----------------------------------------------
+scaleFast_dualcore(src,dst) STUB
+                                              ACTION_FIND_MINMAX + findminmax struct  ----->
+                                                                                          findMinMax(src_data - len, len, &min,&max)
+                                                                                          LED_RED_TOGGLE
+                                              ACTION_ASSIGN_LUT + assignlut struct   ----->
+                                                                                          assignLut(src+len, dst+len, len, lut)
+                                                                                          LED_GREEN_TOGGLE
+                                              <----------------------------------------------  CORE1_DONE_EVENT
+
+SPLIT STRATEGY (inferred from secondary_main.c):
+- Core0: computes min/max on FIRST half of image (or sends action for core1 to do 2nd half)
+- Core1: findMinMax on second half (src_data - data_length offset), assignLUT on second half (src_data + data_length)
+- Both cores need min+max results to build/apply LUT
+- LUT construction happens on core0 (not shown in stub — student must implement)
+- LED_RED = findminmax activity, LED_GREEN = assignlut activity (debug visibility)
+
+------------------------------------------------------------
+SMARTDMA CAMERA INTEGRATION
+============================================================
+- Firmware installed at SMARTDMA_CAMERA_MEM_ADDR
+- p_buffer = cam->data (DMA writes directly into image struct)
+- Frame size = half camera resolution (0x2 parameter)
+- Callback SDMA_CompleteCallback sets camera_complete_flag
+- Interrupt SMARTDMA_IRQn, priority 3
+
+------------------------------------------------------------
+MEMORY MAP (from comments)
+============================================================
+RAMX: SMARTDMA code execution
+RAMA-RAMH: general purpose, ECC disabled (SYSCON->ECC_ENABLE_CTRL = 0)
+RAMH (32 kB): core1 code + data (linker script MCXN947_cm33_core1_ram.ld)
+core0 heap: fits 17 uint8 images (17 * 19,200 B = ~326 kB)
+
+------------------------------------------------------------
+CTIMER PROFILING PATTERN (copy-pasteable)
+============================================================
+uint32_t us1 = CTIMER_GetTimerCountValue(CTIMER0);
+[OPERATOR CALL]
+uint32_t us2 = CTIMER_GetTimerCountValue(CTIMER0);
+PRINTF("delta: %d us\r\n", us2 - us1);
+CTIMER_Reset(CTIMER0) between frames.
+Prescale=0 -> raw timer counts (microseconds at system clock).
+
+------------------------------------------------------------
+KEY RULES SUMMARY
+============================================================
+1. main.c is the single entry point; EVDK_FinalAssignment() is the student's integration target.
+2. All operator headers are #included -> any operator callable from main.c.
+3. Pipeline converts UYVY->uint8 for processing, then uint8->BGR888->BGR565 for LCD/USB.
+4. cam (UYVY) and usb (BGR888) are global images allocated in EVDK_SystemInit.
+5. CTIMER0 brackets every frame for us-precision perf measurement.
+6. g_image_available_for_usb = 1 after each frame triggers USB transfer.
+7. Dual-core: mailbox IPC, dualcore_shared_t struct, action bit flags (FIND_MINMAX=0x1, ASSIGN_LUT=0x2).
+8. Core0 boots core1 (FLASH->RAM copy, CPBOOT, CPUCTRL reset/release).
+9. Core1 waits on MAILBOX_GetMutex, dispatches actions, calls findMinMax/assignLut directly from image_fundamentals.h.
+10. scaleFast_dualcore() in core0.c is STUB -> implement W2 dual-core perf target (<10ms).
+11. scalefast_dualcore_core0.h == core1.h except core1.h adds extern dualcore_shared pointer.
+12. $$ markers: main_extra_h, main_extra_function_calls, scaleFast_dualcore — insertion slots.
+13. .s assembly files (clearuint8image_cm33.s, convertuyvytouint8_cm33.s) are ARM asm optimizations, not parsed.
+
+------------------------------------------------------------
+IMPLICATIONS FOR MY WORKFLOW
+============================================================
+- Final Assignment: write EVDK_FinalAssignment() in main.c, uncomment its call in main().
+- Playground: EVDK_ExampleTemplate() is copy-paste base for testing operators with CTIMER timing.
+- scaleFast_dualcore(): implement findMinMax (core0 or core1) + LUT build + assignLUT split across cores.
+- findMinMax + assignLut already exist in image_fundamentals.c — call them directly.
+- LED_RED/Green toggles in secondary_main.c give visual debug of dual-core activity.
+- DUALCORE_ENABLE must be 1 (check main.h/board.h) to compile dual-core code.
+- EVDK_WIDTH/EVDK_HEIGHT = 160/1
+
+
+
+
+
+
+
+
+
+Here's Batch 7 (re-issued):
+
+```
+============================================================
+BATCH 7 (RE-ISSUED) — EVDK TARGET PIPELINE TAIL + FINAL ASSIGNMENT (understanding)
+============================================================
+
+FILES:
+1. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch5\main.c   (lines 1193–1392)
+2. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch5\secondary\main.h   — NOT FOUND in duplicates/batch5 (only scalefast_dualcore_core0.h + core1.h exist)
+
+NOTE: `secondary/main.h` does not exist in the duplicated batch folder. The duplicator script (batchUploadDuplicator.ps1) copies `primary\main.h` in batch4 but not a `secondary\main.h`. The core1 side uses `scalefast_dualcore_core1.h` instead. If `secondary/main.h` exists in the live repo, it was not duplicated into batch5.
+
+============================================================
+FILE: main.c lines 1193–1392 — EVDK_ExampleDualcore() tail + EVDK_FinalAssignment()
+============================================================
+
+EVDK_ExampleDualcore() — TAIL (lines 1193–1261)
+Continues from line 1192 (LCD text already drawn).
+
+Loop body per frame:
+1. Wait for camera_complete_flag, reset CTIMER
+2. Display interval_ms on LCD (same pattern as other examples)
+3. convertUyvyToUint8(cam, src)   — Y extraction from camera
+4. clearUint8Image(dst); scale(src, dst);              → time single-core scale (us)
+5. clearUint8Image(dst_fast); scaleFast(src, dst_fast); → time scaleFast stub (us)
+6. clearUint8Image(dst_dualcore); scaleFast_dualcore(src, dst_dualcore); → time dual-core stub (us)
+7. PRINTF "%04d us | %04d us | %04d us"  (scale | scaleFast | scaleFast_dualcore)
+8. convertUint8ToBgr888(dst_dualcore, usb)   — selects dual-core output for USB/LCD
+   (other two outputs commented out)
+9. convertToBgr565(usb, lcd_img) → EVDK_DrawWindow → LCD
+10. g_image_available_for_usb = 1
+11. PRINTF "\r\n"
+
+Purpose: Side-by-side benchmark of scale vs scaleFast vs scaleFast_dualcore on every frame.
+
+EVDK_FinalAssignment() — lines 1263–1389
+YOUR GRADED ENTRY POINT. Current body is a SKELETON:
+
+1. Allocates: lcd_txt (BGR565 320xfont_height), lcd_img (BGR565 160x120), src (uint8 160x120), dst (uint8 160x120)
+2. NULL-check on dst only → while(1) if allocation fails
+3. LCD text overlay: function name via textPutstring (Dialog_plain_12, flipped, black bg 0x0000, teal fg 0x7BEF)
+4. while(1) loop:
+   a. while(camera_complete_flag == 0) {}
+   b. camera_complete_flag = 0
+   c. interval_us = CTIMER_GetTimerCountValue(CTIMER0); CTIMER_Reset(CTIMER0)
+   d. us1 = CTIMER_GetTimerCountValue(CTIMER0)
+   e. LCD: interval_ms text overlay + PRINTF
+   f. convertUyvyToUint8(cam, src)   — Y extraction
+   g. \\todo Implement the image processing pipeline for the final assignment   ← YOUR CODE GOES HERE
+   h. convertUint8ToBgr888(dst, usb)   — dst → USB frame
+   i. convertToBgr565(usb, lcd_img) → EVDK_DrawWindow → LCD
+   j. g_image_available_for_usb = 1
+   k. us2 = CTIMER_GetTimerCountValue(CTIMER0); PRINTF "delta: %d us"
+
+KEY OBSERVATIONS
+- Only src and dst are allocated — no intermediate images. You must allocate any additional images (tmp, labelled, etc.) yourself inside EVDK_FinalAssignment(), watching the 17-image heap cap (image_fundamentals.c MAX_IMAGES=15, plus cam+usb global).
+- The pipeline placeholder is minimal: cam(UYVY) → uint8(src) → [YOUR PIPELINE] → uint8(dst) → BGR888(usb) → LCD + USB.
+- No scaleFast_dualcore call here — that's only in EVDK_ExampleDualcore().
+- CTIMER brackets the whole frame (us1..us2) for "delta: %d us" print.
+- g_image_available_for_usb = 1 after processing — USB sends frame.
+- Marker at end: $$ main_extra_functions >   // < main_extra_functions $$  (line 1391-1392) — insert extra helper functions here.
+
+============================================================
+MISSING FILE: secondary/main.h
+============================================================
+- Not present in duplicates/batch5.
+- batch5 contains: scalefast_dualcore_core0.h (core0 side) + scalefast_dualcore_core1.h (core1 side).
+- No separate secondary/main.h was duplicated. The duplicator script confirms: batch5 copies only the 8 listed files from `evdk_workspace_targets\frdmmcxn947_evdk6\...` — none named `secondary/main.h`.
+- If you need core1-specific declarations beyond scalefast_dualcore_core1.h, they'd live in the live repo at `evdk_workspace_targets\frdmmcxn947_evdk6\secondary\main.h`, but it's not in your duplicated set.
+
+============================================================
+CROSS-FILE SUMMARY — BATCH 5 COMPLETE
+============================================================
+
+Now fully read:
+- main.c lines 1-1192 (earlier) + 1193-1392 (this batch) = COMPLETE EVDK target main.c
+- scalefast_dualcore_core0.c/.h — core0 dual-core init + scaleFast_dualcore STUB
+- scalefast_dualcore_core1.c/.h — core1 mailbox loop + action handlers (findMinMax / assignLut)
+- secondary_main.c — core1 entry point (main() on core1)
+
+FULL EVDK ARCHITECTURE
+- core0: main() → EVDK_SystemInit() → select one example → runs forever
+- core1: secondary_main() → waits on mailbox mutex → executes ACTION_FIND_MINMAX or ACTION_ASSIGN_LUT → signals done
+- IPC: MAILBOX + shared dualcore_shared_t struct (action + void* data)
+- Core1 image: copied FLASH→RAM at boot, runs from RAMH (32kB)
+
+============================================================
+IMPLICATIONS FOR YOUR FINAL ASSIGNMENT
+============================================================
+
+1. EVDK_FinalAssignment() is where you implement the full pipeline:
+   cam(UYVY 160x120) → convertUyvyToUint8 → [your operators] → convertUint8ToBgr888 → usb/LCD
+   Must complete within ~33ms per frame (30 fps target).
+
+2. You allocate intermediate images yourself — track the heap (17 uint8 images max, cam+usb already use 2).
+
+3. scaleFast_dualcore() stub in core0.c is your W2 dual-core deliverable — implement findMinMax (split across cores) + LUT build + IPC assignLut to core1.
+
+4. CTIMER pattern is copy-pasteable for per-frame profiling.
+
+5. main_extra_functions marker (line 1391) is where you add helper function prototypes/calls if needed.
+
+6. All evdk_operators headers already #included in main.c — no extra includes needed for standard operators.
+
+============================================================
+STATUS
+Batch 7 (re-issued) absorbed. All EVDK target source now fully surveyed. Remaining unread: Batch 8 (3 × app main.cpp + evdk_apps.code-workspace from evdk_workspace_apps) — host-side debug pattern + PPT figures. Awaiting your prompt.
+```
+
+Done. Review and append to `IPO2-gpt-upload5-dualCore-mainPipeline.txt` (or wherever you're keeping batch 5 content). Ready for Batch 8 or your next instruction.

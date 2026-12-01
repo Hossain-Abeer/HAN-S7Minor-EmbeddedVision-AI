@@ -2021,6 +2021,193 @@ Done. Review and append to `IPO2-gpt-upload4-APIsurface.txt`. All `evdk_operator
 
 
 
+
+```
+============================================================
+BATCH 4.x GAP-FILL — image_fundamentals.c (1400–2336) + graphics_algorithms.c (1211–1639) (understanding)
+============================================================
+
+FILES:
+1. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\image_fundamentals.c   (lines 1400–2336)
+2. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\graphics_algorithms.c   (lines 1211–1639)
+
+These are the two regions previously unread. Now fully parsed.
+
+============================================================
+FILE 1: image_fundamentals.c lines 1400–2336
+============================================================
+
+CONTENTS (in order):
+
+convertBgr888ToBgr565(src,dst) — line 1406
+- BGR888 → BGR565.
+- b: (b & 0xF8) << 8; g: (g & 0xFC) << 3; r: (r & 0xF8) >> 3. OR-ed into uint16.
+- 1:1 pixel copy. No ASSERTs beyond standard (none visible here — called from convertToBgr565 which does ASSERTs).
+
+convertUint8ToBgr565(src,dst) — line 1434
+- uint8 → BGR565 grayscale replication: same bit-mask formula as above on single uint8 value.
+- 1:1 pixel copy.
+
+convertToUint8(src,dst) — line 1462
+- Dispatcher. ASSERTs: src/dst non-NULL, data non-NULL, same cols/rows, src != dst (in-place REJECTED).
+- If IMGTYPE_UYVY → convertUyvyToUint8. If IMGTYPE_BGR888 → convertBgr888ToUint8. Else while(1){} halt.
+
+convertToInt16(src,dst) — line 1500
+- Dispatcher. Same ASSERTs. UYVY → convertUyvyToInt16. BGR888 → convertBgr888ToInt16. Else while(1){}.
+
+convertToUyvy(src,dst) — line 1538
+- Dispatcher. Same ASSERTs. uint8 → convertUint8ToUyvy. Else while(1){}.
+
+convertToBgr888(src,dst) — line 1572
+- Dispatcher. Same ASSERTs. uint8 → convertUint8ToBgr888. UYVY → convertUyvyToBgr888. Else while(1){}.
+
+convertToBgr565(src,dst) — line 1610
+- Dispatcher. Same ASSERTs. BGR888 → convertBgr888ToBgr565. uint8 → convertUint8ToBgr565. Else while(1){}.
+
+setSelectedToValue(src,dst,selected,value) — line 1648
+- uint8 only. ASSERTs: type uint8 for both, same size. (src==dst NOT asserted here — in-place technically allowed.)
+- For each pixel: if *s == selected → *d = value; else *d = *s. Full copy with selective replacement.
+
+neighbourCount(img,x,y,p,c) — line 1698
+- uint8 only. ASSERTs: img/data non-NULL, type uint8, x/y in bounds (halts if OUT OF BOUNDS — caller must pre-check).
+- Returns count of neighbours == p. Explicit border handling for all 8 edge/corner cases + inner case.
+- CONNECTED_FOUR: up/down/left/right. CONNECTED_EIGHT: + 4 diagonals.
+- Pointer arithmetic: s = img->data + (y*cols + x); neighbours accessed via +/- sizeof(uint8_pixel_t) and +/- (cols * sizeof(uint8_pixel_t)).
+- Used by morphological fillHolesIterative / removeBorderBlobsIterative (marker flood-fill).
+
+convolve(src,dst,msk) — line 1844
+- IMPLEMENTED (not a stub). int16 and uint8 overloads.
+- ASSERTs: src/dst/msk non-NULL + data non-NULL, mask rows/cols must be ODD (ASSERT halts if EVEN — note: `msk->rows % 2 == 0` triggers halt), same size, src != dst (in-place REJECTED), type match (int16↔int16 or uint8↔uint8).
+- Zero-partial neighbourhood: bounds-checked `if((x-i)>=0 && ...)` — OOB pixels skipped (NOT zero-padded, NOT clamped). val accumulated only over valid neighbours.
+- Clip to [INT16_PIXEL_MIN/MAX] or [UINT8_PIXEL_MIN/MAX].
+- Indexing: mask accessed as msk[i+dc, j+dr] — mask origin at centre (dc,dr).
+- convolve vs correlate: convolve uses (x-i, y-j) (kernel flipped implicitly via loop direction); correlate uses (x+i, y+j).
+
+convolveFast(src,dst,msk) — line 1965
+- STUB: $$ convolveFast > ... TODO: convolveFast ... < convolveFast $$. EMPTY BODY.
+- Doc: assumes 3x3 mask, ignores border pixels, all int16_pixel_t.
+- THIS IS MY IMPLEMENTATION TARGET (W2 perf deliverable).
+
+correlate(src,dst,msk) — line 1986
+- IMPLEMENTED. Same ASSERTs and structure as convolve.
+- Difference from convolve: uses (x+i, y+j) — no implicit flip (true correlation).
+- Same partial-neighbourhood, same clipping.
+
+findMinMax(data,length,min,max) — line 2096
+- STUB: $$ findMinMax > ... TODO: findMinMax ... < findMinMax $$. EMPTY BODY.
+- Dual-core primitive (called by core1 in secondary_main.c batch 5).
+
+assignLut(src_data,dst_data,length,lut) — line 2106
+- STUB: $$ assignLut > ... TODO: assignLut ... < assignLut $$. EMPTY BODY.
+- Dual-core primitive (called by core1 in secondary_main.c batch 5). Subrange write [offset, offset+length).
+
+scale(src,dst) — line 2126
+- IMPLEMENTED. uint8 only. ASSERTs: type uint8 both, same size, non-NULL data. (src==dst NOT asserted — in-place allowed.)
+- Finds min/max by full scan. If max==min → fills dst with 128. Else: dst = (255.0f/(max-min)) * (src - min) + 0.5f, cast to uint8.
+- This is the REFERENCE implementation for scaleFast to match bit-exact.
+
+scaleInt16ToUint8(src,dst) — line 2193
+- IMPLEMENTED. int16 → uint8. Same min-max stretch formula. If max==min → 128.
+
+scaleFloatToUint8(src,dst) — line 2261
+- IMPLEMENTED. float → uint8. Same min-max stretch formula. If max==min → 128.
+
+scaleFast(src,dst) — line 2328
+- STUB: $$ scaleFast > ... TODO: scaleFast ... < scaleFast $$. EMPTY BODY.
+- Doc: "ultra fast implementation" of scale(uint8). THIS IS MY W2 SINGLE-CORE PERF DELIVERABLE (<2.5ms target).
+- Must match scale() output bit-exact on test_image_fundamentals.c fixtures.
+
+ASSERT CONVENTION (this file)
+- ASSERT(condition, message) halts when condition is TRUE.
+- ASSERT(src == NULL, ...) → halt if NULL (correct).
+- ASSERT(msk->rows % 2 == 0, ...) → halt if mask dimension EVEN (require ODD).
+- ASSERT(src == dst, ...) → halt if in-place (REJECTED by convolve/correlate; ALLOWED by scale/setSelectedToValue).
+
+============================================================
+FILE 2: graphics_algorithms.c lines 1211–1639
+============================================================
+
+CONTENTS (in order):
+
+warpPerspective (tail, backward branch) — lines 1211–1245
+- Completes warpPerspective uint8 version started at line ~1210 (not in this range).
+- Backward pass: builds TI = A * B^-1 (homography composite), loops dst pixels, computes xs/ys via homogeneous divide + 0.5f rounding, bounds-checks, setUint8Pixel(dst,x,y,src[xs,ys]).
+- Pixels outside src bounds left unset (0 from clearUint8Image pre-call).
+- Matches batch 4.8 test contracts (identity → copy; degenerate quad → constant fill).
+
+warpPerspectiveFastBgr888(src,dst,from,d) — line 1247
+- BGR888 variant of warpPerspectiveFast. to[] = full dst corners implicitly.
+- Same homography math (A: from→unit square; B: unit square→to). Handles parallelogram (affine, sx==0 && sy==0) vs projective (solves g,h).
+- Forward (scatter): step_size=0.5f over src, T = B * A^-1, writes dst[xn,yn] if in bounds. Gaps left unset.
+- Backward (gather): T = A * B^-1, loops dst pixels, if mask... wait — NO mask step in Fast version (unlike regular warpPerspective which calls fillHolesIterative on a mask). Fast version just samples directly.
+- Uses setBgr888Pixel / getBgr888Pixel.
+- IN-PLACE REJECTED (ASSERT src == dst).
+- BGR888 only — no uint8 variant of warpPerspectiveFast in this range? Actually the uint8 version was earlier (lines ~1100-1210). This is the BGR888 variant.
+
+zoom(src,dst,x,y,hor,ver,zd) — line 1488
+- IMPLEMENTED. uint8 only. ASSERTs: type uint8, same type, src != dst (in-place REJECTED), region must fit in src (x+hor <= cols, y+ver <= rows).
+- ZOOM_IN: 2x nearest-neighbor. Each src pixel → 2x2 dst block. ASSERTs dst cols/rows < hor*2 / ver*2 (halt if too small). m,n increment by 2. Region [y..ver, x..hor] — NOTE: loops use i<ver and j<hor as ABSOLUTE bounds, not y+ver/x+hor! So region is [y,ver) × [x,hor), not [y,y+ver). This is a quirk — ver/hor act as exclusive end coords, not dimensions.
+- ZOOM_OUT (dezoom): 2x downsample. Samples every 2nd pixel (i+=2, j+=2). ASSERTs dst cols/rows < hor/2 / ver/2.
+- dst written starting at (0,0). Unset dst pixels remain 0 (caller clears first).
+
+zoomFactor(src,dst,x,y,hor,ver,zd,factor) — line 1573
+- IMPLEMENTED. uint8 only. NO ASSERTs at top (no type check, no size check! factor is int16_t).
+- ZOOM_IN: nearest-neighbor with `factor` replication. Each src pixel → factor×factor dst block. Bounds-checked per-pixel write (skips if out of dst). m += factor, n += factor per src pixel. Region [y,ver) × [x,hor) (same quirk as zoom).
+- ZOOM_OUT (dezoom): samples every `factor`-th pixel. Bounds-checked write. m++, n++ per sample.
+- factor is int16_t. No dst size ASSERTs (commented out).
+- Matches batch 4.8 test exactly (factor 2 → 2x block; factor 1 → identity; factor 3/5/7 → clipped partial fills).
+
+KEY DIFFERENCE zoom vs zoomFactor
+- zoom: hardcoded factor 2, has ASSERTs for dst size, type-checked.
+- zoomFactor: variable int16_t factor, NO ASSERTs (type or size), bounds-check per pixel instead.
+- Both use [y,ver) × [x,hor) region semantics (end-exclusive, not dimensions).
+
+============================================================
+CROSS-FILE SUMMARY — WHAT THESE GAPS CONTAIN
+============================================================
+
+image_fundamentals.c 1400–2336:
+- DONE: convertBgr888ToBgr565, convertUint8ToBgr565, convertTo{Uint8,Int16,Uyvy,Bgr888,Bgr565} dispatchers, setSelectedToValue, neighbourCount, convolve, correlate, scale, scaleInt16ToUint8, scaleFloatToUint8.
+- STUBS (my deliverables): convolveFast, findMinMax, assignLut, scaleFast.
+- scale() is the reference implementation scaleFast must match bit-exact.
+
+graphics_algorithms.c 1211–1639:
+- DONE: warpPerspective tail (backward), warpPerspectiveFastBgr888, zoom, zoomFactor.
+- All implemented — non-graded. Contracts locked by test_graphics_algorithms.c (batch 4.8).
+
+============================================================
+RESOLUTION OF DEEPSEEK'S "TWO GAPS"
+============================================================
+
+DeepSeek was PARTIALLY CORRECT:
+- image_fundamentals.c 1400–2336: MIXED. Contains both IMPLEMENTED functions (convolve, correlate, scale*, dispatchers, neighbourCount, setSelectedToValue, BGR565 converts) AND STUBS (convolveFast, findMinMax, assignLut, scaleFast). Not entirely stubs.
+- graphics_algorithms.c 1211–1639: CORRECT. Fully implemented (warpPerspectiveFastBgr888, zoom, zoomFactor). Non-graded.
+
+No additional evdk_operators/ uploads needed. All source is now surveyed.
+
+============================================================
+IMPLICATIONS FOR MY WORKFLOW
+============================================================
+
+1. scaleFast: implement to match scale() exactly (min-max stretch, round +0.5f, max==min → 128). Optimize for <2.5ms on QQVGA.
+2. convolveFast: implement 3x3 int16 convolution, borders skipped/zeroed, match convolve bit-exact on interior. For W2 perf.
+3. findMinMax / assignLut: dual-core primitives — core1 calls them directly (secondary_main.c batch 5). Implement straightforwardly.
+4. zoom/zoomFactor: DONE — use as-is for geometric augmentation / visualisation.
+5. neighbourCount: DONE — used by morphological fill/remove-border iterative.
+6. convertTo* dispatchers: DONE — pipeline uses convertUyvyToUint8 (stub!) then convertUint8ToBgr888.
+7. convertUyvyToUint8: STUB (from lines 1-1399, batch 4.14). Still needs implementation: output = high byte of each uyvy word.
+
+STATUS
+Gap-fill absorbed. Ready to append to IPO2-gpt-upload4-APIsurface.txt. All evdk_operators/ source fully surveyed. Awaiting your prompt.
+```
+
+Done. Review and append to `IPO2-gpt-upload4-APIsurface.txt`. Ready for your next instruction.
+
+
+
+
+
+
 Here's batch 4.16:
 
 ```

@@ -74,3 +74,90 @@ TOKEN ACCOUNTING
 ------------------------------------------------------------
 All 16 evdk_operators/ files + 11 test files + fonts.c + noise.c: covered.
 Remaining to survey: main.c (45KB pipeline), scaleFast_dualcore core0/core1, asm files, secondary/main.c, USB files (optional).
+
+
+
+
+
+============================================================
+evdk_operators/ — FINAL COVERAGE + GAP-FILL (merged)
+============================================================
+
+STATUS: evdk_operators/ FULLY SURVEYED — 28/28 files (14 .h + 14 .c).
+No further uploads from this folder needed.
+
+------------------------------------------------------------
+GAP-FILL CORRECTIONS (overrides earlier notes)
+------------------------------------------------------------
+1. convolve / correlate: PARTIAL-neighbourhood (OOB skipped), NOT zero-padded. Mask dimension must be ODD (ASSERT halts if even). In-place REJECTED.
+2. scale(): in-place ALLOWED. max==min -> fill 128.
+3. setSelectedToValue(): in-place ALLOWED. Useful for label-overlay colouring.
+4. zoom/zoomFactor: hor/ver are END coordinates, not dimensions. Region = [y, ver) × [x, hor).
+5. zoomFactor: NO ASSERTs (int16 factor, per-pixel bounds check). zoom: strict ASSERTs, hardcoded factor 2.
+6. warpPerspectiveFastBgr888: no mask step (unlike warpPerspective). Direct sampling.
+7. neighbourCount: ASSERTs x/y in-bounds — caller guarantees interior. Used by fillHolesIterative / removeBorderBlobsIterative.
+8. convertTo* dispatchers: DONE (route by IMGTYPE).
+9. convertBgr888ToBgr565 / convertUint8ToBgr565: DONE.
+10. image_fundamentals.c 1400-2336 confirmed MIXED: implemented (convolve/correlate/scale*/dispatchers/neighbourCount/setSelectedToValue/BGR565 converts) + stubs (convolveFast, findMinMax, assignLut, scaleFast).
+
+------------------------------------------------------------
+FINAL GRADED STUB SET (14 — matches TEST_ASSIGNMENTS_ONLY=1)
+------------------------------------------------------------
+image_fundamentals.c   : convertUyvyToUint8, scaleFast, convolveFast, findMinMax, assignLut   [5]
+histogram_operations.c : contrast                                                              [1]
+segmentation.c         : threshold2Means, thresholdOtsu                                        [2]
+morphological_filters.c: removeBorderBlobsTwoPass, fillHolesTwoPass                            [2]
+mensuration.c          : labelTwoPass, perimeter                                               [2]
+nonlinear_filters.c    : meanFast                                                              [1]
+spatial_filters.c      : sobelFast                                                             [1]
+TOTAL: 14.
+
+Non-graded extras:
+- asm: clearUint8Image_cm33, [EXTRA] convertUyvyToUint8_cm33, [UNIQUE-OP optional] scaleFast_cm33
+- dual-core orchestrator: scaleFast_dualcore() in core0.c (uses my findMinMax + assignLut)
+
+------------------------------------------------------------
+BIT-EXACT REFERENCE PAIRS (my impl must match)
+------------------------------------------------------------
+scaleFast           == scale
+labelTwoPass        == labelIterative output
+fillHolesTwoPass    == fillHolesIterative output
+removeBorderBlobsTwoPass == removeBorderBlobsIterative output
+meanFast            == mean(3) on interior (borders 0)
+sobelFast           == sobel on interior (borders 0)
+convolveFast        == convolve on interior (border policy differs by design; fixtures can't distinguish)
+
+------------------------------------------------------------
+NEXT BATCH RECOMMENDATION (value-ordered, token-tight)
+------------------------------------------------------------
+BATCH 7 (HIGHEST priority — gates final assessment)
+  7.1  primary/main.c  [lines 1193-1392 ONLY]   <- EVDK_FinalAssignment() body
+  7.2  secondary/main.h                          <- closes dual-core contract
+
+BATCH 8 (PC-side pipeline references)
+  8.1  evdk_workspace_apps/evdk_webcam/main.cpp
+  8.2  evdk_workspace_apps/evdk_histogram_webcam/main.cpp
+  8.3  evdk_workspace_apps/evdk_img_from_file/main.cpp
+  8.4  evdk_workspace_apps/evdk_apps.code-workspace
+
+BATCH 9 (only if USB identity/descriptor modified)
+  9.1  primary/usb/uvc_camera.c
+  9.2  primary/usb/usb_device_descriptor.c
+
+SKIP PERMANENTLY: 4×.s asm, svd/*.xml, Unity/src+docs, board/pin/clock, *.ld, CMake*, prj.conf, Kconfig*, .vscode/*, mcux_include.json, sysbuild.cmake, README/LICENSE/.gitignore, *.pdf.
+
+------------------------------------------------------------
+WHY THIS ORDER
+------------------------------------------------------------
+- EVDK_FinalAssignment() is the only remaining unknown gating my end-to-end deliverable.
+- secondary/main.h is tiny and closes dual-core API.
+- PC app .cpp files show host-side camera+imshow pattern — directly reusable for my own debug harness and PPT figures.
+- USB files only if renaming GUIDs / altering visualisation channel.
+
+------------------------------------------------------------
+OPTION: combined batch 7+8
+------------------------------------------------------------
+Send 7.1 + 7.2 + 8.1 + 8.2 + 8.3 + 8.4 together (~30 KB). Skips nothing critical.
+
+STATUS
+Ready for batch 7 (or combined 7+8).
