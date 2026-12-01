@@ -1,0 +1,133 @@
+============================================================
+BATCH 3 — GITLAB REPO TREE (understanding + upload plan)
+============================================================
+
+REPO IDENTITY
+- This is the course starter repo cloned from gitlab.han.nl/aea/ese/evml/evd1-evdk-2627.git
+- Everything in the tree is READ-ONLY starter material (except where I implement).
+- The tree confirms the canonical folder layout predicted from the weekly sheets.
+- Study guide + unique operators PDFs = official spec docs bundled in repo.
+- My work goes into: evdk_operators/*.c (fill stubs), primary/main.c (uncomment/replace examples), primary/asm/clearuint8image_cm33.s (implement), primary/scalefast/scalefast_dualcore_core0.c (implement), and I add tests to evdk_workspace_apps/evdk_unit_test/test_*.c.
+- Binaries (build/, *.o, *.elf) -> gitignored. Data (D:\...\data) -> never committed. GitHub mirror = portfolio only (check LICENSE = fine, it's public-safe course scaffold).
+
+------------------------------------------------------------
+WHAT THE TREE CONFIRMS (mapping to my earlier notes)
+------------------------------------------------------------
+evdk_images/           = test fixtures (I now know EXACT filenames: affine-src/dst1/dst2, fillholes_test_01/02, label_test_01/02, otsu_max, rbb_test_01/02/03, shapes_test_circle/square/triangle_01, filters.png, frdm-mcxn947-box-01/02/03). Useful for my own unit tests + PPT figures.
+
+evdk_operators/        = stubs to implement. Note the modules I hadn't catalogued earlier:
+  - image.h (6.8 KB)            <- data structures (image_t, eImageType, pixel typedefs)
+  - operators.h (2.3 KB)        <- umbrella header
+  - fonts.c/.h                  <- text rendering (for visualisation overlay!)
+  - noise.c/.h                  <- noise generators (for testing filters)
+  - spatial_frequency_filters.c <- DFT / HPF territory (relevant to unique ops like Auto-focus, DFT, HOG, Hu etc.)
+  - transforms.c                <- DFT / other transforms (relevant to unique ops)
+
+evdk_sheets/           = the PDFs I already have as .txt. Confirms "week_0a/0b/0c" naming (pre-week material), then week_1..6.
+
+evdk_workspace_apps/
+  - evdk_webcam/main.cpp (4.9KB)
+  - evdk_histogram_webcam/main.cpp (9.6KB)
+  - evdk_img_from_file/main.cpp (7.6KB)
+  - evdk_unit_test/ (Unity + 11 test_*.c + 11 test_*.h + main.c/h + unity_config.h)
+
+evdk_workspace_targets/frdmmcxn947_evdk6/
+  - primary/  (main.c 45KB, main.h, MCXN947_cm33_core0_flash.ld, prj.conf, sysbuild.cmake, mcux_include.json, CMakeLists.txt, CMakePresets.json, .vscode/, frdmmcxn947_cm33_core0/ (board+pins+clock), asm/ (4 files), scalefast/, usb/ (descriptor + uvc_camera), svd/MCXN947cm33_core0.xml 17MB)
+  - secondary/ (main.c 5.4KB, main.h, MCXN947_cm33_core1_ram.ld, scalefast/, frdmmcxn947_cm33_core1/, board/pin/clock)
+- asm/ already has FOUR files: clearuint8image_cm33.s (2.9KB), convertuyvytouint8_cm33.s (3KB, EXTRA assignment stub), rotate180_cm33.s (5.5KB, already done as reference/demo!), scalefast_cm33.s (0.9KB, unique-op territory).
+
+------------------------------------------------------------
+WHAT'S *NOT* IN THE REPO (I must get from elsewhere)
+------------------------------------------------------------
+- Official module webpage text (user already extracted to .txt, NOT yet uploaded to me)
+- Assessment criteria document (separate from study guide section 6 — user referenced it but I haven't seen it)
+- Sample assessment (examiner sheet / worked example)
+- Class schedule (full-time & part-time, rooms, dates) — user referenced, not uploaded
+- My PERSONAL unique operator spec (whichever one I'm assigned — currently unknown; FT vs DT lists show who got what, so I need to know WHICH ONE IS MINE)
+
+Where these live:
+- Webpage: HAN portal / Brightspace — user already has the .txt
+- Assessment criteria + sample assessment + schedule: typically HAN portal / lecturer slides, NOT in git
+- My unique op assignment: lecturer's list (FT or DT sheet in repo shows the roster, so cross-reference with my student name)
+
+------------------------------------------------------------
+RECOMMENDED UPLOAD SEQUENCE (why this order)
+------------------------------------------------------------
+Batch 4 — STRUCTURE (small, high info density, unblocks everything else)
+  4.1  evdk_operators/image.h            <- the ONLY struct/enum spec; everything depends on it
+  4.2  evdk_operators/operators.h        <- umbrella includes
+  4.3  evdk_workspace_targets/frdmmcxn947_evdk6/primary/main.h
+  4.4  evdk_workspace_targets/frdmmcxn947_evdk6/primary/main.c   <- 45KB but THE pipeline reference; shows exampleWebcam* + dualcore + timing skeleton
+  Why first: every later .c/.h assumes image.h and main.c's idioms. This lets me reason about correctness of everything downstream.
+
+Batch 5 — UNIT TESTS (define "PASS")
+  5.1  evdk_workspace_apps/evdk_unit_test/main.c + main.h + unity_config.h
+  5.2  evdk_workspace_apps/evdk_unit_test/test_image_fundamentals.c (39.4KB, biggest)
+  5.3  ... test_histogram_operations.c, test_graphics_algorithms.c (29.7KB)
+  5.4  ... test_segmentation.c (33.2KB), test_morphological_filters.c (69.7KB)
+  5.5  ... test_nonlinear_filters.c (47.5KB), test_spatial_filters.c (16.8KB)
+  5.6  ... test_mensuration.c (35.7KB)
+  5.7  ... test_coding_and_compression.c, test_spatial_frequency_filters.c, test_transforms.c (small stubs)
+  Optional shortcut: just the .h files first (they list test names), then .c on demand.
+  Why second: unit tests are the executable spec. "PASS" is objective. Also they reveal exact expected numerical outputs, edge cases, and any "trick" behaviours the slides glossed over.
+
+Batch 6 — STUB SOURCES (contracts I must fill)
+  6.1  evdk_operators/image_fundamentals.c (66.3KB, biggest)
+  6.2  evdk_operators/histogram_operations.c (5.4KB)
+  6.3  evdk_operators/segmentation.c (10.1KB)
+  6.4  evdk_operators/morphological_filters.c (26.8KB)
+  6.5  evdk_operators/nonlinear_filters.c (18KB)
+  6.6  evdk_operators/spatial_filters.c (11.5KB)
+  6.7  evdk_operators/mensuration.c (28.2KB)
+  6.8  evdk_operators/graphics_algorithms.c (53.3KB — affine/warp/rotate; mostly already implemented as reference)
+  6.9  evdk_operators/spatial_frequency_filters.c + transforms.c (2KB each, mostly empty — likely relevant to unique ops)
+  6.10 evdk_operators/noise.c + fonts.c (small/medium; fonts needed for visualisation overlay)
+  Why third: read them AFTER tests, so I understand each stub's expected contract before I see the impl.
+
+Batch 7 — TARGET GLUE (only what I must modify)
+  7.1  primary/asm/clearuint8image_cm33.s     <- must implement (W2 assignment)
+  7.2  primary/asm/convertuyvytouint8_cm33.s  <- EXTRA assignment
+  7.3  primary/asm/scalefast_cm33.s           <- unique-op reference
+  7.4  primary/asm/rotate180_cm33.s           <- reference impl (style template for my asm)
+  7.5  primary/scalefast/scalefast_dualcore_core0.c/.h  <- W3 assignment
+  7.6  secondary/main.c + scalefast_dualcore_core1.c/.h <- IPC responder side
+  7.7  primary/usb/uvc_camera.c + usb_device_descriptor.c (38.7KB) — only if needed for visualisation/GUID
+  Why fourth: assembly + dual-core are target-specific; only needed after the pure-C operators are understood. Large but surgical.
+
+Batch 8 — EXTERNAL DOCS (user-provided, NOT in repo)
+  8.1  Webpage instructions .txt (user said it exists)
+  8.2  Assessment criteria .txt/PDF
+  8.3  Sample assessment .txt/PDF
+  8.4  Class schedule .txt/PDF (FT + PT)
+  8.5  My assigned unique operator (state which one — the FT/DT PDFs already show roster)
+  8.6  Optional: unique_operator spec PDF as .txt if it contains per-operator detail beyond the roster
+  Why last: they anchor the *grading*, not the *engineering*. But must be in before I finalise the study plan / logbook template.
+
+------------------------------------------------------------
+DIRECT ANSWERS TO YOUR THREE QUESTIONS
+------------------------------------------------------------
+1) "Which files to upload next?"
+   Start with the four STRUCTURE files (image.h, operators.h, main.h, main.c). These give me the ground-truth types and pipeline; every other judgement becomes 10x sharper.
+
+2) "Which files to sequence rightly for series of next uploads, and why?"
+   Order: structure -> tests -> stubs -> target asm/dualcore -> external docs.
+   Reason: each tier only makes sense with the tier above it already loaded. Tests without types = noise; stubs without tests = guessing.
+
+3) "Where to find files you suggested for upcoming batches?"
+   All inside the tree you just uploaded, except the four external items:
+   - Webpage txt (you already have)
+   - Assessment criteria (HAN portal / lecturer)
+   - Sample assessment (HAN portal / lecturer)
+   - Class schedule (HAN portal / lecturer)
+   The unique-operator spec roster is the two PDFs already in the repo root (FT + DT).
+
+------------------------------------------------------------
+SHORTCUT IF TOKENS GET TIGHT
+------------------------------------------------------------
+- Skip test_*.c files >30KB until I'm actually implementing that specific operator.
+- Skip fonts.c (160KB), svd/ (17MB), Unity/docs, Unity/src (large) entirely — they're library, not spec.
+- image_fundamentals.c (66KB) can be split: header first, then grep "TODO" sections.
+- graphics_algorithms.c is mostly implemented reference — low priority for full read; I mainly need affineTransformation + warpPerspectiveFast prototypes (already in slides).
+
+STATUS
+Batch 3 absorbed. Ready for batch 4 = image.h + operators.h + main.h + main.c.

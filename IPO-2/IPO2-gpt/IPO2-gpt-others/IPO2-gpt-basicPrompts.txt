@@ -1,0 +1,31 @@
+I have two work laptops: 
+1. Legion Y530 -> core i7, GTX 1050, 16GB RAM 2.67MHz, disk 0 (D:) SSD SATA 932GB, disk 1 (C:) SSD NVMe 954GB, Windows 11. My main workstation, preferrably not mobile. Primary machine.
+2. Thinkpad T460s -> core i5, 12GB RAM 2.2MHz, 256 NVMe SSD having (C:) & (D: of 10GB for temporary storing of data) virtual partitions, Windows 10. Secondary, mobile machine. 
+
+for all projects, I intend to keep both of my machines synced. for T460s, given lack of storage, all data that gets stored in D: are temorary, project-based, and gets removed once I am done with current project, and save data for the next project here. This is how intend to swap between different projects. But for Y530, storage is permanent until the completion of development of project; but once completed I take the backup of the project to an external hard drive. Intention is to keep filenames, folders same so that the links in src files don't break, regardless.
+
+Both have VS Code (although extensions installed might not have been synced yet). Alongside project data, Github repos are cloned into D:, of course, in separate folders. Data never get into repos, build binaries are 'gitignored'. Github is meant to show off my experience, skill & expertise, as a means of portfolio. 
+
+Development environments is stored  C:\dev, regardless of the project. so I have one permanent location for all Dev things. Data is however stored a bit differently. Although all data is intended to be stored in D:\, different projects will have different folders, and each folder is likely to have a data & the cloned repo.
+
+express your understanding.
+
+
+
+
+
+
+
+
+batch 1 - Intro to project. 
+express your understanding vividly, in .txt format. If I agree, I will save it as 'IPO2-gpt-introToProject.txt' and then I proceed with the upload of next batch
+
+
+
+batch 4.2 - more of API Surface. 
+express your understanding vividly, in .txt format. If I agree, I will append it to the existing 'IPO2-gpt-upload4-APIsurface.txt' and then I proceed with the upload of next batch, 4.3 which would be the rest of files in 'evdk_operators\'
+
+
+
+
+For the unique op, the student is expected to select one and propse the selection to the teacher, and once teacher Arends approve of it, given it's not yet taken by other students as the Unique OP roosters, I could start working on/with it for the project. For me to select, you filter out the taken ones, and the explain briefly the ones available, then proceed to recommend top 3 in order of simplicity/easy-implementation. this will be a .txt writeup that i'll save as 'IPO2-gpt-selectingUniqueOP.txt'

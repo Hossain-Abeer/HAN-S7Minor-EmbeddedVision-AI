@@ -1,0 +1,151 @@
+```
+IPO2 — INTRO TO PROJECT (understanding)
+=====================================
+
+MODULE
+- HAN ESE, S7b, minor: Embedded System & Vision with Deep & Machine Learning
+- Course: EVD1 (period 2), "IPO2"
+- Goal: implement image processing operators in C on a microcontroller, with performance as a first-class concern.
+- Format: workshop (theory + lab), weeks 1-7, full-time vs part-time schedules given.
+- Lecturer: Hugo.
+
+CORE TASK (FINAL ASSIGNMENT)
+- On FRDM-MCXN947 (Cortex-M33) + OV7670 camera.
+- Classify live camera input into 3 shapes: circle, square, triangle. Everything else -> 'unknown'.
+- Target 30 fps (=33 ms budget); faster = better.
+- Must generalise to unseen sizes, rotations, positions, lighting, shapes.
+- Visualisation free choice (overlay, bbox, text, LEDs).
+- Pipeline: acquisition -> enhancement -> segmentation -> feature extraction -> classification. Image pyramid encouraged.
+
+PROFESSIONAL PRODUCTS
+- Source code
+- Live demo incl. unseen shapes
+- PPT (~5 slides) on unique operator + demo
+- Logbook
+
+HANDIN (single ZIP, handin.han.nl)
+- /evdk_operators/*.*
+- frdmmcxn947_evdk6/primary/main.c
+- frdmmcxn947_evdk6/primary/asm/clearUint8Image_cm33.s
+- PPT of unique operator
+- Logbook
+
+ORAL ASSESSMENT (20 min)
+- ~5 min: demo of 3 shapes + unseen cases; explain source, operators, classification, performance.
+- ~5 min: identify a random operator from stripped code (~1 min read); name it, explain behaviour, link to own implementation. Logbook allowed.
+- ~10 min: present + demo unique operator (functional, technical, sources cited, tests, measurements); live questions incl. parameter change.
+- HW/SW must be ready on entry, else fail.
+
+PASS CONDITIONS
+- All mandatory operators pass unit tests.
+- Unique operator works + own tests.
+- Can explain submitted code.
+- Average of "Identify operator" & "Unique operator" >= basic.
+- Logbook present.
+
+CRITERIA WEIGHTS
+- Demo 25% (classification 10, perf 5, explanation 7, visualisation 3)
+- Identify operator 30% (id 10, behaviour 10, own impl 10)
+- Unique operator 35% (functional 5, technical 7, own tests 8, measured 7, live Q 5, slides/sources 3)
+- Process 10% (logbook)
+
+AI RULES
+- Allowed as learning aid only.
+- Document in logbook: prompt, output, what changed/rejected and why.
+- Unexplainable code = not yours -> possible board of examiners.
+
+LOGBOOK (dated, ongoing)
+- Designs, sketches, calculations
+- Problems + solutions (incl. dead ends)
+- Measurements (e.g. runtimes in ms)
+- AI usage log
+- Retro-written or "no problems" logbook = insufficient.
+
+MANDATORY OPERATORS BY WEEK
+- W1: SDE setup, FRDM-MCXN947 jumper resolder, Hello Webcam, OpenCV webcam app, unit tests, convertUyvyToUint8(), contrast()
+- W2: scaleFast() (<2.5 ms; <1.2 ms honourable mention; records 0.64-0.98 ms), clearUint8Image_cm33() (<100 us, assembly), [EXTRA convertUyvyToUint8_cm33()], affineTransformation()
+- W3: unique operator selection (prototype + argument description, go/no-go), scaleFast_dualcore() + findMinMax() + assignLut(), convolveFast() (<10 ms), meanFast() (<10 ms), [EXTRA nonlinear filter questions], sobelFast() (<20 ms)
+- W4: threshold2Means(), thresholdOtsu()
+- W5: removeBorderBlobsTwoPass(), fillHolesTwoPass()
+- W6: labelTwoPass() (+EXTRA border handling), perimeter() (alt d algorithm), circularity(), huMoments(), final assignment
+
+UNIQUE OPERATOR — CONCEPT
+- One operator per student, first-come-first-serve, assigned in W3.
+- Not part of EVDK framework; own prototype, own unit tests, own PPT with sources.
+
+UNIQUE OPERATORS (FT list, updated 25-11-26)
+- Huffmann Coding — add compress/decompress
+- Morphing (Yuillian Oorschot)
+- Nonlinear Transformation (Wouter Rosenbrand) — 3 functions
+- Clustering based on features
+- Min/Max Axis of inertia through centroid (2 functions)
+- Polar Warp (Gijs Dreijling)
+- Polygon Approximation (Samuel van Genderen)
+- DFT (Lou Wiebenga)
+- Hough Line/Circle (Jasper Oome)
+- Adaptive Threshold
+- Convex Hull
+- Canny Edge Detect
+- Fish Eye Correction (+calibration) (Jo-An Stigter)
+- Draw Shapes (3 functions, thickness/bg/transparency) (Julian Janssen)
+- Watershed
+- Harris Corner Detect (Thijs Willemsen)
+- Shi-Tomasi Corner Detect (Stijn Vermeulen)
+- Auto focus via DFT+HPF
+- K-means Clustering (Sem Wissink)
+- HOG for classification
+- scaleFast() with NPU (Sjoerd van de Wege)
+- scaleFast() in Cortex-M33 assembly (Noah Smalburg)
+- CIFAR10 recognition in EVDK6
+- Face detection in EVDK6
+
+UNIQUE OPERATORS (DT list)
+- Same pool; assigned so far: Victor Elfring (Morphing), Stanley Kesting (Nonlinear Transf.), Koster Jurrian (Polar Warp), Donkervoet Thijs (Adaptive Threshold), Marien Langelaar (Harris Corner), Bryan Beckers (Auto focus), Harm Winnemuller (scaleFast NPU).
+- Rest unassigned in DT.
+
+TOOLING / ENV
+- VS Code + CMake, MinGW GCC (ucrt64), OpenCV built from source (c:\opencv-x.y.z)
+- MCUXpresso for VS Code extension + installer (SDK Dev, ARM GNU, Standalone, LinkServer, J-Link)
+- SDK: FRDM-MCXN947 v26.09.00 (short, no-special-char path e.g. c:\sdks)
+- Course repo: gitlab.han.nl/aea/ese/evml/evd1-evdk-2627.git (short path e.g. c:\evml)
+- Workspaces: evdk_targets, evdk_apps
+- Unit tests: Unity; run on PC (Debug), no HW needed; doubles as TODO list.
+- Serial monitor extension optional; 115200,8,n,1.
+- HW mods: resolder 3 jumpers (J9/OV7670), optional MCU-Link J-Link fw.
+
+EVDK WORKSPACE STRUCTURE (inferred)
+- evdk_operators/ (image_fundamentals.c, histogram_operations.c, nonlinear_filters.c, spatial_filters.c, segmentation.c, morphological_filters.c, mensuration.c)
+- evdk_workspace_targets/frdmmcxn947_evdk6/{primary, secondary}/ (primary: main.c, asm/clearuint8image_cm33.s, scalefast/…)
+- evdk_workspace_apps/ (evdk_webcam, evdk_unit_test, evdk_histogram_webcam, evdk_img_from_file)
+- evdk_images/ (affine-src/dst, filters.bmp, …)
+
+KEY PERFORMANCE TARGETS
+- scaleFast < 2.5 ms
+- clearUint8Image_cm33 < 100 us
+- convolveFast < 10 ms
+- meanFast < 10 ms
+- sobelFast < 20 ms
+- Full pipeline < 33 ms (30 fps)
+
+KEY INTERFACE HINTS
+- image_t with uint8, int16, bgr888, uyvy pixel types
+- newUint8Image / newInt16Image / newEmptyInt16Image / clearUint8Image / clearInt16Image
+- scaleInt16ToUint8, convertUint8ToBgr888, convertUint8ToUint16, threshold()
+- CTIMER_GetTimerCountValue / CTIMER_Reset for us-level timing
+- camera_complete_flag, g_image_available_for_usb for frame sync
+
+MY MACHINES (already agreed)
+- Y530 primary, D:\ permanent per project, C:\dev dev env, backup to ext HDD on completion.
+- T460s secondary/mobile, D:\ temporary per project, wiped between projects.
+- Same folder/filename layout both machines so src links never break.
+- Repos under D:\<project>\; data under D:\<project>\data; binaries gitignored.
+- GitHub = portfolio.
+
+OPEN QUESTIONS FOR NEXT BATCHES
+- Which unique operator am I assigned (FT vs DT list)?
+- Exact folder/file naming convention to lock across machines?
+- Assessment sheet details, sample assessment, class schedule, criteria doc still to come.
+
+STATUS
+Batch 1 absorbed. Awaiting batch 2 (webpage instructions, schedules, criteria, sample assessment, etc.).
+```

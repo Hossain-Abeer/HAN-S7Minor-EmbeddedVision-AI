@@ -1,0 +1,830 @@
+```
+IPO2 — WEEKLY SHEETS OVERVIEW (understanding)
+============================================
+
+SOURCE COVERED (batch 2.1)
+- week_0a_introduction (history, tools, AI rules)
+- week_0b_development_basics (file tree, image_t, pointers, project anatomy)
+- week_0c_ov7670_smartdma_uvc (camera + DMA + USB pipeline)
+- week_1 (scale, histogram ops)
+- week_2 (performance opt, rotate180, clearUint8Image_cm33, affine, warp)
+
+------------------------------------------------------------
+0a. INTRODUCTION / CONTEXT
+------------------------------------------------------------
+- Purpose: computer vision on MCU-based products.
+- EVD1 history arc: tiny MCUs -> STM32 -> FPGA -> RPi -> STM32F7 -> MCXN947 EVDK5/6 -> EVDK6 (2026-27).
+- Current board (EVDK6 / FRDM-MCXN947):
+  - OV7670 camera, QQVGA 160x120
+  - DVP via SmartDMA (FlexIO in 2026-27)
+  - Pixel types: UYVY, BGR888, uint8, int16, int32, float
+  - USB-HS + UVC webcam, 30 fps
+  - 512 kB SRAM
+  - MCU-Link: SWD + VCOM
+  - VS Code (replaces Qt), LCD for visualisation
+- Workflow: PC (OpenCV apps + Unity unit tests) + target (MCUXpresso).
+- AI RULES (HAN 10-point + course):
+  - Allowed as learning aid, NOT as copy-paste without understanding.
+  - Must log: prompt, output, what changed/rejected and why.
+  - Cannot explain = not yours -> board of examiners.
+  - No confidential/personal data into AI; only approved tools.
+- Unique operator selection begins ~W3.
+
+------------------------------------------------------------
+0b. DEVELOPMENT BASICS — FILE & TYPE ANATOMY
+------------------------------------------------------------
+TOP-LEVEL evdk/ TREE (canonical, must mirror on both machines):
+- evdk_images/                 (test/sample images)
+- evdk_operators/              (one .c/.h per operator class)
+  - image_fundamentals.c/.h
+  - histogram_operations.c/.h
+  - graphics_algorithms.c/.h
+  - nonlinear_filters.c/.h
+  - spatial_filters.c/.h
+  - segmentation.c/.h
+  - morphological_filters.c/.h
+  - mensuration.c/.h
+  - coding_and_compression.c/.h
+- evdk_sheets/                 (assignment sheets)
+- evdk_workspace_apps/
+  - evdk_apps.code-workspace
+  - evdk_webcam/        (build/, CMakeLists.txt, main.c)
+  - evdk_histogram_webcam/
+  - evdk_img_from_file/
+  - evdk_unit_test/     (Unity)
+- evdk_workspace_targets/
+  - evdk_targets.code-workspace
+  - frdmmcxn947_evdk6/
+    - .vscode/, CMSIS/, CMakeLists.txt, primary/, secondary/
+
+IMAGE TYPE
+  typedef struct { int32_t cols; int32_t rows;
+                   eImageType type; uint8_t *data; } image_t;
+
+eImageType (byte size per pixel = value):
+  UINT8=1 (uint8_t, 1B), INT16=2 (int16_t, 2B),
+  INT32=4 (int32_t, 4B), FLOAT=8 (float, 4B),
+  UYVY=16 (2px/32b), BGR888=32 (3B/px, b,g,r LSB→MSB).
+
+MEMORY SIZE RULE: bytes = cols * rows * sizeof(pixeltype).
+12x1 -> 12 B (uint8); 12x2 -> 24 B (int16); 12x4 -> 48 B (int32/float).
+
+LIFECYCLE
+  image_t *src = newUint8Image(w,h);   // also newFloatImage, newInt16Image, newEmptyInt16Image
+  clearImage(src);
+  ... use ...
+  deleteUint8Image(src);               // deleteFloatImage etc.
+
+POINTER SEMANTICS (exam-relevant)
+- &a is address of a; pointer base-type must match variable base-type.
+- data[i] == *(data+i).
+- Typecast BEFORE offsetting for stride: (uint16_t*)data + 1 vs (uint16_t*)(data+1) — different results.
+- (*p).f == p->f.
+- Convenience accessors (inline, safe):
+    setUint8Pixel(img,c,r,v)
+    getUint8Pixel(img,c,r)
+    setFloatPixel / getFloatPixel (same pattern)
+  BUT getters/setters are SLOW (~4300us copy) vs direct pointer walk (~230us copy).
+
+PROJECT ANATOMY
+- Apps: PC, OpenCV (pipeline/visualise), Unity (unit test). Build once, run on host.
+- Target: MCU, MCUXpresso. Build via CMake; flash via debug or "Flash the Selected Target".
+- Unit test project needs NO HW.
+
+------------------------------------------------------------
+0c. OV7670 + SMARTDMA + UVC  (acquisition pipeline)
+------------------------------------------------------------
+OV7670
+- DVP parallel: D[0:7], HSYNC, VSYNC, PCLK + MCLK + I2C(SDA/SCL).
+- fsl_ov7670 driver supports only 16-bit output: YUYV, RGB565, RGBX4444, XRGB4444, XRGB1555.
+- CHOICE: YUV422 (YUYV).
+  - Y channel = full 8-bit luminance per pixel = free grayscale.
+  - U,V shared per 2 pixels (human eye less sensitive to chroma).
+  - RGB565 quantises each channel; YUV422 preserves full intensity.
+- After OV7670_Init(): TSLB=0x08, COM13=0x88 -> byte order = U Y V Y.
+  typedef uint16_t uyvy_pixel_t;   // 32 bits / 2 pixels
+    bits 31..0 = |YYYY VVVV|YYYY UUUU| for pixel2 | pixel1
+  i.e. LSB pixel = UYVY pixel1, MSB pixel = YVYU pixel2.
+
+YUV semantics: Y luminance; U,V chroma with 128=0; range 0..255.
+Subsampling schemes: YUV422, YUV411, YUV444.
+
+SMARTDMA
+- Reduced-ISA coprocessor, AHB master; can touch GPIO + peripherals.
+- Firmware array s_smartdmaCameraFirmware (fsl_smartdma_mcxn.c) contains absolute jumps.
+- Must live at SMARTDMA_CAMERA_MEM_ADDR = 0x04000000 (SRAMX).
+- Init sequence (canonical, memorise):
+    SMARTDMA_Init(ADDR, fw, size);
+    SMARTDMA_InstallCallback(cb, NULL);
+    NVIC_SetPriority(SMARTDMA_IRQn,0); NVIC_EnableIRQ(...);
+    param.smartdma_stack = smartdma_stack;      // >=64 B per header
+    param.p_buffer = (uint32_t*)cam->data;
+    SMARTDMA_Boot(kSMARTDMA_FlexIO_CameraWholeFrame, &param, 0x2);
+- Callback sets smartdma_camera_image_complete=1; main loop polls it (double-buffer style).
+- DEADLINE MATH: t_LINE = 784 * t_P = 784 * 2 * t_PCLK = 784*2*(1/3MHz) ~= 0.52 ms.
+  17 lines worst-case until overwrite: 17 * 0.52 ms ~= 8.8 ms.
+  -> APP MUST COPY CAMERA FRAME WITHIN 8.8 ms.
+
+UVC
+- USB Video Class device; USB-HS on MCXN947; NXP driver.
+- USB_DeviceVideoPrepareVideoData() called periodically; checks new-image flag; copies pixel payload.
+- UYVY media GUID: 59565955-0000-0010-8000-00AA00389B71
+- BGR888 media GUID: E436EB7D-524F-11CE-9F53-0020AF0BA770
+
+YUV -> RGB (why we do it ourselves)
+- Windows UVC driver uses BT.601-7 Microsoft approximation.
+- Microsoft: C=Y-16, D=U-128, E=V-128;
+    R=clip((298*C + 409*E +128)>>8)
+    G=clip((298*C -100*D -208*E +128)>>8)
+    B=clip((298*C +516*D +128)>>8)
+- Result: Y=64 grey converts to R=G=B=56 — WRONG (grey shift).
+- NVIDIA alt: R=Y+1.140*(V-128); G=Y-0.394*(U-128)-0.581*(V-128); B=Y+2.032*(U-128).
+- CONCLUSION: convert YUV->BGR888 on the MCU, transmit BGR888 via UVC.
+- Naming: use BGR888 (b,g,r LSB→MSB) because matches OpenCV VideoCapture order and EVDK lsb-first convention.
+  typedef struct { uint8_t b,g,r; } bgr888_pixel_t;
+
+CONVERSION COSTS (target, Release)
+- convertUyvyToBgr888 : ~5-6 ms (hard budget cost!)
+- convertUyvyToUint8   : ~1-2 ms
+- convertUint8ToUyvy   : ~1-2 ms
+- convertUint8ToBgr888 : ~1-2 ms
+- Full pipeline: 2 ms (uyvy->uint8) + 6 ms (uyvy->bgr888) + 2 ms (uint8->bgr) -> see exampleWebcamUint8().
+- OV7670 frame rates: 14/15/25/30 fps = 71/66/40/33 ms intervals -> 33 ms budget @30 fps.
+
+------------------------------------------------------------
+1. IMAGE FUNDAMENTALS + HISTOGRAM OPS
+------------------------------------------------------------
+SCALE (min-max)
+  p_dst = (dst_max-dst_min)/(src_max-src_min) * (p_src - src_min) + dst_min
+- Uses: contrast enhancement, datatype narrowing (float/int16 -> uint8).
+- Naive cost: full scan for min/max, then per-pixel float calc.
+  prototype: void scale(const image_t *src, image_t *dst);
+
+HISTOGRAM
+  void histogram(const image_t *img, uint32_t *hist);
+- Caller owns memory (256 * uint32_t). Function does NOT check bounds.
+- Non-spatial operations -> improve visual appearance by modifying graylevel distribution.
+
+BRIGHTNESS
+  s(x,y) = g(x,y) + brightness   (clipped to datatype range)
+  void brightness(const image_t *src, image_t *dst, uint32_t b);
+
+CONTRAST
+  average = (1/(nx*ny)) * sum(p(x,y))
+  s(x,y) = contrast * (g(x,y) - average) + average    (clipped)
+  void contrast(const image_t *src, image_t *dst, uint32_t contrast);
+- Behaviour: contrast=1 identity; 2 stretches (clips); 0.5 compresses; 10 heavy clip.
+- Implementation tip: compute average with double loop + divide by rows*cols; apply with clip.
+- Visual test app: evdk_histogram_webcam (5 windows: src, uint8, hist src, op dst, hist dst). Swap scale()->contrast() to test.
+
+------------------------------------------------------------
+2. PERFORMANCE OPTIMISATION PLAYBOOK  (exam gold)
+------------------------------------------------------------
+Compiler
+- -O0 (debug) vs -Os (release) vs -O3 (fast) vs -Og/-O1/-O2.
+- Per-function:  __attribute__((optimize("O3")))
+- Whole project: mcux_remove_armgcc_configuration(TARGETS release CC "-g -Os")
+                 mcux_add_armgcc_configuration(TARGETS release CC "-O3")
+
+FPU
+- Hardware FPU enabled (video driver requires it).
+- Use 0.5f not 0.5 (double trap).
+- Fixed-point if no FPU.
+
+Registers/pointers
+- register keyword for hot loop counters.
+- Pointer walk beats getters/setters (~230 us vs ~4300 us for copy).
+
+Loop unrolling
+- Fewer branch tests; e.g. 19200 iters -> 9600 with 2x -> unrolled tail.
+- Trade-off: code size.
+
+LUT
+- Same src value -> same dst value. Compute mapping for 0..255 once, then table lookup.
+- Example: scale() factor*(i-src_min)+0.5 for i in 0..255 -> LUT[i].
+- Used heavily in scaleFast(), assignLut(), and final classification features.
+
+Wide memory access
+- Read/write 4 pixels/cycle via (uint32_t*)data; then bit-shift to extract bytes.
+- Memory access > register op cost.
+- Endianness: ARM little endian -> uint32_t of 4 uint8 = b3 b2 b1 b0 packed LSB first.
+
+32-bit variables
+- Avoid uint8_t loop counters: compiler inserts mask (e.g. UXTB) to enforce mod-256 wrap.
+- Use uint32_t for counters to remove that.
+
+Mipmaps / image pyramids
+- zoomFactor(src,tmp,0,0,src->cols,src->rows,ZOOM_OUT,2)
+- 160x120 scale ~3520 us -> 80x60 ~880 us -> 40x30 ~220 us -> 20x15 ~60 us.
+- threshold + labelTwoPass pipeline: 16000 us -> 4200 -> 1010 -> 280 us.
+- Trade-off: lose grayscale detail; OK for locating binary objects.
+- Coordinate mapping: obj at (10,10) in 160x120 -> ~(80,80) in 20x15 scaled back.
+- Copy zoomed image into QQVGA usb buffer with border for visualisation:
+    memset(dst->data, 64, dst->cols*dst->rows);      // grey bg
+    for r: memcpy(dst + ((r+off_r)*dst->cols)+off_c, tmp + r*tmp->cols, tmp->cols);
+
+Dual core
+- core0 = primary; core1 = secondary project.
+- EVDK_ExampleDualcore() -> scaleFast_dualcore_core0_init().
+- Split findMinMax and assignLut 50/50; sync via IPC; LEDs blink as visual cue.
+
+Timing
+- CTIMER_GetTimerCountValue(CTIMER0); CTIMER_Reset(CTIMER0).
+- Print interval_us/1000 as ms; per-op deltas as us.
+
+------------------------------------------------------------
+ROTATE 180  (performance case study, exam-classic)
+------------------------------------------------------------
+WHY: camera mounted upside-down -> must be ultra-fast.
+Formulaic rotation via gonio: 11330 us.
+C pointer-swap flip: 490 us.
+ARM inline assembly with REV + word swap: 160 us.
+C idiom byte-reverse (compiler idiom recognition -> REV): 160 us.
+Hand-optimised Cortex-M33 asm (LDMIA/LDMDB/REV/STMIA, 4 words per iter): 120 us.
+- Idiom recognition: ((p>>24)&0xFF) | ((p>>8)&0xFF00) | ((p<<8)&0xFF0000) | ((p<<24)&0xFF000000)
+  Recognised by GCC at certain -O levels -> emits REV.
+- Register layout from LDMIA r0,{r0-r3}: r0=cols, r1=rows, r2=type, r3=data.
+
+------------------------------------------------------------
+CLEARUINT8IMAGE_CM33 (assembly, <100us)
+------------------------------------------------------------
+Pseudo (memorise for assessment):
+  PUSH used regs
+  LDMIA r0, {r0-r3}      ; r3 = data pointer
+  MUL r1, r0, r1         ; size = cols*rows
+  MOV r0, r3             ; forward ptr
+  MOV r4, #0 ... (clear core regs)
+loop:
+  STMIA r0!, {regs}      ; store multiple words, post-increment
+  SUBS r1, r1, #N        ; subtract pixels written
+  BNE loop
+  POP used regs
+  BX lr
+- No unit test (target-only). Debug build needed for step-through. Verify <100 us.
+
+------------------------------------------------------------
+AFFINE TRANSFORMATION (math + implementation)
+------------------------------------------------------------
+- Affine preserves lines & parallelism; pixel location changes, not value.
+- General matrix (homogeneous 3x3):
+    [a b c]
+    [d e f]
+    [0 0 1]
+- x' = a x + b y + c ; y' = d x + e y + f.
+- Effects: identity / scale (a,e) / translate (c,f) / shear (b,d) / rotate (cos,sin).
+- y axis points DOWN in images -> Wikipedia "CCW" matrix appears CW on screen.
+- Artefacts (holes/gaps) from forward transform.
+  FIX: backward (inverse) transformation; optional bilinear or average filter.
+- Inverses needed for common matrices (identity, scale, translate, shear, rotate, combined) — memorise formulas from slide 99-100.
+- Prototype: void affineTransformation(const image_t *src, image_t *dst,
+                                       eTransformDirection d, float m[][3]);
+- IMPORTANT: clear dst (clearUint8Image) before calling, else stale pixels.
+
+WARP (perspective) — for contrast/context (unique operator territory)
+- General 3x3 with g,h != 0: lines still map to lines, but parallelism & ratios NOT preserved.
+- x' = (a x + b y + c) / (g x + h y + 1)
+  y' = (d x + e y + f) / (g x + h y + 1)
+- 8 unknowns (a..h) from 4 src+4 dst correspondences -> 8x8 system solved by Gaussian elimination.
+- With unit-square src: closed form for A (from) and B (to); T = B * A^-1 (forward) or T^-1 = A * B^-1 (backward).
+- Prototypes:
+    void warpPerspective(const image_t *src, image_t *dst,
+                         const point_t *from, const point_t *to,
+                         eTransformDirection d);
+    void warpPerspectiveFast(const image_t *src, image_t *dst,
+                             const point_t *from, eTransformDirection d);
+- Uses internal temp mask to limit drawing to the polygon.
+
+------------------------------------------------------------
+KEY NUMBERS TO MEMORISE (exam/interview)
+------------------------------------------------------------
+- Frame budget @30 fps: 33 ms; @25: 40 ms; @15: 66 ms; @14: 71 ms.
+- SmartDMA overwrite deadline: 8.8 ms.
+- convertUyvyToBgr888: 5-6 ms; ->Uint8 1-2 ms; Uint8->Bgr888 1-2 ms.
+- scaleFast target <2.5 ms; record 0.64 ms.
+- clearUint8Image_cm33 <100 us.
+- convolveFast <10 ms; meanFast <10 ms; sobelFast <20 ms.
+- rotate180: 11330 / 490 / 160 / 160 / 120 us (gonio / C / asm / idiom / M33 asm).
+- Mipmap scaling: 3520 / 880 / 220 / 60 us (160x120 -> 20x15).
+
+------------------------------------------------------------
+IMPLICATIONS FOR MY WORKFLOW (files/naming)
+------------------------------------------------------------
+- Lock canonical folder layout (top-level evdk/ + subdirs above) on BOTH Y530 & T460s.
+- Naming to preserve: evdk_operators/*.c|.h, evdk_workspace_apps/*, evdk_workspace_targets/frdmmcxn947_evdk6/{primary,secondary}, primary/main.c, primary/asm/clearuint8image_cm33.s.
+- Cloned repo(s) under D:\<project>\ ; data/ images under D:\<project>\data ; build/ gitignored.
+- Unique operator likely lands in one of evdk_operators/*.c — keep filename stable so include paths don't break across machines.
+- Unit tests are host-only -> T460s (i5, 12GB) can run them fine; heavy OpenCV compile better on Y530.
+- OpenCV build (c:\opencv-x.y.z) and SDK (c:\sdks) must use short, no-special-char paths on both.
+
+STATUS
+Batch 2.1 absorbed. Awaiting batch 2.2 (likely weeks 3-6 sheets, schedules, criteria, sample assessment, or webpage instructions).
+```
+
+
+
+
+============================================================
+WEEK 3-5 SUPPLEMENT (append to IPO2-gpt-weeklySheetsOverview.txt)
+============================================================
+
+SOURCE COVERED (batch 2.2)
+- week_3.txt : dual-core scaling, convolution/correlation, nonlinear filters, spatial filters
+- week_4.txt : segmentation (threshold, 2-means, Otsu)
+- week_5.txt : morphological filters (border blobs, fill holes, dilate/erode/skeleton/hitmiss/outline)
+
+------------------------------------------------------------
+WEEK 3 — DUAL-CORE (hardware + IPC)
+------------------------------------------------------------
+MCX-N947 dual Cortex-M33 @150MHz:
+- CPU0 (primary): TrustZone-M, FPU, MPU, DSP, SysTick.
+- CPU1 (secondary): only SysTick; NO MPU/FPU/DSP/TrustZone/SAU. Meant purely to offload CPU0.
+
+MEMORY MAP (must memorise blocks)
+  RAMX 0x0400_0000 96 kB  SmartDMA code (SRAMX)
+  RAMA 0x2000_0000 32 kB
+  RAMB 0x2000_8000 32 kB
+  RAMC 0x2001_0000 64 kB  CPU0 static/stack/heap  (stack 8 kB, heap 320 kB)
+  RAMD 0x2002_0000 64 kB
+  RAME 0x2003_0000 64 kB
+  RAMF 0x2004_0000 64 kB
+  RAMG 0x2005_0000 64 kB
+  RAMH 0x2006_0000 32 kB  CPU1 code 24 kB / data 8 kB / stack 2 kB / heap 1 kB
+  Total ~384 kB.
+
+BUILD / LINK / BOOT
+- Two projects: primary (CPU0) + secondary (CPU1).
+- Sysbuild (ported from Zephyr) combines via externalmcuxproject_add(... core_id ...).
+- Linker scripts:
+  CPU0 -> 0x0000_0000 (flash)
+  CPU1 -> 0x2006_0000 (RAMH)
+- Two binaries: frdmmcxn947_evdk6_primary_cm33_core0.bin + core1_image.bin.
+- incbin embeds core1_image.bin at 0x000C_0000 (m_core1_image) inside CPU0 flash image.
+- Boot: CPU0 master, boots first; copies core1 code flash->RAMH; sets CPU1 boot addr; boots CPU1; CPU1 acks "boot done"; CPU0 proceeds.
+
+INTER-CORE COMMS (MAILBOX)
+- IRQ0 (CPU0 writes -> IRQ1 register -> CPU1 interrupt) 32-bit message.
+- IRQ1 (CPU1 writes -> IRQ0 register -> CPU0 interrupt) 32-bit message.
+- MUTEX: single EX bit shared; used for mutual exclusion when accessing shared memory.
+  - CPU0: while(MAILBOX_GetMutex(MAILBOX)==0){}  -> proceed; then MAILBOX_SetMutex(MAILBOX);
+- IRQ handler pattern:
+    void MAILBOX_IRQHandler() {
+        uint32_t data = MAILBOX_GetValue(MAILBOX, CORE0_MAILBOX_CPU_ID);
+        flag = (data == CORE1_DONE_EVENT);
+        MAILBOX_ClearValueBits(MAILBOX, CORE0_MAILBOX_CPU_ID, 0xFFFFFFFF);
+    }
+
+SCALEFAST DUAL-CORE BREAKDOWN (3 steps)
+1. findMinMax: split image 50/50; CPU0 own half, CPU1 second half; share via mailbox; CPU0 combines -> global min/max.
+   void findMinMax(const uint8_t *data, uint32_t length, uint8_t *min, uint8_t *max);
+2. Build LUT: CPU0 only (256 calcs — parallelising is pointless, marginal gain).
+3. assignLut: split 50/50 again (both cores read LUT).
+   void assignLut(uint8_t *src_data, uint8_t *dst_data, uint32_t length, uint8_t *lut);
+
+IPC SHARED STRUCT PATTERN
+  typedef struct { image_t *src; uint32_t length; uint8_t min, max; } dualcore_findminmax_t;
+  volatile dualcore_shared_t dualcore_shared;   // .action bitmask + .data pointer
+  // CPU0: set action, mutex-protected; CPU1: read action, run, clear flag, ack via MAILBOX_SetValue(CORE1_DONE_EVENT).
+  // CPU0 waits while(dualcore_core1_done_flag==false){}.
+- Timing note: dual-core not exactly 2x — overhead of IPC + serial LUT build + memory-bus contention.
+
+------------------------------------------------------------
+WEEK 3 — CONVOLUTION & CORRELATION
+------------------------------------------------------------
+CONVOLUTION
+  dst(x,y) = sum_{i=-n/2..n/2} sum_{j=-m/2..m/2} src(x-i, y-j) * mask(i+n/2, j+m/2)
+- Must FLIP mask in both axes before use if mask is NOT symmetric.
+  (e.g. sharpen / edge masks are symmetric -> no flip needed;
+   directional masks like horizontal [0,0,1;0,1,0;0,1,0] in slide ARE flipped to [1,0,0;0,1,0;0,1,0].)
+- Reference implementation: nested loops with getInt16Pixel() + clip to INT16_MIN/MAX.
+- Baseline cost: ~35 ms (3x3, -O3, UVC connected).
+
+CONVOLVEFAST OPTIMISATIONS (the "3-step" playbook)
+1. Assume mask 3x3 (or n x n) -> unroll inner loops, no per-iteration delta.
+2. Skip border pixels entirely -> remove per-pixel bounds checks.
+3. Replace getters/setters with direct pointer arithmetic.
+   (Optionally: int16 arithmetic, register vars, wide loads if applicable.)
+- Target: < 10 ms.
+
+CORRELATION
+  dst(x,y) = sum src(x+i, y+j) * mask(i+n/2, j+m/2)
+- No mask flip -> template matching.
+- Baseline: 25x25 mask -> >1000 ms. Impractical on MCU at that size.
+- Conclusion: full-size template matcher unreasonable for real-time; used sparingly or on pyramid levels.
+
+------------------------------------------------------------
+WEEK 3 — NONLINEAR FILTERS
+------------------------------------------------------------
+DEFINITION
+- Compute a nonlinear function over a local window (usually odd n x n, square).
+- Replace centre pixel with result.
+- Border handling: include only valid pixels (cnt counts valid neighbours).
+- Used for filtering AND for binary erosion/dilation/edge detect.
+
+PROTOTYPES (all evdk_operators/nonlinear_filters.c)
+  void harmonic(const image_t *src, image_t *dst, const uint8_t n);
+  void maximum (const image_t *src, image_t *dst, const uint8_t n);
+  void mean    (const image_t *src, image_t *dst, const uint8_t n);
+  void midpoint(const image_t *src, image_t *dst, const uint8_t n);
+  void minimum (const image_t *src, image_t *dst, const uint8_t n);
+  void range   (const image_t *src, image_t *dst, const uint8_t n);
+
+MEAN (arithmetic)
+  dst(x,y) = (1/n^2) * sum src(x+i, y+j)
+- Baseline (UVC, -O3): 3x3 = 56 ms, 5x5 = 136 ms, 11x11 = 594 ms.
+- MEANFAST target: < 10 ms. Same recipe as convolveFast (unroll, skip border, pointers).
+
+EXTRA QUESTIONS (nonlinear filter extras — for exam prep)
+1. On filters.bmp: which nonlinear filter best?
+   (typical answer: median for salt-and-pepper; mean blurs; harmonic kills pepper; range = edge detect.)
+2. Erosion  = minimum.
+3. Dilation = maximum.
+4. Edge detect (binary) = range (max-min).
+
+------------------------------------------------------------
+WEEK 3 — SPATIAL FILTERS (linear convolution masks)
+------------------------------------------------------------
+Definition: 3x3 masks typically (cost). Odd size. Centre replacement. Parallelisable in HW.
+
+GAUSSIAN (blur, removes HF noise)
+  3x3: [1 2 1; 2 4 2; 1 2 1] / 16
+  5x5: [1 4 7 4 1; 4 16 26 16 4; 7 26 41 26 7; 4 16 26 16 4; 1 4 7 4 1] / 273
+  void gaussianFilter_3x3(const image_t *src, image_t *dst);
+  void gaussianFilter_5x5(const image_t *src, image_t *dst);
+- Works on int16; visualise via scaleInt16ToUint8().
+
+LAPLACIAN (2nd derivative, enhances changes)
+  3x3: [0 -1 0; -1 4 -1; 0 -1 0]
+  5x5: [-1 -1 -1 -1 -1; -1 -1 -1 -1 -1; -1 -1 24 -1 -1; -1 -1 -1 -1 -1; -1 -1 -1 -1 -1]
+  void laplacian_3x3 / _5x5(...).
+
+SOBEL (edge magnitude + direction)
+  GH mask: [-1 -2 -1; 0 0 0; 1 2 1]
+  GV mask: [-1 0 1; -2 0 2; -1 0 1]
+  Mag = |GH| + |GV|
+  Dir = tan^-1(GV / GH)  (range -pi/2 .. pi/2)
+  void sobel(const image_t *src, image_t *mag, image_t *dir);
+  - dir may be NULL; if not, must be IMGTYPE_FLOAT.
+  - Baseline: 72 ms (UVC, -O3).
+  - SOBELFAST target: < 20 ms. Reuse convolveFast for GH and GV.
+
+MASK ARITHMETIC FOR WIDE OUTPUT
+- 3x3 Sobel/Gaussian need int16 intermediate (uint8 would clip).
+
+------------------------------------------------------------
+WEEK 4 — SEGMENTATION
+------------------------------------------------------------
+GOAL: separate object (1) from background (0) via graylevel histogram.
+Prototype:
+  void threshold(const image_t *src, image_t *dst, basic_pixel_t Tmin, basic_pixel_t Tmax);
+
+THRESHOLD2MEANS  (iterative 2-means / k-means with k=2)
+Algorithm:
+  1. Pick initial T anywhere between low and high pixel.
+  2. mean_left = mean of all pixels <= T (strictly "left of T")
+  3. mean_right = mean of all pixels > T
+  4. T_new = (mean_left + mean_right) / 2
+  5. Repeat until T stops changing.
+
+Worked example 8x8 (16 px @105, 16 @110, 16 @120, 16 @125):
+  T0=105 -> mean_L=105.0, mean_R=118.3 -> T1=112
+  T1=112 -> mean_L=107.5, mean_R=122.5 -> T2=115
+  T2=115 -> same means -> T3=115 (done).
+Prototype: void threshold2Means(const image_t *src, image_t *dst, basic_pixel_t brightness);
+- brightness = BRIGHTNESS_DARK / BRIGHTNESS_BRIGHT selects which cluster is object.
+- Visualisation tip: thresholded output is 0/1 -> almost black in camera app. Scale (scaleFast) BEFORE converting to BGR/USB.
+
+THRESHOLDOTSU (maximise Between-Class Variance)
+Assumes two normal distributions; ideal threshold = minimises sum of intra-class variances
+which is equivalent to maximising BCV:
+  BCV(T) = n_left(T) * n_right(T) * (mean_left(T) - mean_right(T))^2
+  (or n_L * n_R * (mu_L - mu_R)^2 — same thing; watch datatypes: uint32 may overflow at 160x120.)
+
+ITERATIVE OTSU (property exploitation):
+- Total pixel count N and total sum S constant.
+- As T moves right one graylevel: pixels move from right cluster to left; S_left increases, S_right decreases.
+- So for each T = 0..255:
+    n_left += hist[T]
+    sum_left += T * hist[T]
+    n_right = N - n_left
+    sum_right = S - sum_left
+    mean_left = sum_left / n_left  (if n_left>0 else 0)
+    mean_right = sum_right / n_right (if n_right>0 else 0)
+    BCV = n_left * n_right * (mean_left - mean_right)^2
+    if BCV > best_BCV: best_BCV = BCV; best_T = T   (first max wins)
+- Worked 8x8 example: best BCV=230400 at T=110..119. First max wins -> T=110. Note: differs from 2-means (T=115) — demonstrates the two algorithms are NOT interchangeable.
+- Datatypes: use int64/uint64 for sum_left, sum_right, and BCV (hist counts * 255 * 255 overflow uint32 quickly).
+Prototype: void thresholdOtsu(const image_t *src, image_t *dst, basic_pixel_t brightness);
+
+------------------------------------------------------------
+WEEK 5 — MORPHOLOGICAL FILTERS
+------------------------------------------------------------
+PURPOSE: prior to recognition/classification; smooth contours, decompose objects to primitive shapes.
+Categories: removeBorderBlobs, fillHoles, dilation, erosion, closing, opening, hit-miss, outline, skeleton.
+
+CONNECTIVITY
+- CONNECTED_FOUR  : N, S, E, W neighbours.
+- CONNECTED_EIGHT : + diagonals.
+
+REMOVE BORDER BLOBS
+Definition: remove all objects 4/8-connected to an image border.
+- ITERATIVE version: mark border-touching pixels, flood inward while changes; slower, easy to implement.
+    uint32_t removeBorderBlobsIterative(const image_t *src, image_t *dst, eConnected connected);
+- TWO-PASS version (explicit 7-step algorithm):
+  1. Init equivalence LUT (malloc + memset).
+  2. Mark border pixels in dst with label 2 (all interior pixels get background 0 / object 1 first).
+  3. Pass 1: label interior object pixels; write lowest neighbour label; record equivalences (min-merge) in LUT.
+  4. Record border equivalences (any labelled pixel adjacent to border-marked pixel -> equivalence with 2).
+  5. Resolve equivalences low->high index (property: lowest label always propagated).
+  6. Pass 2: apply LUT to every pixel; equivalences->0, remaining object->1, rest->0.
+  7. free(lut).
+    uint32_t removeBorderBlobsTwoPass(const image_t *src, image_t *dst,
+                                      eConnected connected, uint32_t lutSize);
+  Returns 1 on success, 0 on malloc fail or lut too small (image had more labels than lutSize).
+  Reserved labels: 0=background, 1=object, 2=border marker. LUT terminated by 0.
+
+FILL HOLES
+Definition: fill 4/8-connected holes (background not connected to image border).
+- Iterative variant: mark background pixels touching border; flood inward; invert.
+    uint32_t fillHolesIterative(const image_t *src, image_t *dst, eConnected connected);
+- Two-pass variant: same 7-step pipeline, but "objects"=background pixels; the connectivity being labelled is the background's; a hole = background not connected to border, so gets set to object.
+    uint32_t fillHolesTwoPass(const image_t *src, image_t *dst,
+                              eConnected connected, uint32_t lutSize);
+- Reuse removeBorderBlobsTwoPass code with object<->background swap.
+
+DILATION / EROSION (set algebra, on binary)
+  Dilation (A (+) B): union of a+b for a in A, b in B.
+  Erosion (A (-) B): complement of (complement(A) (+) B), i.e. (A^c (+) B)^c.
+- Practical: dilation = MAX filter with structuring element; erosion = MIN filter.
+- Closing = dilate then erode. Fills inward bumps/small holes.
+- Opening = erode then dilate. Removes outward bumps / small objects.
+
+SKELETON (compressed shape representation)
+  K_n(A) = erode_{n-1}(A) - open(erode_n(A), B)
+  Skeleton = UNION over n of K_n(A).
+- Stop when erode_n(A) = empty set.
+    void skeleton(const image_t *src, image_t *dst, const uint8_t *mask, uint8_t n);
+- Structuring mask passed as flat uint8 array of length n*n (e.g. 3x3 cross [0 1 0; 1 1 1; 0 1 0]).
+- Note: not necessarily fully connected.
+
+HIT-MISS (find geometric features / corners / endpoints)
+  hitmiss(A,B,C) = (A (-) B) INTERSECT (A^c (-) C)
+- B = foreground mask, C = background mask, must satisfy B ∩ C = empty set.
+- Alternative representation uses +1 (must be object), -1 (must be background), 0 (don't care).
+    void hitmiss(const image_t *src, image_t *dst, const uint8_t *m1, const uint8_t *m2);
+
+OUTLINE (contour of object)
+  outline(A,B) = A - erode(A,B)     (inner contour, thickness = struct size)
+  outline(A,B) = dilate(A,B) - A     (outer contour)
+    void outline(const image_t *src, image_t *dst, const uint8_t *m, uint8_t n);
+
+------------------------------------------------------------
+CROSS-LINK TO MY WORKFLOW
+------------------------------------------------------------
+- Dual-core work MUST stay on the target workspace (primary + secondary); PC unit tests only cover findMinMax and assignLut.
+- Convolution/correlation/nonlinear/spatial operators all have Unity tests -> can be developed on T460s offline; benchmark only on Y530 + board.
+- Morphological two-pass: careful with malloc/free on target heap (CPU0 heap 320 kB is plenty for QQVGA LUT of 128-256 entries).
+- threshold2Means/Otsu datatype traps: int64 accumulators for Otsu (BCV max ~230400 for 8x8 toy, but for QQVGA values grow: up to ~160*120*255^2/4 ≈ 3e8, borderline uint32). Use int64 for safety.
+- The "first max wins" rule in Otsu is a specific test-visible requirement — do NOT pick last maximum.
+- Mipmap strategy is the primary performance tool: threshold/labelTwoPass at 40x30 or 20x15, then map back for classification coordinates.
+- For final assignment pipeline: convertUyvyToUint8 (~1-2 ms) -> optional mean/median noise reduction -> thresholdOtsu OR threshold2Means -> removeBorderBlobsTwoPass -> fillHolesTwoPass -> labelTwoPass (pyramid) -> feature extraction (circularity, Hu moments) -> classify. Keep total <33 ms.
+- Exam-classic question: identify operator from code. Discriminators:
+  * Flip both axes in mask = convolution (not correlation).
+  * min/max over window = erosion/dilation.
+  * LUT with reserved 0/1/2 and equivalence merging = removeBorderBlobs/fillHoles two-pass.
+  * Two means converge = threshold2Means; BCV max = thresholdOtsu.
+  * Window sum / n^2 = mean; 1/(1/x) = harmonic; (min+max)/2 = midpoint; max-min = range.
+
+STATUS
+Batch 2.2 absorbed; ready to append. Awaiting batch 2.3.
+
+
+
+
+============================================================
+WEEK 6 SUPPLEMENT (append to IPO2-gpt-weeklySheetsOverview.txt)
+============================================================
+
+SOURCE COVERED (batch 2.3)
+- week_6.txt : Mensuration (label, centroid, area, perimeter, circularity, Hu moments)
+
+------------------------------------------------------------
+OVERVIEW
+------------------------------------------------------------
+Mensuration = measurement of object features for classification / analysis.
+All results stored per BLOB in one struct:
+
+  typedef struct {
+    point_t   centroid;        // first central moment
+    uint32_t  area;            // #pixels
+    float     perimeter;
+    float     circularity;
+    float     hu_moments[4];   // first four invariant moments
+  } blobinfo_t;
+
+Pipeline context: threshold -> removeBorderBlobsTwoPass -> labelTwoPass -> per-blob feature extraction (centroid / area / perimeter / circularity / hu_moments) -> classify.
+
+------------------------------------------------------------
+LABEL (BLOB = Binary Linked Object)
+------------------------------------------------------------
+DEFINITION
+- Counts and labels all BLOBs.
+- 4-connected or 8-connected (CONNECTED_FOUR / CONNECTED_EIGHT).
+- Assigned ascending, left-top -> right-bottom.
+- 4-conn gives more blobs (15 in example) than 8-conn (3 in example).
+
+ITERATIVE LABEL
+- Assign unique increasing integers to object pixels.
+- While changes: loop whole image, assign lowest neighbour label.
+- Relabel ascending at the end.
+Prototype: uint32_t labelIterative(const image_t *src, image_t *dst, eConnected connected);
+DRAWBACK: cannot use uint8 dst (255 label limit); slow (multiple full passes depending on shape).
+
+TWO-PASS LABEL
+- Reuse the same 7-step pipeline as removeBorderBlobsTwoPass / fillHolesTwoPass, adapted.
+- Easy simplification: DISCARD BORDER PIXELS (borders cleared) -> avoids per-pixel OOB checks.
+- LUT: only label 0 reserved (background). First valid label = 1. LUT terminated by 0.
+- Step differences vs morphological two-pass:
+  * Mark border pixels -> instead just CLEAR border pixels in dst (no marker label needed).
+  * Pass 1 labels interior object pixels, records equivalences (min merge).
+  * Record border equivalences -> NOT needed here (borders cleared).
+  * Resolve equivalences AND additionally assign final labels in ascending order (compact labels 1..N).
+  * Pass 2 simply writes lut value (no "is-marker?" check needed).
+- LUT size must be provided; too many labels -> return 0.
+Prototype: uint32_t labelTwoPass(const image_t *src, image_t *dst,
+                                eConnected connected, uint32_t lutSize);
+- Returns number of blobs (>=0).
+- Performance tip (target): typically run on pyramid level (40x30 or 20x15) to fit 33 ms budget.
+
+EXTRA ASSIGNMENT NOTE (from study guide)
+- Skipping borders loses resolution & can break 8-connectivity (small objects).
+- Extra: handle border pixels SEPARATELY from interior pixels, instead of a per-pixel OOB check.
+
+------------------------------------------------------------
+CENTROID
+------------------------------------------------------------
+  xc = (1/A) * sum(x_i) ;  yc = (1/A) * sum(y_i)
+- A = blob area (#pixels).
+- Equivalent to first central moment.
+- Function scans dst; for pixels == blobnr, accumulates sum_x, sum_y, count -> stores centroid.
+Prototype: void centroid(const image_t *img, blobinfo_t *blobinfo, uint32_t blobnr);
+
+Example (13-pixel blob):
+  Sum x = 39 -> xc = 3.0
+  Sum y = 52 -> yc = 4.0
+
+------------------------------------------------------------
+AREA
+------------------------------------------------------------
+  area = number of pixels with label == blobnr.
+Prototype: void area(const image_t *img, blobinfo_t *blobinfo, uint32_t blobnr);
+
+GEOMETRIC EXPECTATIONS (reference, side a = 40):
+  Square:  a^2           = 1600
+  EqTri:   (1/4)*a^2*√3  =  692
+  Circle:  πr^2 (a=diam) = 1256
+ROTATION EFFECTS (important for classification):
+- Square: area as expected (except near 45deg due to pixelation).
+- EqTriangle: LARGER than expected when rotated.
+- Circle: SMALLER than expected when rotated (rasterisation).
+- Worse for SMALL objects (a=20): square 400, triangle 173, circle 314 — deviations grow.
+
+------------------------------------------------------------
+PERIMETER
+------------------------------------------------------------
+Prototype: void perimeter(const image_t *img, blobinfo_t *blobinfo, uint32_t blobnr);
+
+ALTERNATIVES
+a) Count all edge pixels (edge = object pixel with at least 1 background 4-neighbour).
+   - Square a=40 -> 160 exact; triangle/circle rough.
+b) Per-edge-pixel contribution by #background-4-neighbours:
+   3 bg-neighbours -> +3
+   2 bg-neighbours -> +2
+   1 bg-neighbour  -> +1
+   (Better than (a); still not exact for all shapes.)
+c) Benkrid/Crookes/Benkrid FPGA estimator (convolution mask):
+       10 √2 10
+       √2  1 √2
+       10 √2 10
+   Contribution depends on local result:
+     Result = 5,15,7,25,27,17  -> +1
+     Result = 21,33            -> +2
+     Result = 13,23            -> + ½ + ½√2
+     else                      -> +0
+   Only edge pixels considered.
+d) CHOSEN ALGORITHM for assignment (alternative d, simplification of c):
+   Same table as (c) EXCEPT:
+     Result 13 or 23 -> +5 (i.e. + (½ + ½√2)*2 rounded/approximated to 5)
+   - Slightly wrong for a few rare pixel patterns, but correct for most.
+   - Faster than c (avoids sqrt in increment).
+   - Assignment: implement perimeter() according to ALTERNATIVE D.
+
+PERIMETER OBSERVED vs THEORETICAL (a=40, alt d)
+- Square:    expected 160. measured slightly SHORTER when rotated.
+- EqTri:     expected 120. measured slightly LONGER when rotated.
+- Circle:    expected 126. measured slightly SHORTER when rotated.
+- Small objects (a=20) exaggerate the same biases.
+
+------------------------------------------------------------
+CIRCULARITY
+------------------------------------------------------------
+  circularity = 4π * area / perimeter^2
+- Translation / scaling / rotation invariant.
+- Derived from equalities for a perfect circle: 4π*area/period^2 = 1.
+
+THEORETICAL VALUES
+  Circle            : 1.0000
+  Square            : π/4       ≈ 0.7854
+  Equilateral tri   : 4π*(√3/4)/9 ≈ 0.6045
+
+PRACTICAL BIAS (from perimeter alt d & rasterised area)
+- Square: measured area ≈ expected, perimeter SHORTER -> circularity > 0.7854.
+- EqTri:  area LARGER, perimeter LONGER      -> circularity > 0.6045.
+- Circle: area SMALLER, perimeter SHORTER    -> circularity > 1.0.
+- These biases are the calibration basis for the classifier's decision thresholds.
+
+Prototype: void circularity(const image_t *img, blobinfo_t *blobinfo, uint32_t blobnr);
+- Implementation just chains area() + perimeter() then computes 4π*A/P^2.
+- Called in assessment context to tabulate min/max ranges for square, triangle, circle, unknown.
+
+------------------------------------------------------------
+HU INVARIANT MOMENTS (phi1..phi4 required, 7 defined by Hu)
+------------------------------------------------------------
+- Set of 7 invariant moments from normalised central moments.
+- Invariant to translation, scaling, rotation.
+- Study guide: only first FOUR are stored in blobinfo_t.hu_moments[4].
+
+DEFINITIONS
+  Moment:                     m_pq = sum_x sum_y  x^p y^q I(x,y)
+  Central moment:             mu_pq = sum_x sum_y (x-xc)^p (y-yc)^q I(x,y)
+  Normalised central moment:  eta_pq = mu_pq / (mu_00)^(1 + (p+q)/2)
+  Invariant 1:                phi1 = eta20 + eta02
+  Invariant 2:                phi2 = (eta20 - eta02)^2 + 4*eta11^2
+  (phi3, phi4 defined in literature.)
+
+STEP-BY-STEP (phi1, from slides)
+  1. m00 = area ; m01 = sum y ; m10 = sum x
+  2. mu00 = m00 (area) ; mu20 = m20 - xc*m10 ; mu02 = m02 - yc*m01
+     (centroid: xc = m10/m00, yc = m01/m00)
+  3. eta20 = mu20 / mu00^2 ; eta02 = mu02 / mu00^2
+  4. phi1 = eta20 + eta02
+
+SPECIAL CASES / CHECKS
+  mu10 = mu01 = 0 by definition of centroid (sums of left/right, above/below cancel).
+  mu11 = 0 for shapes symmetric about centroid.
+
+REFERENCE VALUES (from slides, useful for classification sanity)
+- Square-ish blob: phi1 ≈ 0.366, phi2 ≈ 0.012, phi3 ≈ 0, phi4 ≈ 0
+- Slight deformation: phi1 ≈ 0.360, phi2 ≈ 0.012 (still same class)
+- Stronger deformation: phi1 ≈ 0.349, phi2 ≈ 0.003
+- Rotated triangle: phi1 ≈ 0.616 -> 0.631 as orientation vs sampling changes
+  (HU shouldn't vary, but discretisation causes drift — same for every invariant.)
+- Phi3/phi4 often ~0 for near-symmetric shapes; nonzero signals asymmetry.
+- Values above ~0.5 typical of triangles, ~0.4 of squares, lower for thin shapes.
+
+Prototype: void hu_moments(const image_t *img, blobinfo_t *blobinfo, uint32_t blobnr);
+- Implementation scans blob pixels, accumulates m00, m10, m01, m20, m02, m11 (need m11 for phi2).
+- Use double/float for mu and eta; int64 for raw sums (overflow risk at QQVGA).
+
+------------------------------------------------------------
+CLASSIFIER RELEVANCE (final assignment)
+------------------------------------------------------------
+Feature selection (invariance vs discrimination)
+- area: NOT scale-invariant. Reject small false blobs (e.g. >100 px) and reject border blobs upstream.
+- centroid: not a classifier; used to position overlays / order blobs.
+- perimeter: sensitive to rotation on rasterised shapes -> combine with area.
+- circularity: fast, rotation-invariant. Discriminates circle (highest) > square > triangle.
+- hu_moments[0..1]: strong rotation/scale invariant discriminators.
+  Typical decision tree:
+    if circularity > T_circ_circle  -> circle
+    else if phi1 in square band     -> square
+    else if phi1 in triangle band   -> triangle
+    else                            -> unknown
+
+MEASUREMENT WORKFLOW IN THE ASSESSMENT
+1. Print area / perimeter / circularity / hu_moments[0..3] for the three shape families.
+2. Deduce per-feature min/max bands for square, triangle, circle (and "unknown" band).
+3. Classify unseen inputs: inside a band -> that shape, otherwise unknown.
+4. Generalise to unseen sizes/rotations/lighting.
+
+PERFORMANCE NOTES
+- labelTwoPass on pyramid level (e.g. 40x30) then map labels back to full res for measurement.
+- Feature loops are O(pixels-in-blob); for 3-5 blobs at QQVGA negligible vs label step.
+- Use int64 sums in hu_moments to avoid overflow (m20 on 160x120 with 255 magnitude -> up to ~5e8; square -> 2.5e17 in m20 if not careful -> definitely int64).
+- circularity uses float/double -> FPU enabled so fine.
+
+------------------------------------------------------------
+EXAM-CLASSIC DISCRIMINATORS (week 6)
+------------------------------------------------------------
+- Two-pass with reserved label 2 & border equivalence pass = removeBorderBlobs.
+- Same pipeline with object<->background inverted = fillHoles.
+- Two-pass with only label 0 reserved + ascending compaction at end = labelTwoPass.
+- Function returning one uint32_t "count" plus filling blobinfo = label / area-style counters.
+- centroid(): accumulating x and y sums only (no squared terms) -> centroid, not Hu moments.
+- hu_moments(): accumulating m20, m02, m11 (squared/diagonal products) -> invariant moments.
+- perimeter(): look for the alternative-d increment table 10/√2 mask or (1,2,1,2,0,2,1,2,1)-style neighbour pattern.
+- circularity(): literally "4π*area/perimeter²" — if you see that formula, it's circularity.
+
+STATUS
+Batch 2.3 absorbed; ready to append. Awaiting batch 2.4 (class schedule, assessment criteria, sample assessment, webpage instructions, or unique operator spec).
+
+

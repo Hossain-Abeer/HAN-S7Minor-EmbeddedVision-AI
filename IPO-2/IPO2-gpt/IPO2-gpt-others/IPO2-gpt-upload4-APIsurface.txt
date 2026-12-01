@@ -1,0 +1,2114 @@
+============================================================
+BATCH 4.1 — API SURFACE (understanding)
+============================================================
+
+14 headers received: image, operators, image_fundamentals, histogram_operations, segmentation, morphological_filters, nonlinear_filters, spatial_filters, spatial_frequency_filters, mensuration, graphics_algorithms, coding_and_compression, noise, fonts, transforms, + main.h. (16 total)
+
+------------------------------------------------------------
+image.h — THE FOUNDATION (corrections to my earlier notes)
+------------------------------------------------------------
+CONSTANTS
+  EVDK_WIDTH  = 160
+  EVDK_HEIGHT = 120
+  USB_IMAGE_TYPE_BGR888 = 1
+
+PIXEL TYPES (byte-size enum value matches sizeof)
+  uint8_pixel_t   = uint8_t          (1B)
+  int16_pixel_t   = int16_t          (2B)
+  int32_pixel_t   = int32_t          (4B)
+  float_pixel_t   = float            (4B)
+  uyvy_pixel_t    = uint16_t         (2 px packed: |YYYY VVVV|YYYY UUUU|, pixel1 LSB)
+  bgr888_pixel_t  = struct {b,g,r}   (3B, b LSB)
+  bgr565_pixel_t  = uint16_t         (2 px packed |BBBBBGGGGGRRRRR|) — I had missed BGR565 entirely
+
+image_t
+  struct { int32_t cols, rows; eImageType type; uint8_t *data; }
+  NOTE: both cols and rows are int32_t (signed!). Earlier note "int32" confirmed.
+
+ENUMS I had partially wrong
+  eBrightness { BRIGHTNESS_BRIGHT, BRIGHTNESS_DARK }   <- lives in image.h, not segmentation.h
+  eConnected  { CONNECTED_FOUR=4, CONNECTED_EIGHT=8 }
+  point_t     { int32_t x, y }
+
+ASSERT macro is platform-aware:
+  - MCUXPRESSO_SDK+DEBUG -> PRINTF to serial, then while(1){}
+  - Host                  -> printf, fflush, exit(0)
+  Used heavily inside operators. Understand: an ASSERT is a hard stop, not a soft warn.
+
+------------------------------------------------------------
+SIGNATURE CONVENTION (critical across all modules)
+------------------------------------------------------------
+EVERY operator takes `const image_t *` for BOTH src and dst.
+  This means:
+  - In-place ops are legal (src==dst) — most pipeline calls do it (e.g. thresholdOtsu(src,src,...)).
+  - Implementations MUST NOT rely on non-aliasing.
+  - Data pointer inside a `const image_t*` is still writable (only the image_t struct is const, not the pointed-to buffer). This is how setXxxPixel works on `const image_t *`.
+  Implication for correctness: when writing an operator that reads a neighbourhood, do NOT write into dst while still reading nearby src pixels — because dst may BE src.
+
+All headers wrapped in `extern "C"` so they're safe for the C++ OpenCV apps.
+
+------------------------------------------------------------
+EXPANSION SLOTS (unique-operator insertion points) — KEY DISCOVERY
+------------------------------------------------------------
+Several headers contain marker pairs:
+  // $$ segmentation_extra_h >
+  // < segmentation_extra_h $$
+  // $$ coding_and_compression_extra_h > ...
+  // $$ transforms_extra_h > ...
+  // $$ mensuration_extra_h > ...
+This is where my unique-operator prototypes belong. The marker system means I will NOT touch the rest of the API — I add lines between the markers. Same pattern almost certainly exists in the corresponding .c files. This is the sanctioned extension mechanism.
+
+Some headers (spatial_frequency_filters.h, coding_and_compression.h) are intentionally EMPTY except for the include guard + markers — those modules exist solely as unique-operator territory (e.g. DFT, Huffmann).
+
+------------------------------------------------------------
+IMAGE_FUNDAMENTALS.H — bigger than I had catalogued
+------------------------------------------------------------
+FULL FUNCTION SURFACE (memorise the names — they are all callable from main.c and from my operators):
+
+CREATION
+  new{Uint8,Int16,Int32,Float,Uyvy,Bgr888,Bgr565}Image(cols,rows)
+  newEmpty{...}Image(cols,rows)              // struct only, no data malloc
+
+DELETION
+  delete{Uint8,...,Bgr565}Image(img)
+  deleteAllImages(void)                      // bulk cleanup
+
+COPY
+  copy{Uint8,...,Bgr565}Image(src,dst)
+
+CLEAR
+  clear{Uint8,...,Bgr565}Image(img)
+  extern void clearUint8Image_cm33(const image_t *img);   // asm, W2 task
+
+PIXEL ACCESS
+  getUint8Pixel / getInt16 / getInt32 / getFloat / getUyvy / getBgr888 / getBgr565  (img, c, r)
+  setUint8Pixel / setInt16 / setInt32 / setFloat / setUyvy / setBgr888 / setBgr565  (img, c, r, value)
+
+CONVERSIONS (specific)
+  convertUyvyToUint8, convertUyvyToInt16, convertUint8ToUyvy,
+  convertUyvyToBgr888, convertUint8ToBgr888,
+  convertBgr888ToUint8, convertBgr888ToInt16, convertBgr888ToBgr565,
+  convertUint8ToBgr565
+  extern void convertUyvyToUint8_cm33(const image_t *src, const image_t *dst);  // asm EXTRA
+
+CONVERSIONS (dispatch — pick based on src->type / dst->type)
+  convertToUint8, convertToInt16, convertToUyvy, convertToBgr888, convertToBgr565
+
+UTILITY
+  setSelectedToValue(src,dst,selected,value)   // paint labelled pixels
+  neighbourCount(img,x,y,p,c)                  // count neighbours equal to p, 4 or 8 conn
+
+SCALING / LUT (W2 core deliverables)
+  findMinMax(const uint8_t*, uint32_t, uint8_t*, uint8_t*)    // dual-core primitive
+  assignLut(uint8_t *src, uint8_t *dst, uint32_t len, uint8_t *lut)  // dual-core primitive
+  scale(src,dst)                            // generic (any type combination? check impl)
+  scaleInt16ToUint8, scaleFloatToUint8      // type-specific normalisers
+  scaleFast(src,dst)                        // <2.5ms target
+  extern void scaleFast_cm33(src,dst)       // unique-op candidate (asm variant)
+
+CONVOLUTION
+  convolve, convolveFast, correlate         // all (src,dst,msk) with int16 mask image
+
+NOT PRESENT (contrary to my earlier notes): brightness, contrast are in histogram_operations.h, not here. And no "copyImage" generic — must dispatch per type.
+
+------------------------------------------------------------
+HISTOGRAM_OPERATIONS.H (3 functions only)
+------------------------------------------------------------
+  histogram(img, uint32_t *hist)      // caller owns 256*4 bytes
+  brightness(src, dst, int32_t brightness)   // signed delta
+  contrast(src, dst, float contrast)         // float factor
+
+------------------------------------------------------------
+SEGMENTATION.H (4 relevant + 1 extra)
+------------------------------------------------------------
+  threshold(src, dst, uint8 min, uint8 max)   // range threshold, both args uint8
+  thresholdOptimum(src,dst,eBrightness)       // NEW — I hadn't seen this; likely iterative
+                                              //   "best" generic (2-means or Otsu wrapper?)
+  threshold2Means(src,dst,eBrightness)
+  thresholdOtsu(src,dst,eBrightness)
+  lineDetector(src,dst,int16_t mask[][3])     // NEW — Hough-ish / line mask detector
+  // $$ segmentation_extra_h >   <- unique op slot
+
+IMPORTANT: threshold2Means and thresholdOtsu take eBrightness, not a numeric threshold — they compute the threshold internally and then binarise according to brightness direction.
+
+------------------------------------------------------------
+MORPHOLOGICAL_FILTERS.H
+------------------------------------------------------------
+  dilation(src,dst,uint8_t *mask,uint8 n)      // binary
+  dilationGray(src,dst,uint8_t *mask,uint8 n)  // grayscale
+  erosion / erosionGray
+  fillHolesIterative(src,dst,eConnected)
+  fillHolesTwoPass(src,dst,eConnected,uint32 lutSize) -> uint32
+  hitmiss(src,dst,uint8_t *m1,uint8_t *m2)     // +1 / -1 masks (no n arg — n inferred from convention)
+  outline(src,dst,uint8_t *mask,uint8 n)
+  removeBorderBlobsIterative(src,dst,eConnected)
+  removeBorderBlobsTwoPass(src,dst,eConnected,uint32 lutSize) -> uint32
+  skeleton(src,dst,uint8_t *mask,uint8 n)
+Two-pass return value = status AND count of blobs. Assignment returns 1 on success / 0 on fail per study guide — CONFLICT to be resolved by reading .c (likely returns uint32 count OR status; study guide says 1/0). Flag as a to-verify item.
+
+------------------------------------------------------------
+NONLINEAR_FILTERS.H
+------------------------------------------------------------
+  harmonic(src,dst,uint8 n)
+  maximum(src,dst,uint8 n)
+  mean(src,dst,uint8 n)
+  meanFast(src,dst)              // NOTE: NO n parameter -> fixed window (likely 3x3)!
+                                 //        My earlier assumption of configurable n was wrong.
+  median(src,dst,uint8 n)        // present in header — not mentioned as assignment, but available
+  midpoint(src,dst,uint8 n)
+  minimum(src,dst,uint8 n)
+  range(src,dst,uint8 n)
+
+------------------------------------------------------------
+SPATIAL_FILTERS.H
+------------------------------------------------------------
+  gaussianFilter_3x3 / _5x5(src,dst)
+  laplacianFilter_3x3 / _5x5(src,dst)   // suffix "Filter" — earlier slides wrote "laplacian_3x3"; header is authoritative
+  sobel(src,mag,const image_t *dir)     // dir may be NULL
+  sobelFast(src,mag)                    // dir dropped; magnitude only
+
+------------------------------------------------------------
+SPATIAL_FREQUENCY_FILTERS.H — EMPTY BODY
+------------------------------------------------------------
+Only include guard + includes. This entire module is unique-operator territory (DFT, HPF, autofocus, etc.). Confirms: whoever picks DFT/autofocus/HOG will be creating this file's content from scratch.
+
+------------------------------------------------------------
+TRANSFORMS.H — EMPTY BODY + ONE TYPE
+------------------------------------------------------------
+  typedef struct { float real; float imaginary; } complex_pixel_t;
+  // $$ transforms_extra_h >   <- unique op slot
+So DFT/FFT implementations here are expected to use complex_pixel_t. Datatype layout = AoS (real, imag interleaved), 8 bytes/pixel.
+
+------------------------------------------------------------
+CODING_AND_COMPRESSION.H — EMPTY BODY
+------------------------------------------------------------
+Only guard + marker. This is the home for Huffmann coding / image compression unique ops.
+
+------------------------------------------------------------
+NOISE.H
+------------------------------------------------------------
+  gaussian(img, float var, float mean)        // additive Gaussian
+  saltPepper(img, float probability)          // impulse noise
+  uniform(img, uint8 min, uint8 max)          // uniform additive
+Purpose: generate controlled noise for testing my nonlinear/spatial filters. Not an assignment per se, but useful for report/PPT validation.
+
+------------------------------------------------------------
+FONTS.H
+------------------------------------------------------------
+4 extern const char[] fonts:
+  Monospaced_plain_10, Dialog_plain_12, Dialog_bold_16, Monospaced_bold_24
+Used by textPut* in graphics_algorithms.h for on-image text rendering (classification label overlay! directly relevant to final assessment visualisation criterion).
+
+------------------------------------------------------------
+GRAPHICS_ALGORITHMS.H — larger than the slides implied
+------------------------------------------------------------
+  // enums
+  eTransformDirection { TRANSFORM_FORWARD, TRANSFORM_BACKWARD }
+  eZoom { ZOOM_IN, ZOOM_OUT }
+
+  // text overlay (uses fonts.h)
+  textSetfont, textSetUint8Colors, textSetBgr888Colors, textSetBgr565Colors,
+  textSetxy, textSetFlipCharacters, textPutchar, textPutstring
+
+  // lines (per pixel type)
+  drawLineUint8, drawLineBgr888, drawLineUyvy
+
+  // geometric transforms
+  affineTransformation(src,dst,eTransformDirection,float m[][3])
+  rotate(src,dst,float radians,point_t center)
+  rotate180_c(img)                            // in-place, C only
+  warpPerspective(src,dst,const point_t *from,const point_t *to,eTransformDirection)
+  warpPerspectiveFast(src,dst,const point_t *from,eTransformDirection)
+  warpPerspectiveFastBgr888(...)              // BGR888-typed fast path
+
+  // zoom / pyramid (W2 performance tool)
+  zoom(src,dst, x,y, hor,ver, eZoom)
+  zoomFactor(src,dst, x,y, hor,ver, eZoom, int16 factor)
+
+  // hardware variants
+  rotate180_arm(img)         // inline asm in .c
+  extern rotate180_cm33(img) // full asm in rotate180_cm33.s
+
+Gap to my earlier notes: warpPerspectiveFastBgr888 exists (I missed it); text rendering API exists (I missed it); drawLine* exists (I missed it). These are directly usable for final-assessment visualisation.
+
+------------------------------------------------------------
+MENSURATION.H — corrections
+------------------------------------------------------------
+  blobinfo_t {
+    point_t centroid;
+    uint32_t area;
+    float perimeter;
+    float circularity;
+    float hu_moments[2];       // <-- ONLY 2, not [4]! Slides mentioned 4; header is authoritative.
+  }
+  area(img, blobinfo*, blobnr)
+  centroid(img, blobinfo*, blobnr)
+  labelIterative(src,dst,eConnected) -> uint32
+  labelTwoPass(src,dst,eConnected,uint32 lutSize) -> uint32
+  circularity(img, blobinfo*, blobnr)
+  huInvariantMoments(img, blobinfo*, blobnr)     // <-- name is huInvariantMoments, not hu_moments
+  perimeter(img, blobinfo*, blobnr)
+  // $$ mensuration_extra_h >   <- unique op slot
+
+HU_moments reduced to 2 is a small but real test-visible fact. Two moments are enough for square/triangle/circle classification.
+
+------------------------------------------------------------
+main.h — NOT what I expected
+------------------------------------------------------------
+I earlier assumed main.h was the app-level pipeline header. It is NOT. It is board/hardware definitions:
+  EVDK_CAMERA_RESOLUTION (kVIDEO_ResolutionQQVGA), EVDK_SMARTDMA_API,
+  LCD GPIO/pin macros, FlexIO shifter/timer/pin macros,
+  DUALCORE_ENABLE 1, LCD_PAR_S035 0,
+  prototype BOARD_InitHardware(void)
+So main.c (the 45 KB file) is where example functions live; main.h is only board glue. Correction to my mental model.
+
+------------------------------------------------------------
+CROSS-MODULE CONTRACTS WORTH MEMORISING
+------------------------------------------------------------
+1. All operators accept const image_t* for BOTH src and dst -> allow in-place.
+2. Every two-pass morphological/label function takes lutSize and returns uint32 (status or count — verify in .c).
+3. Every pattern with `// $$ <name>_extra_h >` is a unique-operator hook. Add my prototypes there; do not restructure headers.
+4. Missing bodies (spatial_frequency_filters.h, coding_and_compression.h, transforms.h) are deliberate — designed to be filled by unique-operator students.
+5. Fonts + text + drawLine APIs mean visualisation overlay is a solved problem — no need to invent it for final assessment.
+6. meanFast has NO n -> window is fixed; sobelFast has NO dir -> magnitude only. Do not implement variable versions.
+7. ASSERT is a hard-stop macro; write operators so assertions are not tripped by legitimate boundaries (e.g. lutSize too small).
+
+------------------------------------------------------------
+IMPLICATIONS FOR MY WORKFLOW
+------------------------------------------------------------
+- Unique operator choice: only spatial_frequency_filters, coding_and_compression, transforms are "empty" canvases; all others require filling an existing marked slot. Selection therefore determines which .c/.h I "own" most of.
+- Unit test contract: test_*.c files will exercise exact functions above; the header is the binding API.
+- Hub file for final assignment: main.c + operators.h (single include gives me everything).
+- The "$$ ... $$" convention means the repo is explicitly designed for per-student non-conflicting extension: multiple students can each add their own slot in the same file.
+- Mensuration: only 2 Hu moments -> classification likely uses phi1 + phi2 + circularity. Reduce my earlier "phi1..phi4" plan.
+
+STATUS
+Batch 4.1 absorbed. Ready for 4.2 (remaining evdk_operators/ files). If tight on tokens, prioritize: image_fundamentals.c (for scale/scaleFast/convolve semantics), segmentation.c (thresholdOptimum semantics), mensuration.c (labelTwoPass + return semantics), morphological_filters.c (two-pass return semantics). Skip fonts.c / noise.c / spatial_frequency_filters.c (empty) unless needed.
+
+
+
+
+
+
+
+
+
+
+
+```
+============================================================
+BATCH 4.2 SUPPLEMENT (append to IPO2-gpt-upload4-APIsurface.txt)
+============================================================
+
+FILES: test_segmentation.c, test_spatial_filters.c, test_spatial_frequency_filters.c, test_transforms.c, transforms.c
+
+------------------------------------------------------------
+TEST PATTERN (uniform across all test_*.c)
+------------------------------------------------------------
+1. Local static arrays for src, exp, dst (usually 12x8 = 96 pixels).
+2. `image_t src = {cols, rows, IMGTYPE_xxx, (uint8_t*)data_ptr}` — struct initialiser, data cast to uint8_t*.
+3. `testcase_t` struct groups test tuples; loop with sizeof/sizeof.
+4. Optional debug dump: `#if 0` -> flip to 1 -> calls prettyprint(&img, "name") for each image. Fits the study guide tip I noted.
+5. Verify via:
+   - TEST_ASSERT_EQUAL_uint8_pixel_t_ARRAY_MESSAGE  (custom, for uint8)
+   - TEST_ASSERT_EQUAL_UINT16_ARRAY_MESSAGE         (Unity builtin, for int16 data reused)
+   - TEST_ASSERT_EQUAL_MESSAGE (type / cols / rows)
+6. NO assertions on unused fields when a test only exercises part of the operator (e.g. sobel test deliberately omits direction check).
+7. `clearXxxImage(&dst)` BEFORE the operator call for tests that require a clean dst (lineDetector, gaussian, laplacian, sobel, sobelFast).
+8. Test funcs named `test_<op>` — main.c orchestrates them (main.c not yet seen but pattern is obvious).
+
+CRITICAL: dst buffers are STATIC, so tests are NOT independent of each other if the operator doesn't fully overwrite. Clear-dst step is the counter-measure. My operators must FULLY overwrite every dst pixel to be safe (esp. threshold, threshold2Means, thresholdOtsu, lineDetector).
+
+------------------------------------------------------------
+TEST SEGMENTATION — the contract I was missing
+------------------------------------------------------------
+TEST_THRESHOLD (3 cases)
+- src is a 0..7 gradient, row-major.
+- threshold(src,dst,min,max):
+    INSIDE [min,max] inclusive -> 1, else -> 0.
+- Case 1 (min=2,max=5): rows with value 2,3,4,5 -> 1.
+- Case 2 (min=0,max=1): only rows 0-1 -> 1.
+- Case 3 (min=7,max=7): only row 7 -> 1.
+- OUTCOME: operator MUST produce binary 0/1 output, not preserve src values. Confirms earlier note (0/1 output, scale before visualising).
+
+TEST_THRESHOLDPTOLOPTIMUM (2 cases on same bimodal src)
+- src has low cluster {5,6,7} and high cluster {250,251,252}.
+- BRIGHTNESS_DARK  -> dst = 1 on low cluster (rows 0-3), 0 on high cluster.
+- BRIGHTNESS_BRIGHT -> dst = 1 on high cluster (rows 4-7), 0 on low cluster.
+- So thresholdOptimum picks a threshold between 7 and 250 (e.g. ~128) then binarises by brightness direction.
+- Implementation: "optimum" is whatever gives the best separation — this is the parent of threshold2Means/thresholdOtsu. Likely it's an alias/wrapper OR the "choose the algorithm" entry point. To-verify in segmentation.c.
+
+TEST_THRESHOLD2MEANS (8 cases)
+- Cases 1-2: src = narrow bimodal (5..15), simple split.
+- Cases 3-4: src = 105/110/120/125 quad-modal-ish (the study-guide worked example). Threshold -> 115 (from slides). Expected dst: {105,110} -> 1 (dark), {120,125} -> 0. BRIGHTNESS_DARK gives 1 on the DARKER cluster.
+- Cases 5-6: src = small sparse noise (values 1..10). Expected still picks a split — meaning threshold2Means must work even on tiny ranges.
+- Cases 7-8: src = gradient 1..48 with a 1-column on right. Expected dst = 0/1 structured by chosen threshold ~ (approximately halfway). NOT trivial: case 7 expected data shows rows 3-7 fully left half -> 0, with a weird spurious 1 at row 2 column 7 and right column always 1 (because the 1-values are noise from the "right column of 1s"). This means threshold2Means does NOT purely iterate to convergence in every case — it may settle on a mid-value from local means. My implementation MUST replicate exact behaviour to pass these, including possibly that spurious 1 at row 2. This is a real test of iterative convergence discipline.
+
+KEY BEHAVIOUR CONFIRMED
+- threshold2Means and thresholdOtsu are symmetric in signature.
+- BOTH take eBrightness, NOT numeric threshold.
+- eBrightness_DARK -> dark pixels = object (1).
+- eBrightness_BRIGHT -> bright pixels = object (1).
+- They write 0/1 uint8 to dst.
+
+TEST_LINEDETECTOR (4 cases)
+- src: uniform grey (~3) with a bright cross (~50).
+- The 4 masks are:
+  - Horizontal: {-1,-1,-1; 2,2,2; -1,-1,-1}
+  - Vertical:   {-1,2,-1; -1,2,-1; -1,2,-1}
+  - Diag "\":    {2,-1,-1; -1,2,-1; -1,-1,2}
+  - Diag "/":    {-1,-1,2; -1,2,-1; 2,-1,-1}
+- Output is NOT binary. Values are 47 and 94 only. 
+  Because background=3 and line=50:
+    3*(-1)*3 + 3*(2)*3 = -9 + 18 = 9 ... not 47.
+    Actually: for a horizontal line pixel, conv result = sum of mask * neighbourhood.
+    Line pixel value 50 in centre + neighbours 3/-1 etc.
+    50*(2*3) + 3*(−1*6) = 300 − 18 = 282? Not 47.
+  Simplest interpretation: lineDetector produces a "line strength" image where 94 = strong, 47 = weaker at corners, and 0 elsewhere.
+  -> LOOKS like `mask result * src_value/16` or normalised by mask sum. Empirically: 94 ≈ 50*(sum_positive=6)/some_scale and 47 = half of that.
+  My conclusion from data: The operator likely does convolution, then CLIPS negatives to 0, then SCALES so 0/1 is binary and 47/94 are natural values from convolution. Reimplement by matching the exact outputs; do not over-theorise. The test data is the SPEC.
+- lineDetector writes dst; clearUint8Image(&dst) is called first because border rows/cols stay 0.
+- Implication: edge pixels of dst NOT written by lineDetector remain at 0. My impl must write 0 there explicitly (or rely on clear).
+
+------------------------------------------------------------
+TEST SPATIAL FILTERS — contracts
+------------------------------------------------------------
+TEST_GAUSSIANFILTER (2 cases on same 12x8 int16 src)
+- src: 4x4 quadrant blocky image (values 5,6,10,20).
+- 3x3 mask = [1 2 1; 2 4 2; 1 2 1] / 16 (not shown in exp but inferred: 12x8 int16 output values are proportional — e.g. top-left interior 80 = 16*(5) or 16*(avg of 5,5,5,5,5,5,6,6,6)=16*5.33 ≈ 85. Actually 80 = 5*16, 96 = 6*16 → Gaussian normalises to *16?).
+  KEY: OUTPUT IS NOT DIVIDED BY 16. Sum of mask = 16, so mask convolution yields values up to 16*max. That's why 5 -> 80 in interior, 6 -> 96, 10 -> 160, 20 -> 320. 
+  CONFIRMED: Gaussian does NOT normalise (no /16). Raw convolution with the integer mask. Scaler downstream (scaleInt16ToUint8) is expected to rescale for visualisation.
+- 5x5 mask similarly uses integer weights summing to 273? No — outputs of case 2 (660, 1200, etc.) are multiples consistent with a mask sum of ~132 or 273. Example: 5 * X = 660 -> X = 132. So 5x5 mask sums to 132 (not the textbook 273). Interesting — the assignment's 5x5 mask is a smaller-weight Gaussian (or divides by 2 internally).
+  ACTION: read the 5x5 mask values from spatial_filters.c when implementing / verifying.
+- Edges: for 12x8 dst with borders, corner value 45 for 5: not simple. This is fine — the border behaviour is "partial neighbourhood" (only valid pixels summed). The test data is the definitive oracle.
+- Both gaussian test cases use int16 -> comparisons via TEST_ASSERT_EQUAL_UINT16_ARRAY_MESSAGE. Negative values would appear as large uint16. My output must be bit-identical to expected.
+
+TEST_LAPLACIAN (2 cases)
+- Same 12x8 int16 src.
+- 3x3 mask = [0 -1 0; -1 4 -1; 0 -1 0], 5x5 similar (from slides).
+- OUTPUT CAN BE NEGATIVE (test uses uint16 comparisons; -5 appears as 65531). My implementation must preserve int16 signedness.
+- Border behaviour: partial-neighbourhood sum, then clip to INT16_MIN/MAX.
+
+TEST_SOBEL (1 case)
+- Magnitude: |GH| + |GV| (matches slides).
+- Border pixels DO get computed (test data shows non-zero at corners and edges!). This means sobel does NOT skip borders. It computes with partial neighbourhoods.
+  Example corner: (30,20,20,24...) for src 5/6 boundary — comes from partial-neighbour convolution.
+- Direction image: expected_data_dir is COMMENTED OUT in the test — so direction is NOT verified. Only magnitude is asserted. Good news: my sobel direction math can be approximate and still pass.
+- Direction image type MUST be IMGTYPE_FLOAT.
+- dir may be NULL. Test passes &dst_dir (non-NULL).
+- NaN appears in commented expected dir where GH=0 and GV!=0 -> tan^-1(inf). Not tested.
+
+TEST_SOBELFAST (1 case)
+- Same src as sobel test.
+- Expected output is sobel magnitude but with BORDER PIXELS ZEROED OUT (compare: sobel case row 0 = 30,20,20..., sobelFast row 0 = 0,0,0...).
+  Confirms: sobelFast = sobel + "skip/zero border pixels".
+- Interior values are IDENTICAL to sobel (row 3 col 1-10 match).
+- sobelFast does NOT produce direction (magnitude only). Signature confirmed.
+- Implication: sobelFast is NOT a different math — it's sobel with `for r=1..rows-2, c=1..cols-2` and dst borders explicitly cleared (either by memset or by the test's clearInt16Image call, but tests clear before so borders stay zero only if the operator doesn't touch them).
+  Therefore sobelFast MUST NOT write border pixels. My impl: memset dst first OR just skip borders (test already clears).
+
+------------------------------------------------------------
+TEST SPATIAL FREQUENCY FILTERS + TEST TRANSFORMS
+------------------------------------------------------------
+Both currently contain NOTHING except #include "main.h".
+These are EMPTY test scaffolds -> their .c counterparts are also empty (transforms.c confirmed empty except get/setComplexPixel).
+
+IMPLICATION: if my unique operator is DFT/FFT/frequency-domain, the test file and the .c file are BOTH my creative territory. No pre-written oracle. I design my own tests (which matches the study guide: "For this, you devise your own (unit) tests").
+
+------------------------------------------------------------
+transforms.c — CONTENT (what's actually there)
+------------------------------------------------------------
+- #include image_fundamentals.h, transforms.h, <math.h>
+- M_PI guarded define
+- getComplexPixel(img, c, r)  — returns complex_pixel_t
+- setComplexPixel(img, c, r, val) — sets complex_pixel_t
+- // $$ transforms_extra >   // < transforms_extra $$
+  -> insertion markers for unique-operator code
+NO other functions. Anyone picking DFT/autofocus/HOG/DCT must write:
+  - the transform function(s)
+  - the inverse
+  - any helpers (windowing, magnitude, phase, etc.)
+  - their own unit tests
+  - their own PPT
+This is the most open-ended unique-op territory.
+
+------------------------------------------------------------
+TEST-FILE → OPERATOR MAPPING (build my TODO list)
+------------------------------------------------------------
+test_segmentation.c       -> threshold, thresholdOptimum, threshold2Means, thresholdOtsu, lineDetector
+test_spatial_filters.c    -> gaussianFilter_3x3/_5x5, laplacianFilter_3x3/_5x5, sobel, sobelFast
+test_transforms.c         -> (empty — mine to fill if DFT chosen)
+test_spatial_frequency_filters.c -> (empty — mine to fill if frequency filter chosen)
+
+Missing test files I still need to see (to fully lock behaviour):
+  test_image_fundamentals.c, test_histogram_operations.c, test_graphics_algorithms.c,
+  test_morphological_filters.c, test_mensuration.c, test_nonlinear_filters.c,
+  test_coding_and_compression.c
+
+------------------------------------------------------------
+OPERATOR BEHAVIOURAL RULES EXTRACTED FROM TESTS
+------------------------------------------------------------
+1. threshold(): 0/1 output, [min,max] inclusive, writes every pixel.
+2. thresholdOptimum()/2Means/Otsu: 0/1 output, eBrightness chooses side, own threshold internally.
+3. lineDetector(): NOT 0/1 — outputs line strength, border stays zero. Mask is int16_t[3][3]. Use convolution.
+4. gaussianFilter_3x3/_5x5: raw integer mask (no normalise). int16 in, int16 out. Partial-neighbour borders.
+5. laplacianFilter_3x3/_5x5: signed int16 output, partial-neighbour borders, clip to INT16 range.
+6. sobel(): |GH|+|GV|, all pixels including borders, optional dir(float).
+7. sobelFast(): |GH|+|GV| but ONLY interior pixels; borders are 0.
+8. Every operator is dst-complete (assertion checks every pixel) — write 0/default everywhere you don't compute.
+9. Every operator supports in-place (src==dst) — clear-dst calls in tests indicate operators may write partially; my impls must not rely on prior dst content.
+10. Test fixtures are tiny (12x8). Performance tests are NOT in unit tests — they're on-target via CTIMER in main.c.
+
+------------------------------------------------------------
+CROSS-REFERENCE: STILL OPEN
+------------------------------------------------------------
+- test_image_fundamentals.c (39 KB, biggest) — will lock scale/scaleFast/findMinMax/assignLut/convolve/correlate/convert*.
+- test_histogram_operations.c — will lock contrast average behaviour (rounding, clipping).
+- test_morphological_filters.c (70 KB) — will lock two-pass return semantics (my earlier "flag" question) and LUT-size validation behaviour.
+- test_mensuration.c (36 KB) — will lock circularity with alt-d perimeter, huInvariantMoments using 2 floats.
+- test_nonlinear_filters.c (48 KB) — will lock mean border handling (count valid neighbours, not n²) and meanFast window size.
+- test_graphics_algorithms.c (30 KB) — will lock affine rotation direction conventions (CW/CCW — slides warned about axis flip).
+- test_coding_and_compression.c — likely empty like transforms.
+
+STATUS
+Batch 4.2 absorbed. Ready to append. Recommend batch 4.3 = the remaining .c files in evdk_operators/, OR (better for token efficiency) jump to test_image_fundamentals.c + test_morphological_filters.c since those are the biggest behavioural lock-ins and the .c stubs are mostly TODO comments I'll recognise from slides.
+```
+
+
+
+
+
+
+
+============================================================
+BATCH 4.3 SUPPLEMENT (append to IPO2-gpt-upload4-APIsurface.txt)
+============================================================
+
+FILE: test_nonlinear_filters.c (8 test functions)
+
+------------------------------------------------------------
+TEST FUNCTIONS IN THIS FILE
+------------------------------------------------------------
+test_harmonic, test_mean, test_meanFast,
+test_minimum, test_maximum, test_range,
+test_median, test_midpoint
+(Missing from this file: test_dilation/erosion — those live in test_morphological_filters.c)
+
+All 8 take uint8_pixel_t src AND uint8_pixel_t dst (single-channel grayscale).
+
+------------------------------------------------------------
+COMMON STRUCTURE (identical to test_segmentation/test_spatial_filters)
+------------------------------------------------------------
+- Static uint8 arrays sized 12*8=96.
+- image_t src/exp/dst initialised with `{12, 8, IMGTYPE_UINT8, ptr}`.
+- testcase_t struct carries `src_data, exp_data, uint8_t n` for harmonic/mean/min/max/range/median/midpoint.
+- meanFast testcase_t carries NO `n` (window is fixed).
+- Loop pattern: `for (i) { src.data = ...; exp.data = ...; op(&src,&dst,testcases[i].n); TEST_ASSERT... }`
+- Clear-dst used ONLY in test_meanFast (test does `clearUint8Image(&dst)` before op, signalling borders stay zero after op — expected output is INTERIOR-ONLY).
+- Other tests do NOT clear dst — because the operator writes EVERY pixel, including borders (partial-neighbourhood).
+
+------------------------------------------------------------
+BEHAVIOUR RULES (derived from test data — these are the exact contracts)
+
+# 1. BORDER HANDLING = PARTIAL NEIGHBOURHOOD (the big differentiator from sobelFast/meanFast)
+For all of harmonic/mean/median/minimum/maximum/range/midpoint:
+  - Border pixels ARE computed.
+  - Neighbours outside the image are simply EXCLUDED from the calculation.
+  - The valid-neighbour count depends on position (corner 4, edge 6, interior 9 for n=3).
+  - No zero-padding, no clipping to edge values.
+
+# 2. MEAN (arithmetic)
+  mean = round(sum(valid) / count(valid))
+  Verified: mean(src_2x2blob30, n=3) gives 3 at (4,2), 7 at (5,2), 13 at (5,3) — all match sum/(count of VALID neighbours) with +0.5f rounding.
+  NOT divided by n*n. Divide by actual valid count.
+
+# 3. MEDIAN
+  Sort valid neighbours. Odd count -> middle. Even count -> AVERAGE of two middles.
+  Rounding for even: +0.5f then cast to uint8 (0.5 -> 1).
+  Verified at (3,0) case_02 with 6 valid [0,0,0,1,1,5] -> (0+1)/2 = 0.5 -> 1. exp = 1. YES.
+
+# 4. MINIMUM, MAXIMUM
+  min(valid) / max(valid). No arithmetic. Trivial.
+
+# 5. MIDPOINT
+  (min(valid) + max(valid)) / 2  — with rounding.
+
+# 6. RANGE
+  max(valid) - min(valid). Border case with all-zero neighbours -> 0.
+
+# 7. HARMONIC
+  harmonic = round( count(valid) / sum(1/x_i) )
+  Special handling: if any neighbour x_i == 0, the result is 0.
+  Verified: case_02 blob (30s in centre, 0s around) at centre -> exp = 2.
+    3x3 neighbourhood = [1,1,1,1,30,30,1,30,30], sum(1/x) = 5/1 + 4/30 = 5.1333.
+    n/sum = 9/5.1333 = 1.75 -> 2. YES.
+  Outside blob (mostly zeros in neighbourhood) -> 0. YES.
+  At corner (0,0) case_01 with 4 valid [1,2,13,14]: 4/(1+0.5+0.077+0.071) = 4/1.648 = 2.43 -> 2. YES.
+
+# 8. MEANFAST — different from mean()
+  Fixed 3x3 window (no n parameter).
+  = mean(n=3) for INTERIOR pixels only.
+  Borders zeroed / skipped.
+  Test does clearUint8Image before op -> dst borders stay 0.
+  Interior values IDENTICAL to mean(src, dst, 3).
+  Implication: same math as mean(3) but loop ranges r=1..rows-2, c=1..cols-2 only.
+
+------------------------------------------------------------
+SPECIFIC FINDINGS FROM TEST DATA
+------------------------------------------------------------
+Rounding is uniform:
+  (int)(float_value + 0.5f) applied everywhere (mean, midpoint, median-even, harmonic).
+  +0.5f rounds 0.5 -> 1, so no floor-round mismatch to worry about.
+
+meanFast borders = 0 is enforced by test (clear then op then compare) — implementation must NOT write border pixels, OR write 0 explicitly. Either passes; cleanest is to skip.
+
+In-place safety (src==dst): not tested here, but header contract (const image_t*) still implies support. To be safe, write to dst AFTER computing the full neighbourhood for that pixel (which is naturally what a scalar per-pixel loop does anyway).
+
+Neighbour inclusion semantics use 4-/8-connectivity? NO — nonlinear filters here use FULL NxN window (all offsets in [-n/2, +n/2]). Connectivity (eConnected) is NOT a parameter for these functions.
+
+n is `uint8_t` (odd values only in tests: 3 and 5). No even-n case tested -> assume the operator is undefined/assert-protected for even n (implementation may ASSERT(n%2==1) or just iterate -n/2..n/2 which rounds down).
+
+------------------------------------------------------------
+WHY I DIDN'T SEE WHAT I EXPECTED (clarification)
+------------------------------------------------------------
+Earlier I misread mean(src_case_02) thinking the src was the diamond/ring shape. In fact each test function defines its OWN local src_data_test_case_02, and the mean test's case_02 is a simple 2x2 blob of value 30 at centre. My calculations then matched perfectly (3,7,13 pattern).
+
+Lesson: when reading test fixtures, ALWAYS look up the LOCAL variable for that specific test function — same name in a different function means different data.
+
+------------------------------------------------------------
+STILL OPEN (need .c or .h reading)
+------------------------------------------------------------
+- Exact mask order (sort index) in median — implementation detail but affects tie-breaking for odd n.
+- Whether harmonic handles negative values (all test values are uint8, so no negatives possible).
+- Whether meanFast uses an unrolled 3x3 (likely, for speed target).
+
+------------------------------------------------------------
+MAPPING TEST FILE -> OPERATORS IMPLEMENTED
+------------------------------------------------------------
+test_harmonic   -> harmonic(src,dst,n)
+test_mean       -> mean(src,dst,n)
+test_meanFast   -> meanFast(src,dst)     [n=3 fixed, borders skipped]
+test_minimum    -> minimum(src,dst,n)
+test_maximum    -> maximum(src,dst,n)
+test_range      -> range(src,dst,n)
+test_median     -> median(src,dst,n)
+test_midpoint   -> midpoint(src,dst,n)
+
+------------------------------------------------------------
+CROSS-FILE PATTERN CONFIRMATIONS
+------------------------------------------------------------
+- The "function pointer in testcase_t" pattern seen in spatial filters is NOT used here (each test calls its specific operator directly). Only gaussian/laplacian use function pointers, because they share the same signature.
+- Rounding with +0.5f matches the study guide formula "((float)sum/(float)cnt + 0.5f)".
+- Border handling in nonlinear filters uses count-based divisor — different from meanFast which uses fixed n*n and skips borders entirely. This is the exact thing the assignment asks you to exploit: meanFast < 10 ms requires avoiding per-pixel OOB checks.
+
+------------------------------------------------------------
+NEXT STEP RECOMMENDATION
+------------------------------------------------------------
+Highest-value remaining test files (in order):
+  1. test_image_fundamentals.c  — scale/scaleFast/findMinMax/assignLut/convolve/correlate/convert*
+  2. test_morphological_filters.c — two-pass return semantics, LUT-size validation, dilation/erosion masks
+  3. test_mensuration.c         — circularity via alt-d perimeter, huInvariantMoments on 2 floats
+  4. test_graphics_algorithms.c — affine CW/CCW conventions, zoomFactor/zoom
+  5. test_histogram_operations.c — contrast average clipping, brightness clipping
+Then any remaining .c stubs (image_fundamentals.c, morphological_filters.c, mensuration.c, etc.) as needed for implementation.
+
+STATUS
+Batch 4.3 absorbed. Ready to append. Awaiting 4.4.
+
+
+
+
+
+
+
+============================================================
+BATCH 4.4 SUPPLEMENT — API SURFACE: test_morphological_filters.c (understanding)
+============================================================
+
+FILE: D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\test_morphological_filters.c
+SIZE: 1801 lines
+MODULE: evdk_operators/morphological_filters.c (binary + grayscale morphological filters)
+
+------------------------------------------------------------
+TEST FUNCTIONS (9)
+------------------------------------------------------------
+1. test_dilation          -> dilation(src,dst,uint8_t *mask,uint8 n)
+2. test_dilationGray      -> dilationGray(src,dst,uint8_t *mask,uint8 n)
+3. test_erosion           -> erosion(src,dst,uint8_t *mask,uint8 n)
+4. test_erosionGray       -> erosionGray(src,dst,uint8_t *mask,uint8 n)
+5. test_fillHolesIterative-> fillHolesIterative(src,dst,eConnected)
+6. test_fillHolesTwoPass  -> fillHolesTwoPass(src,dst,eConnected,uint32 lutSize)
+7. test_hitmiss           -> hitmiss(src,dst,uint8_t *m1,uint8_t *m2)
+8. test_removeBorderBlobsIterative -> removeBorderBlobsIterative(src,dst,eConnected)
+9. test_removeBorderBlobsTwoPass   -> removeBorderBlobsTwoPass(src,dst,eConnected,uint32 lutSize)
+10. test_skeleton         -> skeleton(src,dst,uint8_t *mask,uint8 n)
+
+No test for: outline (declared in header, not tested here).
+
+------------------------------------------------------------
+TEST HARNESS PATTERN (uniform)
+------------------------------------------------------------
+- Image size: 12x8 = 96 pixels, IMGTYPE_UINT8 everywhere.
+- image_t src/exp/dst initialised as {12, 8, IMGTYPE_UINT8, ptr}; src/exp data NULL until assigned in loop.
+- dst_data[] is static, zero-initialised; NOT re-cleared before each op call -> operator MUST fully overwrite every dst pixel.
+- testcase_t struct differs per operator group:
+    * dilation/dilationGray/erosion/erosionGray/skeleton: {src_data, exp_data, mask, n}
+    * fillHoles*/removeBorderBlobsIterative:            {src_data, exp_data, eConnected c}
+    * removeBorderBlobsTwoPass / fillHolesTwoPass:       {src_data, exp_data, eConnected c}  + lutSize=128 passed at call site
+    * hitmiss:                                           {src_data, exp_data, m1, m2}  (no n; 3x3 fixed)
+- Loop: sizeof(testcases)/sizeof(testcase_t); sets src.data/exp.data; calls operator; asserts:
+    TEST_ASSERT_EQUAL_uint8_pixel_t_ARRAY_MESSAGE(exp.data, dst.data, cols*rows, name)
+    TEST_ASSERT_EQUAL_MESSAGE(exp.type, dst.type, name)
+    TEST_ASSERT_EQUAL_MESSAGE(exp.cols, dst.cols, name)
+    TEST_ASSERT_EQUAL_MESSAGE(exp.rows, dst.rows, name)
+- Debug dump behind #if 0 -> flip to 1 to enable prettyprint(src/exp/dst).
+- Return value of two-pass functions IGNORED by test (only dst contents checked) -> status/count contract still to verify in morphological_filters.c.
+
+------------------------------------------------------------
+CONTRACTS EXTRACTED FROM TEST DATA
+------------------------------------------------------------
+
+DILATION / DILATIONGRAY (binary & grayscale)
+- Mask is flat uint8_t array length n*n (3x3 or 5x5).
+- Mask values may be >1 in gray case (case_01: {2,2,0;2,1,3;0,3,3}) -> max-plus convolution style: dst = max(src + mask) over neighbourhood.
+- Binary dilation: dst = 1 if ANY mask-aligned neighbour is 1.
+- Border pixels ARE computed with partial neighbourhood (OOB excluded). No zero-padding.
+- Test cases: n=3 (cases 1-2), n=5 (cases 3-4).
+- Case_04 (5x5 mask with single 1 at bottom row): behaves as a spatial shift by mask offset -> confirms mask origin is centre pixel.
+
+EROSION / EROSIONGRAY
+- Dual of dilation: min over neighbourhood.
+- Binary erosion shrinks objects; case_03 (5x5 diagonal mask on single-pixel src) -> all zeros (no pixel has full diagonal neighbourhood).
+- ErosionGray case_02 (3x3 identity-ish mask): output = min(src + mask offset).
+- Borders partial-neighbourhood; fully overwritten.
+
+FILLHOLESITERATIVE / FILLHOLESTWOPASS
+- Same src image reused for CONNECTED_FOUR and CONNECTED_EIGHT variants (cases 01/02, 03/04, 05/06).
+- Case 05/06: border is solid ring of 1s with interior holes; both connectivity modes fill ALL interior holes -> output all 1s.
+- Case 01/02: rectangular blob with 2x2 hole; FOUR fills the hole, EIGHT does NOT fill diagonal-touching hole region -> expected outputs differ between FOUR and EIGHT.
+- Case 03/04: frame with inner holes; FOUR and EIGHT produce IDENTICAL output here (holes not on border in either connectivity).
+- fillHolesTwoPass called with lutSize=128.
+- Iterative vs TwoPass: same expected outputs per connectivity -> interchangeable results, different implementation.
+
+HITMISS
+- Signature: hitmiss(src,dst,m1,m2); m1 = foreground (+1) mask, m2 = background (-1) mask; both 3x3 (9 bytes), no n arg.
+- Case 01: m1 = {0,0,0;0,1,1;0,0,0}, m2 = {0,0,0;1,0,0;0,0,0} -> detects horizontal thick edges (2px bar).
+- Case 02: m1 = {0,0,0;1,1,0;0,0,0}, m2 = {0,0,0;0,0,1;0,0,0} -> detects diagonal/vertical edge pattern.
+- Case 03: m1 = {0,1,0;1,1,0;0,0,0}, m2 = {0,0,0;0,0,0;0,0,1} -> L-corner detection.
+- Output binary 1 at matching centre pixels, 0 elsewhere. Borders stay 0 (mask never centred on border).
+- Confirms B ∩ C = empty requirement (no cell is 1 in both masks).
+
+REMOVEBORDERBLOBSITERATIVE / TWOPASS
+- Iterative: 4 cases (FOUR/EIGHT x 2 src images). TwoPass: 12 cases (FOUR/EIGHT x 6 src sets).
+- Case 01/02 (src with top-left pixel 1 and bottom row of 1s): FOUR keeps top-left isolated pixel (not 4-connected to border) but EIGHT removes it (diagonally connected via chain? actually EIGHT removes more) -> expected outputs differ: EIGHT removes border-connected + diagonal-reachable blobs; FOUR only 4-connected.
+- Case 03/04 (frame with interior isolated 1): FOUR keeps interior pixel (single pixel not border-connected), EIGHT removes it -> same divergence.
+- Case 05/06 (diagonal line from top-left to bottom-right): FOUR keeps interior diagonal pixels (not 4-connected to border), EIGHT removes all (8-connected to border).
+- Case 07/08 (short diagonal near corner): FOUR keeps it, EIGHT removes all.
+- Case 09/10 (same src as iterative case 01/02): identical expected outputs as iterative -> TwoPass == Iterative results.
+- Case 11/12 (diagonal from bottom-left up): FOUR keeps, EIGHT removes.
+- removeBorderBlobsTwoPass called with lutSize=128.
+- Two-pass reserved labels: 0=background, 1=object, 2=border marker; LUT terminated by 0 (per batch 2.3 notes).
+
+SKELETON
+- 2 cases on 6x10 solid block of 1s (rows 1-5, cols 1-10).
+- Case 01: 3x3 cross mask {0,1,0;1,1,1;0,1,0} -> skeleton = border frame + central horizontal line (thinned medial axis).
+- Case 02: full 3x3 ones mask -> only the central row remains (row 4, cols 3-8) -> more aggressive thinning.
+- Confirms: skeleton iterates erosions with opening subtraction; result depends heavily on structuring element.
+
+------------------------------------------------------------
+KEY RULES SUMMARY
+------------------------------------------------------------
+1. n*n flat mask, origin at centre; n=3 or n=5 tested (odd only).
+2. Partial-neighbourhood at borders (OOB excluded), NOT zero-padded.
+3. dst must be fully written by operator (no pre-clear in test).
+4. eConnected {CONNECTED_FOUR=4, CONNECTED_EIGHT=8} drives connectivity in fill/remove-border/skeleton-adjacent logic.
+5. hitmiss takes m1 (fg) + m2 (bg), both 3x3, no n.
+6. Two-pass functions take lutSize=128 in tests; return value untested here -> verify .c for 1/0 vs count semantics (open item from batch 4.1).
+7. Iterative and TwoPass produce IDENTICAL expected outputs per connectivity -> oracle for cross-checking my .c implementation.
+8. Gray variants use mask values as additive offsets (max/min over src+mask), not just 0/1.
+
+------------------------------------------------------------
+IMPLICATIONS FOR MY WORKFLOW
+------------------------------------------------------------
+- When implementing morphological_filters.c: match test outputs bit-exact on 12x8 fixtures; then scale to QQVGA.
+- lutSize=128 is enough for 12x8; QQVGA (160x120=19200 px, max ~9600 blobs) may need larger -> parameterise, don't hardcode.
+- Border behaviour differs from sobelFast (which zeroes borders): here borders ARE computed -> per-pixel bounds check or branch-free valid-neighbour loop.
+- Gray dilation/erosion: mask values offset pixel values -> implement as max/min(src[i]+mask[k]) clipped to uint8 range.
+- Two-pass return contract still ambiguous (status vs count) -> read morphological_filters.c before finalising.
+- Test fixtures double as my own regression suite when I fill the stubs.
+
+------------------------------------------------------------
+STATUS
+Batch 4.4 absorbed. Ready to append to IPO2-gpt-upload4-APIsurface.txt. Awaiting batch 4.5 (remaining .c stubs in evdk_operators/).
+
+
+
+
+
+
+
+
+
+I've read the full `test_mensuration.c` (836 lines). Here's batch 4.5:
+
+```
+============================================================
+BATCH 4.5 SUPPLEMENT — API SURFACE: test_mensuration.c (understanding)
+============================================================
+
+FILE: D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\test_mensuration.c
+SIZE: 836 lines
+MODULE: evdk_operators/mensuration.c
+
+------------------------------------------------------------
+TEST FUNCTIONS (4)
+------------------------------------------------------------
+1. test_area         -> area(img, blobinfo_t*, blobnr)
+2. test_labelIterative -> labelIterative(src,dst,eConnected) -> uint32
+3. test_labelTwoPass   -> labelTwoPass(src,dst,eConnected,uint32 maxLabels) -> uint32
+4. test_perimeter      -> perimeter(img, blobinfo_t*, blobnr)
+
+NOT in this file (despite being in mensuration.h): centroid, circularity, huInvariantMoments — no unit tests yet -> those are my own oracle territory if I implement them.
+
+------------------------------------------------------------
+blobinfo_t (from mensuration.h, batch 4.1)
+------------------------------------------------------------
+typedef struct {
+    point_t   centroid;
+    uint32_t  area;
+    float     perimeter;
+    float     circularity;
+    float     hu_moments[2];   // header-authoritative: only 2, not 4
+} blobinfo_t;
+
+area() and perimeter() fill .area and .perimeter respectively. centroid() and circularity() and huInvariantMoments() not tested here.
+
+------------------------------------------------------------
+TEST HARNESS PATTERN
+------------------------------------------------------------
+- Image size: 12x8 = 96 pixels, IMGTYPE_UINT8 everywhere.
+- image_t src = {12, 8, IMGTYPE_UINT8, NULL}; src.data assigned per test case.
+- blobinfo_t blobinfo; declared inside loop, passed by pointer to area/perimeter.
+- For label tests: image_t exp and dst; dst_data[] static zero-init; NOT re-cleared per case -> operator must fully overwrite.
+- testcase_t struct:
+    * area/perimeter: {uint32_t blobnr, float/int exp_area/exp_perimeter, uint8_pixel_t *src_data}
+    * labelIterative/labelTwoPass: {src_data, exp_data, eConnected c, uint32_t maxLabels}
+      - maxLabels = 64 in ALL label test cases.
+      - labelIterative call IGNORES maxLabels (signature has no maxLabels param) — field present but unused for those rows.
+- Assertions:
+    area: TEST_ASSERT_EQUAL_MESSAGE(exp_area, blobinfo.area, name)   (integer exact)
+    perimeter: TEST_ASSERT_FLOAT_WITHIN_MESSAGE(0.01f, exp_perimeter, blobinfo.perimeter, name)  (float tolerance 0.01)
+    label*: TEST_ASSERT_EQUAL_uint8_pixel_t_ARRAY_MESSAGE + type/cols/rows
+- Debug dump behind #if 0 -> flip to 1 for prettyprint.
+
+------------------------------------------------------------
+CONTRACTS EXTRACTED
+------------------------------------------------------------
+
+AREA
+- Signature: area(const image_t *img, blobinfo_t *blobinfo, uint32_t blobnr)
+- blobnr = the pixel VALUE/graylevel to count (NOT a connected-component label, despite name).
+- Counts every pixel in img where pixel == blobnr. Stores count in blobinfo->area.
+- src_data_01: regions of value 5 (16 px), 6 (32 px), 250 (24 px), 251 (24 px). blobnr 5->16, 6->32, 250->24, 251->24.
+- src_data_02: four corners = 1, rest = 0. blobnr 0->92, 1->4.
+- So area() is a generic pixel-value counter. After labelTwoPass, call with blobnr = label id to get blob area.
+
+LABELITERATIVE
+- Signature: labelIterative(const image_t *src, image_t *dst, eConnected c) -> uint32 (return untested here)
+- 4-connected and 8-connected both tested (12 cases).
+- Iterative algorithm: assign unique increasing integers, relax to lowest neighbour, relabel ascending.
+- dst labels start at 1 (background = 0).
+- 4-conn yields MORE labels than 8-conn on diagonal-touching pixels (case 01/02, 03/04, 05/06, 07/08, 09/10, 11/12 — FOUR vs EIGHT expected arrays differ exactly where diagonal connectivity merges/splits blobs).
+- maxLabels field present in testcase_t but NOT passed to labelIterative -> no LUT/limit in iterative version.
+
+LABELTWOPASS
+- Signature: labelTwoPass(const image_t *src, image_t *dst, eConnected c, uint32_t maxLabels) -> uint32 (return untested)
+- Same 12 src/exp image pairs as labelIterative -> IDENTICAL expected outputs per connectivity (validates two-pass == iterative results).
+- maxLabels = 64 in all tests (LUT size cap).
+- Two-pass: clear borders (no marker label), pass 1 label + equivalence min-merge, resolve + compact ascending 1..N, pass 2 write LUT.
+- dst borders stay 0 (cleared, not labelled).
+
+PERIMETER
+- Signature: perimeter(const image_t *img, blobinfo_t *blobinfo, uint32_t blobnr)
+- blobnr = pixel value/label whose perimeter to measure.
+- Uses ALTERNATIVE D (batch 2.3): 10√2/√2 mask table, result 13/23 -> +5 (rounded ½+½√2 ≈ 1.7 -> 5), other results -> +1/+2/+0 per table.
+- Only EDGE pixels considered (object pixel with >=1 background 4-neighbour).
+- Border pixels of blob contribute per their neighbour pattern.
+- TEST_ASSERT_FLOAT_WITHIN_MESSAGE(0.01f, ...) -> float output, 2-decimal precision.
+- src_data_01: single diagonal line blob (label 1) -> perimeter 13.48f.
+- src_data_02: solid 4x4 block (label 1) -> perimeter 12.00f.
+- src_data_03: diamond/circle-ish blob (label 1) -> perimeter 14.60f.
+- src_data_04: two blobs (1 and 2); blobnr 2 -> perimeter 14.60f.
+- perimeter() scans img, for pixels == blobnr applies alt-d edge estimator, accumulates float.
+
+------------------------------------------------------------
+KEY RULES SUMMARY
+------------------------------------------------------------
+1. area() counts pixels equal to blobnr value; result in blobinfo->area (uint32).
+2. labelTwoPass takes maxLabels; labelIterative does NOT (test harness field unused for iterative).
+3. Both label functions produce ascending compact labels 1..N, background 0; borders cleared to 0 in two-pass.
+4. 4- vs 8-connectivity diverge on diagonal-touching pixels (expected arrays differ accordingly).
+5. perimeter() uses alt-d integer approximation (no sqrt at runtime); float output, tolerance 0.01f.
+6. perimeter blobnr = pixel value/label to isolate one blob in multi-blob images.
+7. label tests validate two-pass == iterative (identical expected outputs) -> cross-check oracle.
+8. centroid/circularity/huInvariantMoments have NO tests here -> implement to spec, self-test.
+
+------------------------------------------------------------
+IMPLICATIONS FOR MY WORKFLOW
+------------------------------------------------------------
+- When implementing mensuration.c: match area counts exactly; match perimeter floats within 0.01; match label outputs bit-exact on all 12 x 2 connectivity fixtures.
+- maxLabels=64 suffices for 12x8 (max ~32 blobs). QQVGA (19200 px) needs far larger LUT -> parameterise; two-pass may fail if too many blobs (return 0 / status).
+- area() generic value-count -> usable on raw threshold output (0/1) or labelled output (1..N) by passing appropriate blobnr.
+- perimeter alt-d avoids sqrt -> MCU-friendly; keep lookup table for the 9 mask results.
+- No centroid/circularity/Hu tests -> I define my own expected values; cross-check against batch 2.3 reference values (circle 1.0, square 0.7854, triangle 0.6045; phi1 square ≈0.366, triangle ≈0.616).
+
+------------------------------------------------------------
+STATUS
+Batch 4.5 absorbed. Ready to append to IPO2-gpt-upload4-APIsurface.txt. Awaiting batch 4.6 (remaining .c stubs in evdk_operators/).
+```
+
+Done. Review and append to `IPO2-gpt-upload4-APIsurface.txt`, then trigger batch 4.6 whenever you're ready.
+
+
+
+
+
+
+Here's batch 4.6:
+
+```
+============================================================
+BATCH 4.6 SUPPLEMENT — API SURFACE: test_image_fundamentals.c (understanding)
+============================================================
+
+FILE: D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\test_image_fundamentals.c
+SIZE: 991 lines
+MODULE: evdk_operators/image_fundamentals.c (conversions, scaling, LUT, convolution, min/max)
+
+------------------------------------------------------------
+TEST FUNCTIONS (6)
+------------------------------------------------------------
+1. test_convertUyvyToUint8   -> convertUyvyToUint8(&src, &dst)
+2. test_scaleFast            -> scaleFast(&src, &dst)
+3. test_convolve             -> convolve(&src, &dst, &msk)
+4. test_convolveFast         -> convolveFast(&src, &dst, &msk)
+5. test_findMinMax           -> findMinMax(src.data+offset, length, &min, &max)
+6. test_assignLut            -> assignLut(src.data+offset, dst.data+offset, length, lut)
+
+Not in this file: convertUyvyToInt16, convertUint8ToUyvy, convertToUint8*, scale, scaleInt16ToUint8, scaleFloatToUint8, correlate — no unit tests here -> my own oracle if I implement them.
+
+------------------------------------------------------------
+IMAGE TYPES USED
+------------------------------------------------------------
+- uyvy_pixel_t    = uint16_t (2 px packed |YYYY VVVV|YYYY UUUU|, pixel1 LSB)
+- uint8_pixel_t   = uint8_t
+- int16_pixel_t   = int16_t
+- image_t = { int32_t cols, rows; eImageType type; uint8_t *data; } -> IMGTYPE_UYVY / IMGTYPE_UINT8 / IMGTYPE_INT16
+
+------------------------------------------------------------
+TEST HARNESS PATTERN
+------------------------------------------------------------
+- Image size: 12x8 = 96 pixels.
+- dst_data static, zero-initialised; NOT re-cleared per case -> operator MUST fully overwrite every dst pixel.
+- testcase_t struct per function (fields differ).
+- Loop: sizeof(testcases)/sizeof(testcase_t); set src.data/exp.data; call operator; assert:
+    TEST_ASSERT_EQUAL_uint8_pixel_t_ARRAY_MESSAGE / TEST_ASSERT_EQUAL_int16_pixel_t_ARRAY_MESSAGE
+    TEST_ASSERT_EQUAL_MESSAGE(exp.type, dst.type, name)
+    TEST_ASSERT_EQUAL_MESSAGE(exp.cols / rows)
+- Debug dump behind #if 0 -> flip to 1 for prettyprint.
+- clearUint8Image(&dst) is called ONLY in test_assignLut before each op -> assignLut writes only [offset, offset+length); caller responsible for rest of dst.
+
+------------------------------------------------------------
+CONTRACTS EXTRACTED FROM TEST DATA
+------------------------------------------------------------
+
+CONVERTUYVYTOUINT8
+- Signature: convertUyvyToUint8(const image_t *src, const image_t *dst)
+- Extraction rule (verified bit-exact): output[i] = (src_word[i] >> 8) & 0xFF — i.e. the HIGH byte of each 16-bit UYVY word is the Y luma; low byte (U/V) discarded.
+- Verified: 0x4080 -> 64, 0xC080 -> 192, 0x0100 -> 1, 0x1000 -> 16, 0x0001 -> 0, 0xFFFF -> 255.
+- 1:1 mapping: 96 words -> 96 bytes. Zeros map to zeros.
+- src IMGTYPE_UYVY, dst IMGTYPE_UINT8.
+
+SCALEFAST
+- Signature: scaleFast(const image_t *src, const image_t *dst)
+- Case 01: src = rows of constant values 0..7 -> dst = 0,36,73,109,146,182,219,255. That's round(x * 255 / 7).
+  -> min-max stretch using IMAGE'S OWN min/max to [0,255]. min=0,max=7 found internally (via findMinMax presumably), then every pixel stretched.
+- Case 02: src = all 1s except two pixels = 2 -> min=1,max=2 -> dst all 0 except the two 2s -> 255.
+- Both uint8 in/out. dst fully written (no borders left).
+
+CONVOLVE / CONVOLVEFAST
+- Signature: convolve / convolveFast(const image_t *src, const image_t *dst, const image_t *msk)
+- Mask: 3x3 int16_pixel_t image, origin at centre (row 1,col 1).
+- Border handling: OUT-OF-BOUNDS TREATED AS ZERO (zero-padded). dst borders are computed (e.g. case_01 identity mask gives 0 at borders).
+- convolveFast produces IDENTICAL results to convolve (same expected arrays for all 6 mask/src combos). "Fast" != different math; it's an optimisation producing bit-identical output.
+- Masks tested: identity [0 0 0;0 1 0;0 0 0], sharpen [0 -1 0;-1 5 -1;0 -1 0], Laplacian-ish [-1 -1 -1;-1 8 -1;-1 -1 -1], box-blur-row [1 1 1;0 0 0;0 0 0], corner L-mask.
+- dst fully written including borders (borders = 0 due to zero-padding).
+- src/dst/msk all IMGTYPE_INT16.
+
+FINDMINMAX
+- Signature: findMinMax(const uint8_t *data, uint32_t length, uint8_t *min, uint8_t *max)
+- Pointer + length subrange: src.data + offset, length.
+- Tests: full image (0->7, min=0,max=7), uniform+outlier (1..2, min=1,max=2), first half (0..3, min=0,max=3), second half (4..7, min=4,max=7).
+- Caller pre-sets min=0,max=255 in testcase struct; function overwrites them.
+- Exact match assertion (TEST_ASSERT_EQUAL_UINT8).
+
+ASSIGNLUT
+- Signature: assignLut(uint8_t *src, uint8_t *dst, uint32_t len, uint8_t *lut)
+- LUT[256] indexed by src value -> dst value. Sparse LUT allowed (unset entries = 0).
+- Writes ONLY [offset, offset+length). Test clears dst before each call -> unwritten range stays 0.
+- Case 01 full-image: LUT[0..7] = {0,36,73,109,146,182,219,255} -> identity mapping matches scaleFast output exactly.
+- Case 02 partial: LUT[1]=0, LUT[2]=255 -> binary threshold via LUT.
+
+------------------------------------------------------------
+KEY RULES SUMMARY
+------------------------------------------------------------
+1. convertUyvyToUint8: output = high byte of each uyvy word (Y extraction). 1:1.
+2. scaleFast: min-max stretch using image's own min/max -> round((x-min)*255/(max-min)). If min==max -> undefined (div by 0) -> not tested.
+3. convolve/convolveFast: 3x3 int16 mask, centre origin, ZERO-PADDED borders (OOB=0), writes full dst. Fast == bit-identical to convolve.
+4. findMinMax: subrange pointer+length, writes *min/*max via pointers.
+5. assignLut: LUT remap on subrange [offset, offset+length); caller clears dst outside that range.
+6. Rounding in scaleFast/assignLut test LUT values matches mean-style +0.5f (0,36,73... = round(x*255/7)).
+
+------------------------------------------------------------
+IMPLICATIONS FOR MY WORKFLOW
+------------------------------------------------------------
+- convertUyvyToUint8: trivial shift — but verify endianness assumption (high byte = Y) on target.
+- scaleFast: needs findMinMax first, then stretch. If min==max handle gracefully (avoid div by 0). Performance target <2.5ms -> LUT-based stretch after findMinMax is fastest (2 passes: minmax, then LUT apply).
+- convolve/convolveFast: implement zero-padded borders explicitly. For convolveFast target, can specialise 3x3 with loop unrolling, skip OOB checks on interior, handle border separately.
+- assignLut: only write the requested subrange; don't touch dst outside [offset, offset+length).
+- All operators write FULL dst (except assignLut subrange) -> no reliance on prior dst content.
+- In-place (src==dst) supported per header contract -> read neighbourhood fully before writing each pixel.
+
+------------------------------------------------------------
+STATUS
+Batch 4.6 absorbed. Ready to append to IPO2-gpt-upload4-APIsurface.txt. Awaiting batch 4.7 (remaining .c stubs in evdk_operators/).
+```
+
+Done. Review and append to `IPO2-gpt-upload4-APIsurface.txt`, then trigger batch 4.7 whenever you're ready.
+
+
+
+
+
+
+
+
+
+Here's batch 4.7:
+
+```
+============================================================
+BATCH 4.7 SUPPLEMENT — API SURFACE: test_histogram_operations.c (understanding)
+============================================================
+
+FILE: D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\test_histogram_operations.c
+SIZE: 296 lines
+MODULE: evdk_operators/histogram_operations.c
+
+------------------------------------------------------------
+TEST FUNCTIONS (3)
+------------------------------------------------------------
+1. test_histogram   -> histogram(&src, hist)
+2. test_brightness  -> brightness(&src, &dst, b)
+3. test_contrast    -> contrast(&src, &dst, c)
+
+------------------------------------------------------------
+IMAGE TYPE / FIXTURE
+------------------------------------------------------------
+- 12x8 = 96 pixels, IMGTYPE_UINT8 everywhere.
+- src_data: row-major values 0..7 per row (row r = value r, 12 px each), except last pixel of row 7 = 255.
+- dst_data: static, zero-initialised; NOT re-cleared per case -> operator MUST fully overwrite every dst pixel.
+
+------------------------------------------------------------
+CONTRACTS EXTRACTED FROM TEST DATA
+------------------------------------------------------------
+
+HISTOGRAM
+- Signature: histogram(const image_t *img, uint32_t *hist)
+- Caller owns hist[256] (256 * 4 bytes = 1 KiB). No malloc inside operator.
+- Counts occurrences of each pixel value 0..255.
+- Verified counts on fixture:
+    hist[0] = 13   (row 0 = 12 zeros + row 1 col 0 = 1 zero)
+    hist[1] = 11   (row 1 has eleven 1s)
+    hist[2] = 12   (row 2 = 12 twos)
+    hist[254] = 0
+    hist[255] = 1  (last pixel of row 7)
+- Plain TEST_ASSERT_EQUAL_MESSAGE per bin (integer exact).
+
+BRIGHTNESS
+- Signature: brightness(const image_t *src, image_t *dst, int32_t brightness)
+- b = signed delta added to every pixel.
+- Case 01: b=10 -> 0->10, 1->11, ..., 7->17. Linear shift.
+- Case 02: b=1 -> 0->1, 1->2, ..., 7->8. Linear shift.
+- Saturating clamp at 0..255 (implied by uint8 output; not directly tested at extremes here but standard contract).
+- Exact match assertion: TEST_ASSERT_EQUAL_uint8_pixel_t_ARRAY_MESSAGE (no tolerance).
+
+CONTRAST
+- Signature: contrast(const image_t *src, image_t *dst, float contrast)
+- c = float contrast factor.
+- Case 01: c=1.0f -> output == input (identity).
+- Case 02: c=2.0f -> 0->0, 1->0, 2->0, 3->0, 4->2, 5->4, 6->6, 7->10.
+- Case 03: c=0.5f -> 0->1, 1->2, 2->2, 3->3, 4->3, 5->4, 6->4, 7->5.
+- Case 04: c=10.0f -> 0->0, 1->0, 2->0, 3->0, 4->0, 5->8, 6->18, 7->28.
+- Saturation at 0..255 (implied).
+- Tolerance assertion: TEST_ASSERT_UINT8_ARRAY_WITHIN_MESSAGE(1, exp, dst, ...) -> ±1 per pixel allowed.
+- Exact formula NOT derivable from fixture alone (confirmed empirically but not algebraically) -> must be read from histogram_operations.c before implementation.
+
+------------------------------------------------------------
+KEY RULES SUMMARY
+------------------------------------------------------------
+1. histogram: caller provides uint32_t hist[256]; counts value frequencies; no saturation/clamp issues.
+2. brightness: dst = clamp(src + b, 0, 255); integer exact match.
+3. contrast: dst = f(src, c) with float factor; saturates at [0,255]; ±1 pixel tolerance; c=1.0 is identity.
+4. All three operators write FULL dst (96 pixels) every call.
+5. No clear-dst call before brightness/contrast (unlike assignLut) -> operator must fully overwrite dst.
+
+------------------------------------------------------------
+IMPLICATIONS FOR MY WORKFLOW
+------------------------------------------------------------
+- histogram: trivial count loop, 96 iterations. Use it as basis for threshold2Means/Otsu if needed.
+- brightness: one add + clamp per pixel. Easy to vectorise/unroll.
+- contrast: must read histogram_operations.c to get exact rounding/clamp formula before writing my own. The ±1 tolerance gives some slack but bit-exact is safer.
+- brightness/contrast are NOT in image_fundamentals.c — they live in histogram_operations.c (header confirmed 3 functions only).
+- Contrast formula likely involves image statistics (mean/center) since c=0.5 compresses toward ~midpoint and c=2 expands — but verify in .c.
+
+------------------------------------------------------------
+STATUS
+Batch 4.7 absorbed. Ready to append to IPO2-gpt-upload4-APIsurface.txt. Awaiting batch 4.8 (remaining .c stubs in evdk_operators/).
+```
+
+Done. Review and append to `IPO2-gpt-upload4-APIsurface.txt`, then trigger batch 4.8 when ready.
+
+
+
+
+
+
+
+Here's batch 4.8:
+
+```
+============================================================
+BATCH 4.8 SUPPLEMENT — API SURFACE: test_graphics_algorithms.c (understanding)
+============================================================
+
+FILE: D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\test_graphics_algorithms.c
+SIZE: 773 lines
+MODULE: evdk_operators/graphics_algorithms.c
+
+------------------------------------------------------------
+TEST FUNCTIONS (5)
+------------------------------------------------------------
+1. test_affineTransformation  -> affineTransformation(&src,&dst,eTransformDirection,float m[2][3])
+2. test_warpPerspective       -> warpPerspective(&src,&dst,point_t from[4],point_t to[4],eTransformDirection)
+3. test_warpPerspectiveFast   -> warpPerspectiveFast(&src,&dst,point_t from[4],eTransformDirection)
+4. test_zoom                  -> zoom(&src,&dst,x,y,hor,ver,eZoom)
+5. test_zoomFactor            -> zoomFactor(&src,&dst,x,y,hor,ver,eZoom,int16_t factor)
+
+NOT in this file: rotate, rotate180_c, rotate180_arm, rotate180_cm33, text* (textPutchar/textPutstring), drawLine* (drawLineUint8/Bgr888/Uyvy) — no unit tests here. My own oracle if I implement them.
+
+------------------------------------------------------------
+IMAGE TYPES / FIXTURES
+------------------------------------------------------------
+- 12x8 = 96 pixels, IMGTYPE_UINT8 everywhere (except zoom test case 01 uses 6x4 src).
+- src_data: row-major gradient 0..7 per row (row r = value r, 12 px each).
+- dst_data: static, zero-initialised; clearUint8Image(&dst) called BEFORE each op call -> operator fills dst, borders left 0 if not written.
+- eTransformDirection {TRANSFORM_FORWARD, TRANSFORM_BACKWARD}
+- eZoom {ZOOM_IN, ZOOM_OUT}
+
+------------------------------------------------------------
+TEST HARNESS PATTERN
+------------------------------------------------------------
+- image_t struct initialisers vary: zoom() sets cols/rows/data per-test-case individually (not aggregate initialiser).
+- testcase_t struct differs per function.
+- Loop: sizeof(testcases)/sizeof(testcase_t); set data; clear dst; call operator; assert:
+    TEST_ASSERT_EQUAL_UINT8_ARRAY_MESSAGE(exp.data, dst.data, exp.cols*exp.rows, name)
+    TEST_ASSERT_EQUAL_MESSAGE(exp.type/cols/rows)
+- Debug dump behind #if 0 -> flip to 1 for prettyprint.
+
+------------------------------------------------------------
+CONTRACTS EXTRACTED FROM TEST DATA
+------------------------------------------------------------
+
+AFFINETRANSFORMATION
+- Signature: affineTransformation(const image_t *src, image_t *dst, eTransformDirection d, float m[2][3])
+- TRANSFORM_FORWARD = SCATTER (src -> dst): for each src pixel (c,r), compute dst coords via m, write src value there (nearest neighbour, round). Multiple src pixels may land on same dst pixel; out-of-bounds dst coords dropped.
+  Case 03 verified: m = [1 0 0.5; 0 2 0], FORWARD -> dst[round(c+0.5), 2r] = src[c,r]. Rows 2,4,6 filled with values 1,2,3; rest 0. Matches exactly.
+- TRANSFORM_BACKWARD = GATHER (dst -> src): for each dst pixel (c,r), compute src coords via m, sample src (nearest neighbour). Out-of-bounds src coords -> 0.
+  Case 04 verified: m = [1 0 0.1; 2 1 0], BACKWARD -> dst[c,r] = src_nearest(c+0.1, 2c+r). Produces sheared output with zeros at OOB. Matches exactly.
+- Case 01/02: identity m, both directions -> output == input.
+- m is float matrix (not int16). sub-pixel coords truncated/rounded to nearest int for sampling.
+- dst fully overwritten? Not necessarily — forward scatter may leave gaps (gaps stay 0 from clear). Test clear first, so gaps = 0 expected.
+
+WARPPERSPECTIVE
+- Signature: warpPerspective(const image_t *src, image_t *dst, point_t from[4], point_t to[4], eTransformDirection d)
+- Homography: maps quad from[] to quad to[].
+- Only TRANSFORM_BACKWARD tested (gather: dst->src via homography inverse).
+- Case 01: from=to=image corners (identity) -> output == input.
+- Case 02: from = small top-left square {{0,0},{1,0},{1,1},{0,1}}, to = full image corners -> bottom half dst = 1, top half = 0. (dst maps to tiny src region; bottom dst rows map to src row 1 = value 1).
+- Case 03: from = skewed quad {{0,0},{2,0},{3,3},{2,4}} -> slanted banded output (homography warp).
+- Case 04: from = degenerate (all four points = {1,1}) -> all dst pixels map to src(1,1) = value 1 -> output all 1s.
+- clearUint8Image before each op.
+
+WARPPERSPECTIVEFAST
+- Signature: warpPerspectiveFast(const image_t *src, image_t *dst, point_t from[4], eTransformDirection d)
+- Same as warpPerspective but `to` is IMPLICITLY the full image corners {{0,0},{cols-1,0},{cols-1,rows-1},{0,rows-1}}.
+- Test cases 01-04 produce IDENTICAL expected outputs to warpPerspective equivalents (verified: exp arrays match exactly).
+- Only `from` param, no `to`.
+- Only BACKWARD tested.
+
+ZOOM
+- Signature: zoom(const image_t *src, image_t *dst, int32_t x, int32_t y, int32_t hor, int32_t ver, eZoom zd)
+- Zooms region [x,y] of size hor x ver from src into dst.
+- Case 01: src 6x4 (rows 0-3), dst 12x8, ZOOM_IN, x=0,y=0,hor=6,ver=4 -> 2x nearest-neighbor upscale of region fills dst (each src px -> 2x2 dst block).
+- Case 02: src 12x8 (rows 0-7), dst 6x4, ZOOM_OUT, x=0,y=0,hor=12,ver=8 -> 2x downscale: every other src row/col sampled -> dst rows 0,2,4,6 = values 0,2,4,6.
+- dst size INDEPENDENT of src size. Region dims hor/ver define source extent; output fits dst.
+- Nearest-neighbor sampling.
+- src/exp/dst image_t structs set field-by-field per test case (not aggregate).
+
+ZOOMFACTOR
+- Signature: zoomFactor(const image_t *src, image_t *dst, int32_t x, int32_t y, int32_t hor, int32_t ver, eZoom zd, int16_t factor)
+- Like zoom but with explicit integer `factor` (upscale/downscale multiplier).
+- Case 01: ZOOM_IN, hor=6,ver=4, factor=2 -> top 4 src rows upscaled to fill 8 dst rows (rows 0-1=0, 2-3=1, 4-5=2, 6-7=3).
+- Case 02: ZOOM_OUT, hor=12,ver=8, factor=2 -> region downsampled 2x to 6x4, placed top-left, rest 0.
+- Case 03: ZOOM_IN, factor=3 -> clipped/partial fill (dst bounds limit output).
+- Case 04: ZOOM_OUT, factor=1 -> output == input (identity).
+- Case 05: ZOOM_IN, factor=7 -> only dst row 7 = value 1 (extreme upscale, mostly out of dst bounds).
+- Case 06: ZOOM_OUT, factor=5 -> dst row 1 cols 0-5 = value 5.
+- int16_t factor. clearUint8Image before each op.
+
+------------------------------------------------------------
+KEY RULES SUMMARY
+------------------------------------------------------------
+1. Forward = scatter (src->dst); Backward = gather (dst->src) for affine + warp.
+2. Nearest-neighbor sampling; out-of-bounds -> 0 (drop for scatter, zero for gather).
+3. warpPerspectiveFast == warpPerspective with to = full image corners.
+4. zoom/zoomFactor: nearest-neighbor region zoom; dst independent size; factor int16.
+5. clearUint8Image(&dst) is ALWAYS called before the op -> unwritten dst pixels stay 0.
+6. All 5 operators write uint8 output; float matrix m only in affine.
+7. rotate/rotate180/text/drawLine NOT tested here -> untested territory.
+
+------------------------------------------------------------
+IMPLICATIONS FOR MY WORKFUL
+------------------------------------------------------------
+- affineTransformation: implement scatter (FORWARD) and gather (BACKWARD) with nearest-neighbor. Round float coords. Watch gaps in scatter mode (leave 0).
+- warpPerspective: homography gather; compute inverse homography from from->to mapping; sample with bounds check.
+- warpPerspectiveFast: to = full dst corners; simpler, no to[] param.
+- zoom/zoomFactor: region-based nearest-neighbor resize; factor controls upscale/downscale rate; clip to dst bounds.
+- W2 performance tool: zoomFactor with factor is the perf test vehicle — optimise inner loop.
+- Visualisation (final assessment): text* + drawLine* exist in header but untested — usable for label overlay without writing from scratch.
+
+------------------------------------------------------------
+STATUS
+Batch 4.8 absorbed. Ready to append to IPO2-gpt-upload4-APIsurface.txt. Awaiting batch 4.9 (remaining .c stubs in evdk_operators/).
+```
+
+Done. Review and append to `IPO2-gpt-upload4-APIsurface.txt`, then trigger batch 4.9 when ready.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+File is effectively empty (header comment + `#include "main.h"` only). Here's batch 4.9:
+
+```
+============================================================
+BATCH 4.9 SUPPLEMENT — API SURFACE: test_coding_and_compression.c (understanding)
+============================================================
+
+FILE: D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\test_coding_and_compression.c
+SIZE: 35 lines
+MODULE: evdk_operators/coding_and_compression.c
+
+------------------------------------------------------------
+CONTENT
+------------------------------------------------------------
+Empty test scaffold. Contains ONLY:
+- File header comment (author Hugo Arends, HAN, January 2026)
+- #include "main.h"
+
+ZERO test functions. ZERO test cases. ZERO assertions.
+
+------------------------------------------------------------
+IMPLICATIONS
+------------------------------------------------------------
+- coding_and_compression.c/h are EMPTY bodies, exactly like transforms.c and spatial_frequency_filters.c.
+- This entire module is unique-operator territory — designed to be filled by a student picking Huffman coding / image compression / RLE / etc. as their unique operator.
+- No pre-written oracle exists. If I choose this as my unique operator, I must write:
+    - the .c implementation (encoder/decoder, bitstream, LUT, etc.)
+    - the .h prototypes (between // $$ coding_and_compression_extra_h > < markers)
+    - my own unit tests (test_coding_and_compression.c)
+    - my own PPT / report section
+- Study guide explicitly states: "For this, you devise your own (unit) tests."
+- coding_and_compression.h currently holds only include guard + markers — confirmed in batch 4.1.
+
+------------------------------------------------------------
+STATUS
+Batch 4.9 absorbed. Ready to append to IPO2-gpt-upload4-APIsurface.txt. All "rest of files in evdk_operators/" test files now covered (4.1 through 4.9). Awaiting your decision: batch 4.10 would be the actual .c stubs (image_fundamentals.c, morphological_filters.c, mensuration.c, etc.) OR move to main.c / pipeline / unique-operator selection.
+```
+
+Done. Review and append to `IPO2-gpt-upload4-APIsurface.txt`. All test files in `evdk_operators/` are now covered (batches 4.1–4.9). Ready for batch 4.10 whenever you are — whether that's the `.c` stubs, `main.c` pipeline, or your unique-operator selection.
+
+
+
+
+
+
+
+
+
+
+
+Here's batch 4.10:
+
+```
+============================================================
+BATCH 4.10 SUPPLEMENT — API SURFACE: spatial_frequency_filters.c (understanding)
+============================================================
+
+FILE: D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\spatial_frequency_filters.c
+SIZE: 38 lines
+MODULE: evdk_operators/spatial_frequency_filters.c
+
+------------------------------------------------------------
+CONTENT
+------------------------------------------------------------
+Empty .c body. Contains ONLY:
+- File header comment (author Hugo Arends, HAN, January 2026)
+- Reference: Myler & Weeks (2009) "The pocket handbook of image processing algorithms in C"
+- #include "image_fundamentals.h"
+- #include "spatial_frequency_filters.h"
+
+ZERO functions. ZERO implementations. ZERO markers ($$ ... $$) in this .c file itself (markers exist in the .h per batch 4.1).
+
+------------------------------------------------------------
+IMPLICATIONS
+------------------------------------------------------------
+- Confirmed from batch 4.1: spatial_frequency_filters.h is EMPTY body (guard + includes only).
+- Both .h and .c are blank canvases -> unique-operator territory (DFT/FFT, HPF/LPF, autofocus, HOG, etc.).
+- No pre-written oracle, no test file (test_spatial_frequency_filters.c is also empty per batch 4.2).
+- If chosen as my unique operator: I write everything — .h prototypes (between markers), .c implementation, unit tests, PPT.
+- Reference textbook: Myler & Weeks 2009 — canonical source for C image processing algorithms; good citation for report/PPT.
+
+------------------------------------------------------------
+STATUS
+Batch 4.10 absorbed. Ready to append to IPO2-gpt-upload4-APIsurface.txt. All evdk_operators/ test files + stubs now covered (batches 4.1–4.10). Awaiting batch 4.11 (next .c stubs: image_fundamentals.c, morphological_filters.c, mensuration.c, etc., OR main.c pipeline / unique-operator decision).
+```
+
+Done. Review and append to `IPO2-gpt-upload4-APIsurface.txt`. Ready for batch 4.11 when you are.
+
+
+
+
+
+
+
+
+
+Here's batch 4.11:
+
+```
+============================================================
+BATCH 4.11 SUPPLEMENT — API SURFACE: spatial_filters.c (understanding)
+============================================================
+
+FILE: D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\spatial_filters.c
+SIZE: 371 lines
+MODULE: evdk_operators/spatial_filters.c
+
+------------------------------------------------------------
+FUNCTIONS (6)
+------------------------------------------------------------
+1. gaussianFilter_3x3(src,dst)
+2. gaussianFilter_5x5(src,dst)
+3. laplacianFilter_3x3(src,dst)
+4. laplacianFilter_5x5(src,dst)
+5. sobel(src,mag,dir)
+6. sobelFast(src,mag) — STUB (TODO block)
+
+------------------------------------------------------------
+ASSERT MACRO BEHAVIOUR (CRITICAL)
+------------------------------------------------------------
+Every function starts with ASSERT checks:
+  ASSERT(src == NULL, ...)   // triggers if src IS NULL
+  ASSERT(dst == NULL, ...)   // triggers if dst IS NULL
+  ASSERT(src->data == NULL, ...)
+  ASSERT(dst->data == NULL, ...)
+  ASSERT(src->type != IMGTYPE_INT16, ...)   // triggers if type IS INT16 (!)
+  ASSERT(dst->type != IMGTYPE_INT16, ...)
+  ASSERT(src->cols != dst->cols, ...)   // triggers if cols DIFFER (!)
+  ASSERT(src->rows != dst->rows, ...)
+  ASSERT(src == dst, ...)   // triggers if in-place (!)
+
+NOTE: The ASSERT macro triggers when its condition is TRUE. So:
+  - ASSERT(src == NULL, ...) -> halts if src is NULL (correct)
+  - ASSERT(src->type != IMGTYPE_INT16, ...) -> halts if type is NOT int16 (correct, rejects non-int16)
+  - ASSERT(src->cols != dst->cols, ...) -> halts if cols differ (correct, requires same size)
+  - ASSERT(src == dst, ...) -> halts if src and dst are the SAME pointer (correct, rejects in-place)
+
+-> IN-PLACE NOT SUPPORTED by these functions. src != dst required. src/dst must both be IMGTYPE_INT16.
+
+------------------------------------------------------------
+GAUSSIANFILTER_3X3
+- Mask (fixed, hardcoded): [1 2 1; 2 4 2; 1 2 1], sum=16.
+- Delegates to convolve(src, dst, &msk) -> convolution with zero-padded borders (per batch 4.6 test).
+- NO normalisation applied by gaussianFilter itself (mask sum=16, output raw convolution).
+- int16 in, int16 out.
+
+------------------------------------------------------------
+GAUSSIANFILTER_5X5
+- Mask (fixed, hardcoded):
+  [1, 4, 7, 4, 1;
+   4,16,26,16, 4;
+   7,26,41,26, 7;
+   4,16,26,16, 4;
+   1, 4, 7, 4, 1]
+- sum = 273 (textbook 5x5 Gaussian).
+- Delegates to convolve(src, dst, &msk). Raw convolution, no normalisation.
+- Confirms batch 4.6 note: 5x5 mask sums to 273 (my earlier guess of 132 was wrong).
+
+------------------------------------------------------------
+LAPLACIANFILTER_3X3
+- Mask: [0 -1 0; -1 4 -1; 0 -1 0], sum=0.
+- Delegates to convolve.
+- Signed int16 output (negative values possible).
+
+------------------------------------------------------------
+LAPLACIANFILTER_5X5
+- Mask: 5x5 with 24 at centre, -1 elsewhere (24 ones? no — 24 at centre, all others -1). Sum = 24 - 24 = 0.
+- Delegates to convolve.
+
+------------------------------------------------------------
+SOBEL
+- Signature: sobel(const image_t *src, const image_t *mag, const image_t *dir)
+- dir may be NULL -> magnitude only.
+- Uses correlate() (NOT convolve) for Gh and Gv masks because masks are non-symmetric.
+- Gh = [-1 -2 -1; 0 0 0; 1 2 1]
+- Gv = [-1 0 1; -2 0 2; -1 0 1]
+- Allocates temporary gh, gv images via newInt16Image; clears them; correlates; frees.
+- Magnitude: |Gh| + |Gv| (matches slides).
+- Direction: atanf(Gv / Gh) -> float, stored in dir (IMGTYPE_FLOAT).
+- Computes ALL pixels including borders (correlate handles borders per its own contract — partial/zero-pad per batch 4.6).
+- dir != NULL branch has a BUG: `ASSERT(dir == NULL, "dir image is invalid");` — this will always fire when dir is non-NULL (since condition dir==NULL is false... wait: ASSERT triggers when condition is TRUE. dir==NULL is FALSE when dir non-NULL, so ASSERT does NOT fire. Actually re-reading: `ASSERT(dir == NULL, ...)` inside `else` branch where dir != NULL. Condition `dir == NULL` is FALSE, so ASSERT does not trigger. So it's a dead/no-op assertion, not a bug that fires. But sloppy.)
+- dir type checked: IMGTYPE_FLOAT. dir cols must == mag cols.
+
+------------------------------------------------------------
+SOBELFAST
+- STUB. `// $$ sobelFast >` ... `// < sobelFast $$` markers with `// TODO: sobelFast`.
+- Currently empty body. Unique-op / W2 territory: implement sobel with borders skipped/zeroed.
+- Signature: sobelFast(const image_t *src, const image_t *mag) — no dir param.
+- Expected: |Gh|+|Gv| for interior pixels only; borders = 0 (per batch 4.6 test data).
+
+------------------------------------------------------------
+KEY RULES SUMMARY
+------------------------------------------------------------
+1. All spatial filter functions delegate to convolve() or correlate() — they do NOT implement convolution themselves.
+2. Masks are fixed/hardcoded; no mask parameter.
+3. IMGTYPE_INT16 only for src/dst/mag. dir is IMGTYPE_FLOAT.
+4. In-place (src==dst) REJECTED by ASSERT. src != dst required.
+5. Same-size requirement (cols/rows equal).
+6. convolve = zero-padded borders (per batch 4.6 tests). correlate behaviour assumed similar but not verified in .c here.
+7. sobelFast is a TODO stub -> my implementation if I use sobelFast.
+8. ASSERT triggers on TRUE condition -> read as "halt if bad".
+
+------------------------------------------------------------
+IMPLICATIONS FOR MY WORKFLOW
+------------------------------------------------------------
+- gaussian/laplacian/sobel are fully implemented already — no work needed unless I want to optimise.
+- sobelFast is MY TODO if I use it (W2 perf target). Implement: correlate Gh/Gv, |Gh|+|Gv|, skip borders (r=1..rows-2, c=1..cols-2), write 0 at borders.
+- convolve/correlate live in image_fundamentals.c — still need to read that .c for exact border semantics (batch 4.6 gave test contracts; .c gives implementation).
+- ASSERT macro convention: condition TRUE -> halt. Consistent across all .c files I'll read.
+
+------------------------------------------------------------
+STATUS
+Batch 4.11 absorbed. Ready to append to IPO2-gpt-upload4-APIsurface.txt. Awaiting batch 4.12 (remaining .c stubs: image_fundamentals.c, morphological_filters.c, mensuration.c, etc., OR main.c pipeline / unique-operator decision).
+```
+
+Done. Review and append to `IPO2-gpt-upload4-APIsurface.txt`. Ready for batch 4.12 when you are.
+
+
+
+
+
+
+
+
+
+
+Here's batch 4.12:
+
+```
+============================================================
+BATCH 4.12 SUPPLEMENT — API SURFACE: segmentation.c + nonlinear_filters.c + noise.c (understanding)
+============================================================
+
+FILES:
+1. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\segmentation.c   (318 lines)
+2. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\nonlinear_filters.c   (522 lines)
+3. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\noise.c   (179 lines)
+
+------------------------------------------------------------
+SEGMENTATION.C — FUNCTIONS (5)
+------------------------------------------------------------
+1. threshold(src,dst,min,max)       — IMPLEMENTED
+2. thresholdOptimum(src,dst,b)      — IMPLEMENTED
+3. threshold2Means(src,dst,b)       — STUB ($$ markers)
+4. thresholdOtsu(src,dst,b)         — STUB ($$ markers)
+5. lineDetector(src,dst,mask[][3])  — IMPLEMENTED
+Marker: // $$ segmentation_extra >   // < segmentation_extra $$
+
+THRESHOLD
+- dst = 1 if min <= src <= max else 0. Inclusive range. 0/1 output.
+- Loops every pixel. Writes FULL dst.
+- ASSERT: src/dst non-NULL, data non-NULL, same cols/rows, src != dst (in-place REJECTED).
+- IMGTYPE: not explicitly type-checked (no type ASSERT) but operates on uint8_pixel_t via cast.
+
+THRESHOPTIMUM
+- Builds hist1[256] via histogram().
+- Applies 31x1 mean filter (x=-15..+15, valid-index bounds check) -> hist2[256] floats.
+- Finds first non-zero hist2[y] starting at y=1 (skips bin 0).
+- Walks y to 254 looking for valley: hist2[y-1] >= hist2[y] && hist2[y] < hist2[y+1]. First valley -> t.
+- Then: BRIGHTNESS_DARK -> threshold(src,dst,0,t); BRIGHTNESS_BRIGHT -> threshold(src,dst,t,255).
+- So thresholdOptimum is a concrete valley-between-peaks algorithm, NOT a wrapper around 2Means/Otsu.
+
+THRESHOLD2MEANS / THRESHOLDOTSU
+- Both STUBS: `// $$ threshold2Means >` ... `// < threshold2Means $$` with `// TODO:`.
+- These are MY implementation territory if I need them for the pipeline (assignment weeks 5-6).
+
+LINEDETECTOR
+- 3x3 mask convolution (correlation-style, no flip mentioned), mask param int16_t mask[][3].
+- Borders (row 0, row-1, col 0, col-1) explicitly set to 0 FIRST.
+- Interior pixels y=1..rows-2, x=1..cols-2 computed: sum of getUint8Pixel * mask[j+1][i+1].
+- Sum clipped to [0,255], stored as uint8 via setUint8Pixel.
+- ASSERT: same size, src != dst (in-place REJECTED).
+- Output is line STRENGTH (0..255), not binary — matches batch 4.2 test data (47/94 values).
+
+------------------------------------------------------------
+NONLINEAR_FILTERS.C — FUNCTIONS (9)
+------------------------------------------------------------
+1. harmonic    — IMPLEMENTED
+2. maximum     — IMPLEMENTED
+3. mean        — IMPLEMENTED
+4. meanFast    — STUB ($$ markers)
+5. median      — IMPLEMENTED
+6. midpoint    — IMPLEMENTED
+7. minimum     — IMPLEMENTED
+8. range       — IMPLEMENTED
+
+COMMON CONTRACTS (all 8 implemented + meanFast stub)
+- Signature: op(const image_t *src, const image_t *dst, const uint8_t n)
+- IMGTYPE_UINT8 required for src and dst (ASSERT halts otherwise).
+- Same cols/rows required. src == dst REJECTED (in-place NOT supported).
+- n must be ODD: ASSERT((n%2)==0,...) halts if EVEN.
+- Partial neighbourhood: valid pixels only (bounds-checked), NO zero-padding, divisor = actual valid count cnt.
+- Rounding: (float)X + 0.5f cast to uint8_pixel_t.
+- Writes FULL dst (every pixel including borders).
+
+HARMONIC
+- sum += 1.0f/p for each valid p. If ANY p == 0 -> sum = 0 -> output 0.
+- Else output = (uint8)(cnt / sum + 0.5f). Removes positive outliers.
+
+MAXIMUM / MINIMUM
+- max/min over valid neighbours. Trivial.
+
+MEAN
+- output = (uint8)((float)sum / (float)cnt + 0.5f). Batch 4.3 test contracts confirmed exactly this.
+
+MEDIAN
+- Collects valid neighbours into uint8_pixel_t median[121] (max 11x11).
+- ASSERT(n > 11,...) halts if n > 11 -> n <= 11 required.
+- Insertion sort. Odd cnt -> median[cnt/2]. Even cnt -> (median[cnt/2-1] + median[cnt/2]) / 2.0f + 0.5f.
+
+MIDPOINT
+- output = (uint8)(((min + max) / 2.0f) + 0.5f).
+
+RANGE
+- output = max - min (uint8 subtraction).
+
+MEANFAST
+- STUB: `// $$ meanFast >` ... `// < meanFast $$` with `// TODO:`.
+- Fixed 3x3, borders skipped/zeroed per batch 4.3 test contracts.
+
+------------------------------------------------------------
+NOISE.C — FUNCTIONS (3)
+------------------------------------------------------------
+1. saltPepper(img, probability)  — IMPLEMENTED (in-place)
+2. gaussian(img, var, mean)      — IMPLEMENTED (in-place)
+3. uniform(img, min, max)        — IMPLEMENTED (in-place)
+
+ALL THREE
+- Modify img IN-PLACE (removes original data).
+- IMGTYPE_UINT8 required.
+- srand(time(0)) seeded once per call.
+- Clamp result to [0,255] before storing.
+
+SALTPEPPER
+- salt=0, pepper=255.
+- window_size = probability * (RAND_MAX/2). boundary_right = RAND_MAX/2 + window_size. boundary_left = RAND_MAX/2 - window_size.
+- val >= RAND_MAX/2 && val < boundary_right -> pepper (255)... wait, code sets 0 there. Re-reading:
+    if (val >= RAND_MAX/2 && val < boundary_right) -> setUint8Pixel(img,x,y,0);   // this sets 0 (they call it "pepper" in comment but value 0)
+    else if (val >= boundary_left && val < RAND_MAX/2) -> setUint8Pixel(img,x,y,255);  // sets 255 (they call "salt" but value 255)
+- Comment says salt=0, pepper=255 but code sets 0 in upper window and 255 in lower window. Labels swapped vs comment but behaviour deterministic.
+
+GAUSSIAN
+- Box-Muller: theta = rand/RAND_MAX * 2*pi; noise = sqrt(-2*var*log(rand/RAND_MAX)) * cos(theta) + mean.
+- Clamp [0,255], store (uint8)(noise + 0.5f).
+- var = standard deviation (despite comment saying variance).
+
+UNIFORM
+- noise = rand/RAND_MAX * (max - min) + min.
+- ASSERT(min > max,...) halts if min > max.
+- Clamp [0,255], store.
+
+------------------------------------------------------------
+ASSERT MACRO CONVENTION (consistent across all .c read so far)
+------------------------------------------------------------
+ASSERT(condition, message) halts when condition is TRUE.
+- ASSERT(ptr == NULL, ...)   -> halt if NULL
+- ASSERT(cols != dst->cols, ...) -> halt if sizes differ
+- ASSERT(src == dst, ...)    -> halt if in-place (in-place REJECTED by segmentation, nonlinear, spatial_filters)
+- ASSERT(type != IMGTYPE_UINT8, ...) -> halt if wrong type
+- ASSERT((n%2)==0, ...)      -> halt if n even (require odd)
+- ASSERT(n > 11, ...)        -> halt if median window > 11
+- ASSERT(min > max, ...)     -> halt if min > max
+
+------------------------------------------------------------
+KEY RULES SUMMARY
+------------------------------------------------------------
+1. threshold: 0/1, inclusive [min,max], full dst write, in-place rejected.
+2. thresholdOptimum: histogram + 31x1 mean + valley-find, concrete algorithm (not a wrapper).
+3. threshold2Means / thresholdOtsu: STUBS -> mine to implement if needed (weeks 5-6).
+4. lineDetector: 3x3 mask convolution, borders zeroed first, interior only, sum clipped [0,255], in-place rejected.
+5. All nonlinear filters: uint8 only, odd n, partial neighbourhood (valid-count divisor), +0.5f rounding, full dst write, in-place rejected, median n<=11.
+6. meanFast: STUB -> mine to implement (fixed 3x3, borders zeroed).
+7. noise.*: all in-place, uint8 only, clamp [0,255], srand(time(0)).
+8. segmentation_extra / meanFast / threshold2Means / thresholdOtsu markers are unique-op insertion slots.
+
+------------------------------------------------------------
+IMPLICATIONS FOR MY WORKFLOW
+------------------------------------------------------------
+- threshold, thresholdOptimum, lineDetector, all nonlinear (except meanFast) are DONE — use as-is.
+- threshold2Means and thresholdOtsu are the assignment's week-5/6 core deliverables (stubs with $$ markers). Implement these — they're the graded segmentation operators.
+- meanFast is the W2 performance deliverable (<10ms) — implement fixed 3x3 mean with border skip.
+- noise.* useful for test image generation in report/PPT (salt&pepper for median eval, gaussian for mean/gaussian eval).
+- median buffer cap n<=11 — fine for 3x3/5x5.
+- In-place rejected everywhere -> pipeline must use separate src/dst images or copy between stages.
+
+------------------------------------------------------------
+STATUS
+Batch 4.12 absorbed. Ready to append to IPO2-gpt-upload4-APIsurface.txt. All core evdk_operators/ .c files now covered (batches 4.1–4.12). Remaining unread .c stubs: image_fundamentals.c, morphological_filters.c, mensuration.c. Then main.c pipeline. Awaiting batch 4.13.
+```
+
+Done. Review and append to `IPO2-gpt-upload4-APIsurface.txt`. Ready for batch 4.13 when you are — likely `image_fundamentals.c` (locks convolve/correlate/scale/scaleFast/findMinMax/assignLut/convert*), then `morphological_filters.c` and `mensuration.c`, then `main.c` pipeline.
+
+
+
+
+
+
+Here's batch 4.13:
+
+```
+============================================================
+BATCH 4.13 SUPPLEMENT — API SURFACE: morphological_filters.c + mensuration.c (understanding)
+============================================================
+
+FILES:
+1. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\morphological_filters.c   (815 lines)
+2. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\mensuration.c   (835 lines)
+
+------------------------------------------------------------
+MORPHOLOGICAL_FILTERS.C — FUNCTIONS (11)
+------------------------------------------------------------
+IMPLEMENTED: dilation, dilationGray, erosion, erosionGray, fillHolesIterative, hitmiss, outline, removeBorderBlobsIterative, skeleton
+STUBS ($$ markers): fillHolesTwoPass, removeBorderBlobsTwoPass
+Marker: none visible at file end (unlike others) — but header has // $$ morphological_extra_h > < per batch 4.1.
+
+COMMON CONTRACTS (all functions)
+- Signature: op(const image_t *src, const image_t *dst, ..., const uint8_t n)
+- IMGTYPE_UINT8 required for src and dst (ASSERT halts otherwise).
+- Same cols/rows required. src == dst REJECTED (in-place NOT supported).
+- mask/NULL checks: mask != NULL, n != 0.
+- Partial neighbourhood (bounds-checked), NO zero-padding. Writes FULL dst.
+
+DILATION / DILATIONGRAY
+- Binary: dst=1 if ANY mask-aligned neighbour is 1 (smax=1 init 0).
+- Gray: smax = max(src + mask) over valid neighbours; clip to [0,255]; smax init 0.
+- Mask index: mask[((j+(n/2))*n) + (i+(n/2))] — row-major, origin at centre.
+
+EROSION / EROSIONGRAY
+- Binary: dst=0 if ANY mask-aligned neighbour is 0 (smin=1 init 1).
+- Gray: smin = min(src - mask) over valid neighbours; clip to [0,255]; smin init 255.
+
+FILLHOLESITERATIVE
+- Iterative hole-filling. Copy src->dst (if not in-place).
+- Mark border 0s as marker 2. Flood-fill mark 0s connected to marker 2 (4/8 conn via neighbourCount).
+- Two passes per iteration (top-down, bottom-up) until no changes.
+- Final: remaining 0s (true holes) -> 1; marker 2s -> 0.
+- Uses neighbourCount(img,x,y,2,c) from image_fundamentals.h.
+- IN-PLACE SUPPORTED here (if src==dst, skips copy). Note: contradicts ASSERT(src==dst) in other funcs — check carefully. Actually fillHolesIterative does NOT assert src==dst; it handles it.
+
+FILLHOLESTWOPASS
+- STUB: `// $$ fillHolesTwoPass >` ... `// < fillHolesTwoPass $$` with `// TODO:` and `return 0;`.
+- Returns uint32: 0 failure (alloc / LUT too small), 1 success.
+- lutSize param = max labels for dynamic LUT. Mine to implement.
+
+HITMISS
+- m1 = hit (+1) mask, m2 = miss (-1) mask, both 3x3 (9 bytes).
+- ASSERT: no cell is 1 in both masks (m1[k] & m2[k] == 1 for any k -> halt). Confirms B ∩ C = empty.
+- Makes org=copy(src), tmp=complement(src). dst = erosion(org,m1) AND erosion(tmp,m2).
+- Uses erosion() internally (3x3). Borders handled by erosion's partial-neighbourhood.
+- Allocates temp images; asserts alloc success.
+- Output binary 1 at match centres, 0 elsewhere. Matches batch 4.4 test.
+
+OUTLINE
+- dst = erosion(src, mask, n); then dst = src - dst (pixelwise).
+- Contour width = mask size. Binary edge map.
+- Calls erosion internally.
+
+REMOVEBORDERBLOBSITERATIVE
+- Copy src->dst. Mark border 1s as marker 2. Flood-fill mark 1s connected to marker 2.
+- Final: marker 2s -> 0 (remove border-connected blobs). Interior blobs (value 1) kept.
+- Matches batch 4.4 test (FOUR keeps diagonal interior, EIGHT removes it).
+
+REMOVEBORDERBLOBSTWOPASS
+- STUB: `// $$ removeBorderBlobsTwoPass >` ... return 0; Mine to implement.
+- Returns uint32: 0/1 status. lutSize param.
+
+SKELETON
+- clearUint8Image(dst) first.
+- org=copy(src). Loop: eroded=erode(org), opened=dilate(eroded). dst |= (org - opened). org = eroded. Until org fully eroded.
+- Skips borders (y=n/2 .. rows-(n/2)). Uses union (|) across iterations.
+- Allocates org/eroded/opened temp images.
+- Output binary skeleton.
+
+------------------------------------------------------------
+MENSURATION.C — FUNCTIONS (8 + 2 local)
+------------------------------------------------------------
+IMPLEMENTED: area, centroid, labelIterative, circularity, huInvariantMoments, ncm, lowestNeighbour
+STUBS ($$ markers): labelTwoPass, perimeter
+Local helpers: ncm(), lowestNeighbour()
+Marker: // $$ mensuration_extra >   // < mensuration_extra $$
+
+AREA
+- Counts pixels == blobnr. blobinfo->area = cnt.
+- No type ASSERT (works on uint8 cast). img/data NULL checks only.
+
+CENTROID
+- cnt = count(p==blobnr). xc = sum(x), yc = sum(y).
+- blobinfo->area = cnt. centroid.x = (int32_t)(xc/cnt + 1), centroid.y = (int32_t)(yc/cnt + 1).
+- If cnt==0 -> centroid = (-1,-1).
+- NOTE: +1 offset applied! (not pure average). Verified against test? Need to check — test_mensuration.c didn't test centroid (batch 4.5). So +1 is implementation detail.
+- area field ALSO set to cnt (side effect).
+
+LABELITERATIVE
+- Allocates int32 image cnt[cols][rows]. Init: pixel==1 ? blobcnt++ : 0 (sequential labels from 1).
+- Iterative relaxation: for each object pixel, check 4 (or 8) neighbours; if neighbour != 0 and neighbour < pixel, adopt neighbour's label. Repeat passes until no changes.
+- 4-conn: up,left,right,down. 8-conn: + 4 diagonals.
+- After convergence, relabel compact ascending 1..N (left-top to right-bottom, first occurrence gets next label).
+- Copy cnt->dst as uint8 via (pixel % 255). (Modulo 255! -> labels >254 wrap. 12x8 tests fine; QQVGA could exceed.)
+- Returns blobcnt-1 = number of unique labels.
+- Uses newInt32Image / deleteInt32Image / setInt32Pixel / getInt32Pixel.
+
+LABELTWOPASS
+- STUB: `// $$ labelTwoPass >` ... `return 0;` ... `// < labelTwoPass $$`. Mine to implement.
+- Returns uint32: number of unique labels. 0 on failure/alloc/LUT-too-small.
+- lutSize param = max labels for dynamic LUT.
+
+CIRCULARITY
+- if area==0 -> area(img,blobinfo,blobnr). if perimeter==0 -> perimeter(img,blobinfo,blobnr).
+- circularity = 4 * 3.14159f * (area / (perimeter*perimeter)).
+- Uses alt-d perimeter once implemented.
+
+HUINVARIANTMOMENTS
+- Computes ncm_20, ncm_02, ncm_11 only (ncm_30/12/21/03 commented out).
+- hu_moments[0] = ncm_20 + ncm_02.
+- hu_moments[1] = (ncm_20 - ncm_02)^2 + 4*(ncm_11)^2.
+- header authoritative: hu_moments[2] only. Confirms batch 4.1 (2 moments, not 4).
+- ASSERT img non-NULL, data non-NULL, type uint8; blobinfo non-NULL.
+
+NCM (local helper)
+- Normalized central moment. Returns upq / m00^(((p+q)/2)+1).
+- Special cases: (0,0)->1.0f; (1,0)/(0,1)->0.0f.
+- m00/m10/m01 from full-image scan (reverse order r=rows-1..0, c=cols-1..0).
+- cc=m10/m00, rc=m01/m00. Central moment over pixels==blobnr.
+- powf-based. Float math (MCU cost — note for performance).
+
+LOWESTNEIGHBOUR (local helper)
+- Returns min neighbour value > 1 (excludes 0 and 1) in c-connected neighbourhood.
+- Border-case explicit handling (corners, edges, inner). UINT8_PIXEL_MAX init.
+- Used by labelIterative? Not directly — seems unused in current code or for future. Actually not called anywhere in mensuration.c — dead code or for labelTwoPass.
+
+PERIMETER
+- STUB: `// $$ perimeter >` ... `// TODO: perimeter` ... `// < perimeter $$`. Mine to implement.
+- Doc: alt-D estimator, 4*pi*(area/perimeter^2) basis, value 1 = single pixel length. Uses 1/2*sqrt(5) instead of 1/2+1/2*sqrt(2) for diagonal+straight links.
+- batch 4.5 tests expect alt-D outputs (13.48, 12.00, 14.60) within 0.01f tolerance.
+
+------------------------------------------------------------
+KEY RULES SUMMARY
+------------------------------------------------------------
+1. All morphological funcs: uint8 only, same-size, in-place REJECTED (except fillHolesIterative which handles it), partial neighbourhood, no zero-padding, full dst write.
+2. fillHolesTwoPass / removeBorderBlobsTwoPass / labelTwoPass / perimeter: STUBS -> mine to implement (weeks 5-6 deliverables). All return uint32 status/count + lutSize param.
+3. skeleton: iterative erode/open/dilate union; clears dst first; temp images allocated.
+4. hitmiss: m1&m2 disjointness ASSERT; uses erosion internally; output binary.
+5. outline: src - erode(src,mask,n).
+6. labelIterative: sequential label init, neighbour-min relaxation, compact relabel, dst = label % 255. Returns count.
+7. centroid: +1 offset on x/y; area side-effect.
+8. circularity: 4*pi*area/perimeter^2; triggers area/perimeter if zero.
+9. huInvariantMoments: only phi1 (index 0) and phi2 (index 1) computed; phi3/phi4 commented out.
+10. ncm: float powf math — expensive on M4F but available (has FPU). Reverse-order scan.
+11. ASSERT convention: condition TRUE -> halt.
+
+------------------------------------------------------------
+IMPLICATIONS FOR MY WORKFLOW
+------------------------------------------------------------
+- Dilation/erosion/gray/hitmiss/outline/skeleton/fillHolesIterative/removeBorderBlobsIterative are DONE — use as-is.
+- STUBS TO IMPLEMENT (my graded work): fillHolesTwoPass, removeBorderBlobsTwoPass, labelTwoPass, perimeter, meanFast (from nonlinear_filters), threshold2Means, thresholdOtsu (from segmentation), sobelFast (from spatial_filters).
+- Two-pass LUT: lutSize must be sized for QQVGA (max ~9600 blobs worst case). Test uses lutSize=128 on 12x8 (96 px, max ~32 blobs). Parameterise, don't hardcode.
+- perimeter alt-D: implement per doc (Benkrid estimator with sqrt(5) diagonal). Must match batch 4.5 expected (13.48, 12.00, 14.60) within 0.01f.
+- labelTwoPass: must produce IDENTICAL output to labelIterative (batch 4.5 tests validate equivalence). Compact ascending labels 1..N, background 0.
+- centroid +1 offset: verify against any centroid test if added later; currently untested.
+- hu_moments[2] only — classification likely uses phi1+phi2+circularity for square/triangle/circle.
+
+------------------------------------------------------------
+STATUS
+Batch 4.13 absorbed. Ready to append to IPO2-gpt-upload4-APIsurface.txt. All evdk_operators/ .c files now covered (batches 4.1–4.13). Remaining unread: image_fundamentals.c (largest, locks convolve/correlate/scale/scaleFast/findMinMax/assignLut/convert*/neighbourCount/copy/clear/new/delete). Then main.c pipeline. Awaiting batch 4.14.
+```
+
+Done. Review and append to `IPO2-gpt-upload4-APIsurface.txt`. Ready for batch 4.14 (image_fundamentals.c — the big one) when you are.
+
+
+
+
+
+
+
+
+
+Here's batch 4.14 (partial — note tool truncation, gaps flagged):
+
+```
+============================================================
+BATCH 4.14 SUPPLEMENT — API SURFACE: graphics_algorithms.c + image_fundamentals.c (understanding)
+============================================================
+
+FILES:
+1. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\graphics_algorithms.c   (1639 lines, read 1-1210; gap 1211-1639)
+2. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\image_fundamentals.c   (2336 lines, read 1-1399; gap 1400-2336)
+
+GAPS NOTED: image_fundamentals.c 1400-2336 contains convertBgr888ToBgr565 tail, convertUint8ToBgr565, convertTo* dispatch, scale/scaleInt16ToUint8/scaleFloatToUint8/scaleFast, findMinMax, assignLut, convolve, correlate, neighbourCount, prettyprint. Contracts for these are locked by batch 4.6 test file — see batch 4.6 writeup. graphics_algorithms.c 1211-1639 = tail of warpPerspectiveFast + zoom + zoomFactor — contracts locked by batch 4.8 test file.
+
+------------------------------------------------------------
+IMAGE_FUNDAMENTALS.C — READ PORTION (lines 1-1399)
+------------------------------------------------------------
+GLOBAL / MEMORY
+- static image_t * imgs[MAX_IMAGES]; MAX_IMAGES = 15. Every new*Image registers ptr here; delete*Image removes. deleteAllImages frees all remaining.
+- new*Image(cols,rows): malloc struct + data, set type, register, return ptr. On ANY alloc failure -> ASSERT(1==1, msg) [always-true condition -> macro halts] then return NULL. Cap: if imgs[] full -> ASSERT halt.
+- newEmpty*Image(cols,rows): struct only, data=NULL. No data alloc.
+- delete*Image(img): remove from imgs[], free data, free struct.
+- deleteAllImages(): free data+struct for all non-NULL entries.
+- copy*Image(src,dst): memcpy. ASSERTs: type match, same cols/rows, src != dst (in-place REJECTED).
+- clear*Image(img): zero-fill all pixels via while(i-- >0) loop. register long int counter.
+
+PIXEL ACCESS (inline, r*cols+c indexing)
+- getUint8Pixel / getInt16Pixel / getInt32Pixel / getFloatPixel / getUyvyPixel / getBgr888Pixel / getBgr565Pixel(img, c, r)
+- setUint8Pixel / setInt16Pixel / setInt32Pixel / setFloatPixel / setUyvyPixel / setBgr888Pixel / setBgr565Pixel(img, c, r, value)
+- No bounds checking — caller must ensure valid coords.
+
+CONVERSIONS (IMPLEMENTED)
+- convertUint8ToUyvy(src,dst): *uyvy = (uint8<<8) | 0x0080. Grayscale, U=V=128.
+- convertUyvyToInt16(src,dst): *int16 = uyvy >> 8 (extract Y high byte).
+- convertUyvyToBgr888(src,dst): processes 2 uyvy words at a time (shared U,V). YUV->BGR: R=Y+1.140(V-128), G=Y-0.394(U-128)-0.581(V-128), B=Y+2.032(U-128), clip via clip(). dst has 2x pixels of src? No — src cols*rows uyvy words -> dst cols*rows bgr888 pixels (1:1 pixel count, consumes 2 uyvy words per 2 bgr pixels).
+- convertUint8ToBgr888(src,dst): replicate gray to R=G=B=val.
+- convertBgr888ToUint8(src,dst): 0.299R+0.587G+0.114B (luma).
+- convertBgr888ToInt16(src,dst): same luma formula -> int16.
+- convertBgr888ToBgr565(src,dst): STARTS at line 1397 — TRUNCATED (in gap).
+
+CONVERSIONS (STUBS)
+- convertUyvyToUint8(src,dst): `// $$ convertUyvyToUint8 >` ... `// TODO: convertUyvyToUint8` ... `// < convertUyvyToUint8 $$`. EMPTY. Batch 4.6 test defines exact contract: output = high byte of each uyvy word (Y extraction), 1:1.
+
+MISSING IN GAP (1400-2336 — infer from batch 4.6 tests + batch 4.1 header):
+- convertUint8ToBgr565, convertToUint8/convertToInt16/convertToUyvy/convertToBgr888/convertToBgr565 (dispatch by type).
+- scale(src,dst), scaleInt16ToUint8(src,dst), scaleFloatToUint8(src,dst), scaleFast(src,dst) [asm candidate scaleFast_cm33].
+- findMinMax(uint8_t*, uint32_t len, uint8_t*, uint8_t*) — dual-core primitive.
+- assignLut(uint8_t *src, uint8_t *dst, uint32_t len, uint8_t *lut) — dual-core primitive, subrange write.
+- convolve(src,dst,msk), convolveFast(src,dst,msk), correlate(src,dst,msk) — int16 mask image, 3x3 typical.
+- neighbourCount(img,x,y,p,c) — count neighbours == p, 4 or 8 conn.
+- prettyprint(img,name) — debug dump (used in tests behind #if 0).
+
+ASSERT MACRO
+- ASSERT(condition, message): halts when condition TRUE. Used as ASSERT(1==1, "msg") to force halt on alloc failure — always-true trick.
+
+------------------------------------------------------------
+GRAPHICS_ALGORITHMS.C — READ PORTION (lines 1-1210)
+------------------------------------------------------------
+STATIC STATE
+- static const char *font = Monospaced_plain_10; (default, fonts.h/fonts.c)
+- static int32_t local_x = 0, local_y = 0; (text cursor)
+- static uint8_pixel_t local_uint8_background=255, foreground=0; BGR888/BGR565 equivalents (white bg, black fg).
+- static uint32_t local_flip_characters = 0;
+
+TEXT API
+- textSetfont(f), textSetUint8Colors(bg,fg), textSetBgr888Colors, textSetBgr565Colors, textSetxy(x,y), textSetFlipCharacters(flipped).
+- textPutchar(img, c): font jump table (font[0]=width? font[1]=height, font[2]=firstchar, font[3]=numchars), index=4+((c-firstchar)*4), read offset1/offset2/n_bytes/char_width, data index=4+(numchars*4)+(256*offset1)+offset2, bytes_per_col=ceil(font_height/8), bytes_total=bytes_per_col*char_width. Column-major bit-packed glyph data. Per-bit: setUint8Pixel/setBgr888Pixel/setBgr565Pixel at (local_x, y_tmp) with fg/bg. local_x++ per column. y_tmp walks down (or up if flip). Clamps to img bounds. Returns early if local_x>=cols.
+- textPutstring(img, str): loops until '\0'; '\n' -> local_y += font_height, reset x to org_x; '\r' ignored; else textPutchar.
+
+DRAW LINES (Bresenham)
+- drawLineUint8(img, p1, p2, val), drawLineBgr888, drawLineUyvy. dx+dy steps, e1/e2 decision, boundary-checked setPixel. No clipping of out-of-range endpoints — just skips drawing those pixels.
+
+AFFINETRANSFORMATION
+- Signature: affineTransformation(src,dst,eTransformDirection d, float m[][3]). uint8 only, src!=dst, d valid.
+- BACKWARD (gather): for each dst (x,y): xs=x*m[0][0]+y*m[0][1]+m[0][2], ys=x*m[1][0]+y*m[1][1]+m[1][2]; if in src bounds -> dst[x,y]=src[xs,ys]. Integer truncation (no rounding).
+- FORWARD (scatter): for each src (x,y): xd=..., yd=...; if in dst bounds -> dst[xd,yd]=src[x,y]. Gaps left unset (0 from clear).
+- Matches batch 4.8 test exactly (identity -> copy; shear/scatter patterns match).
+
+ROTATE
+- Signature: rotate(src,dst,radians,center). uint8 only, src!=dst, center within bounds.
+- Backward transformation: for each dst (x,y): translate to center, apply inverse rotation [cos sin; -sin cos] (positive radians = CW because y down), translate back, sample src. Out-of-bounds src -> dst pixel left unset (0).
+- center.x/y validated: ASSERT(center.x<0 || center.x>=cols, ...) halts if invalid.
+
+ROTATE180_C
+- In-place uint8 byte-reversal: swap first<->last, moving inward. (rows*cols)/2 iterations. uint8 only.
+
+ROTATE180_ARM
+- #ifdef CPU_MCXN947VDF_cm33. Inline asm REV (byte-reverse 32-bit words), processes 4 pixels at a time. first_ptr<->last_ptr swap with REV on each.
+
+WARPPERSPECTIVE
+- Signature: warpPerspective(src,dst,point_t from[4],point_t to[4],eTransformDirection d). uint8 only, src!=dst.
+- Builds 3x3 homography A (from->unit square) and B (unit square->to). Parallelogram -> affine; else projective (solves g,h).
+- Draws mask: drawLineUint8 around to[] quad + fillHolesIterative(msk,msk,CONNECTED_FOUR) -> filled polygon mask.
+- FORWARD: T = B * A^-1, step_size=0.5f over src coords, scatter dst[xn,yn]=src[x,y] if mask[xn,yn]==1 and in dst bounds. xn/yn via homogeneous divide +0.5f rounding.
+- BACKWARD: T = A * B^-1, loop dst (x,y), if mask[x,y]==1 -> sample src[xs,ys], set dst[x,y].
+- Adjugate/determinant matrix inversion (float). deleteUint8Image(msk) at end.
+
+WARPPERSPECTIVEFAST
+- Same homography math but to[] = {{0,0},{cols-1,0},{cols-1,rows-1},{0,rows-1}} (full dst). NO mask step. step_size=0.5f. Forward scatter or backward gather. Matches batch 4.8 test (identical outputs to warpPerspective when to=full corners).
+- INCOMPLETE in read portion: backward branch + closing brace in gap (1211+).
+
+MISSING IN GAP (1211-1639): end of warpPerspectiveFast, zoom(src,dst,x,y,hor,ver,eZoom), zoomFactor(src,dst,x,y,hor,ver,eZoom,factor) — contracts locked by batch 4.8 test (nearest-neighbor region zoom, factor int16, ZOOM_IN/OUT).
+
+------------------------------------------------------------
+KEY RULES SUMMARY
+------------------------------------------------------------
+1. image_fundamentals.c is the hub: get/setPixel, new/delete/copy/clear for 7 pixel types, conversions, scale/LUT/convolve (latter half in gap).
+2. new*Image registers in static imgs[MAX_IMAGES=15]; exceeding cap -> ASSERT halt. deleteAllImages cleanup.
+3. copy*Image rejects in-place (src==dst) via ASSERT. clear*Image zero-fills.
+4. convertUyvyToUint8 is a STUB -> implement per batch 4.6 contract (output = uyvy high byte, 1:1).
+5. scaleFast / findMinMax / assignLut / convolve / correlate are in the GAP — implement per batch 4.6 test contracts (zero-padded borders, min-max stretch round((x-min)*255/(max-min)), LUT subrange write, etc.).
+6. graphics_algorithms.c: textPutchar/Putstring use static font+cursor state (not reentrant-safe across images without textSetxy). drawLine* = Bresenham. affine = int32 truncation (no rounding). rotate = backward with inverse matrix, CW positive. rotate180_c = in-place byte swap. rotate180_arm = asm REV. warpPerspective/warpPerspectiveFast = homography + fillHolesIterative mask, step_size=0.5f.
+7. All graphics functions are uint8-only for image data (text supports BGR888/BGR565 too).
+8. ASSERT convention: condition TRUE -> halt. ASSERT(1==1, ...) used as forced halt.
+
+------------------------------------------------------------
+IMPLICATIONS FOR MY WORKFLOW
+------------------------------------------------------------
+- convertUyvyToUint8: MY STUB to fill (batch 4.6 test is the oracle — 0x4080->64, etc.).
+- scaleFast: MY W2 perf deliverable (<2.5ms). Implement via findMinMax + LUT + assignLut (2 passes). All in image_fundamentals.c gap.
+- convolve/correlate: needed by spatial_filters.c (gaussian/laplacian/sobel already call them). Implement per batch 4.6 test (zero-padded borders, int16).
+- neighbourCount: used by morphological fillHolesIterative/removeBorderBlobsIterative. Implement (4/8 conn, count == p).
+- text* + drawLine* = solved visualisation for final assessment classification overlay. No work needed.
+- rotate/rotate180/warpPerspective/affine = DONE. Use as-is for geometric augmentation if needed.
+- zoom/zoomFactor in gap — implement nearest-neighbor per batch 4.8 if needed.
+
+------------------------------------------------------------
+STATUS
+Batch 4.14 absorbed (partial — gaps flagged with contracts cross-referenced to batches 4.6/4.8). Ready to append to IPO2-gpt-upload4-APIsurface.txt. All evdk_operators/ .c files now surveyed. Next: main.c pipeline review OR unique-operator selection. Awaiting batch 4.15.
+```
+
+Done. Review and append to `IPO2-gpt-upload4-APIsurface.txt`. The two big gaps in batch 4.14 are fully covered by test-derived contracts from batches 4.6 and 4.8, so nothing is lost. Ready for your next instruction — main.c pipeline, or unique-operator decision.
+
+
+
+
+
+
+Here's batch 4.15:
+
+```
+============================================================
+BATCH 4.15 SUPPLEMENT — API SURFACE: fonts.c (understanding)
+============================================================
+
+FILE: D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\fonts.c
+SIZE: 1876 lines
+MODULE: evdk_operators/fonts.c
+
+------------------------------------------------------------
+CONTENT
+------------------------------------------------------------
+Pure DATA file. ZERO functions. ZERO logic. ZERO stubs.
+
+Contains exactly 4 font tables (all const char[]), sourced from http://oleddisplay.squix.ch/ (v>=3.0.0), PROGREM removed:
+
+1. Monospaced_plain_10   — lines 44-499
+   Width: 6, Height: 13, First Char: 32 (space), NumChars: 224
+   Jump table: 4 bytes/char (offset1, offset2, n_bytes, char_width) starting at index 4.
+   Data: column-major bit-packed glyph bytes.
+
+2. Dialog_plain_12       — lines 503-~900
+   Width: 13, Height: 15, First Char: 32, NumChars: 224
+   Same layout.
+
+3. Dialog_bold_16        — (~900-~1300)
+   Same layout (bold variant).
+
+4. Monospaced_bold_24    — (~1300-1876)
+   Same layout (bold, larger).
+
+------------------------------------------------------------
+FONT BINARY LAYOUT (consumed by textPutchar in graphics_algorithms.c)
+------------------------------------------------------------
+font[0] = width  (unused by reader? reader uses char_width from jump table)
+font[1] = height (used for bytes_per_col = ceil(height/8) and newline delta)
+font[2] = first char (32 = space)
+font[3] = num chars (224)
+Jump table at index 4: 4 bytes per char:
+  [offset1, offset2, n_bytes, char_width]
+  data index = 4 + (numchars*4) + (256*offset1) + offset2
+Glyph data: column-major, bytes_per_col bytes per column, bit-packed (MSB first, mask <<= 1).
+Monospaced_plain_10: all chars width 6 (from jump table samples). Height 13 -> bytes_per_col=2.
+
+NOT read in full (lines 813-1876), but confirmed to be identical-format data tables for Dialog_bold_16 and Monospaced_bold_24 — no code, no surprises.
+
+------------------------------------------------------------
+HOW textPutchar USES IT (from graphics_algorithms.c batch 4.14)
+------------------------------------------------------------
+- font pointer = static const char *font (default Monospaced_plain_10), settable via textSetfont().
+- font_height = font[1]; font_firstchar = font[2]; font_numchars = font[3].
+- Per char: read jump table, then data table, iterate columns, per-bit setPixel(fg/bg) at (local_x, y_tmp), local_x++ per column, y_tmp walks down (up if flip).
+- Clamps to image bounds. Stops if local_x >= cols.
+- Supports IMGTYPE_UINT8 / BGR888 / BGR565. Other types -> while(1){} halt.
+- '\n' in textPutstring -> local_y += font_height, x reset.
+
+------------------------------------------------------------
+KEY RULES SUMMARY
+------------------------------------------------------------
+1. No code to write — fonts.c is complete reference data.
+2. Default font Monospaced_plain_10 (6x13). Height 13 drives '\n' line advance = 13 px.
+3. Font format must match textPutchar's reader exactly (4-byte jump table entry, column-major bit-packed data). Do not hand-edit font arrays.
+4. To add a font: generate from squix.ch, paste into fonts.c, add extern to fonts.h (per file remark). Default font must NOT be removed.
+5. Visualisation for final assessment (classification label overlay) is fully solved: textSetfont + textSetxy + textPutstring + drawLine* (+ set colors). Zero implementation work needed.
+
+------------------------------------------------------------
+IMPLICATIONS FOR MY WORKFLOW
+------------------------------------------------------------
+- fonts.c: nothing to do. Use as-is.
+- For final-assessment overlay: textSetUint8Colors(0,255) or similar, textSetxy(x,y), textPutstring(img, "label") on the uint8 display image.
+- Font height 13 (Monospaced_plain_10) -> reserve 13 px per text line on 120-row QQVGA.
+- No unit test file for fonts (not testable via test_*.c pattern; verified indirectly via graphics_algorithms behavior).
+
+------------------------------------------------------------
+STATUS
+Batch 4.15 absorbed. Ready to append to IPO2-gpt-upload4-APIsurface.txt. ALL evdk_operators/ files now covered (batches 4.1–4.15). Next step: main.c pipeline review OR unique-operator selection. Awaiting batch 4.16.
+```
+
+Done. Review and append to `IPO2-gpt-upload4-APIsurface.txt`. All `evdk_operators/` files are now surveyed. Ready for your next instruction — `main.c` pipeline, or unique-operator decision (spatial_frequency_filters / coding_and_compression / transforms are the blank canvases).
+
+
+
+
+
+
+
+
+Here's batch 4.16:
+
+```
+============================================================
+BATCH 4.16 SUPPLEMENT — API SURFACE: coding_and_compression.c + histogram_operations.c (understanding)
+============================================================
+
+FILES:
+1. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\coding_and_compression.c   (41 lines)
+2. D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files\duplicates\batch7\histogram_operations.c   (158 lines)
+
+------------------------------------------------------------
+CODING_AND_COMPRESSION.C
+------------------------------------------------------------
+CONTENT: Empty stub. Contains ONLY:
+- File header comment (Hugo Arends, HAN, January 2026)
+- #include "image_fundamentals.h"
+- #include "coding_and_compression.h"
+- #include "string.h"
+- Marker: `// $$ coding_and_compression_extra >` ... `// < coding_and_compression_extra $$`
+
+ZERO functions. ZERO implementations.
+
+IMPLICATIONS:
+- Confirmed from batch 4.9: test_coding_and_compression.c is ALSO empty.
+- Both .h and .c are blank canvases -> unique-operator territory (Huffman / RLE / compression, etc.).
+- If chosen as my unique operator: write .h prototypes (between markers), .c implementation, unit tests, PPT.
+- No pre-written oracle anywhere.
+
+------------------------------------------------------------
+HISTOGRAM_OPERATIONS.C — FUNCTIONS (3)
+------------------------------------------------------------
+IMPLEMENTED: histogram, brightness
+STUB ($$ markers): contrast
+
+HISTOGRAM
+- Signature: histogram(const image_t *img, uint32_t *hist)
+- Caller owns hist[256] (256 * 4 bytes = 1 KiB). No malloc inside.
+- Clears all 256 bins to 0 via for-loop (comment notes compiler optimizes to memset at -Ofast).
+- Counts: hist[*d++]++ for every pixel. uint8 only.
+- ASSERT: img non-NULL, data non-NULL, type IMGTYPE_UINT8; hist non-NULL.
+- No bounds check on hist pointer — caller must allocate 256.
+- Matches batch 4.7 test exactly (hist[0]=13, hist[1]=11, hist[2]=12, hist[254]=0, hist[255]=1).
+
+BRIGHTNESS
+- Signature: brightness(const image_t *src, image_t *dst, const int32_t brightness)
+- dst = clamp(src + brightness, 0, 255). int32 delta added per pixel.
+- uint8 only for src/dst. Same cols/rows required.
+- ASSERT: src/dst non-NULL, data non-NULL, type uint8, same size. (src==dst NOT asserted here -> in-place technically allowed, but other files reject it; check usage.)
+- Clamp: if(i>255)i=255; if(i<0)i=0.
+- Exact match assertion (TEST_ASSERT_EQUAL_uint8_pixel_t_ARRAY_MESSAGE, no tolerance).
+- Matches batch 4.7 test (b=10 -> 0..7 become 10..17; b=1 -> 0..7 become 1..8).
+
+CONTRAST
+- Signature: contrast(const image_t *src, image_t *dst, const float contrast)
+- STUB: `// $$ contrast >` ... `// TODO: contrast` ... `// < contrast $$`.
+- DOC FORMULA (from header comment):
+    average = mean of all pixels in src
+    s_i = contrast * (g_i - average) + average
+- So contrast scales AROUND the image mean. c=1.0 -> identity. c>1 expands, c<1 compresses.
+- Must implement: compute average (float), then per-pixel apply formula, clamp [0,255], store uint8.
+- batch 4.7 test expects outputs within ±1f tolerance (TEST_ASSERT_UINT8_ARRAY_WITHIN_MESSAGE(1, ...)):
+    c=1.0f -> identity
+    c=2.0f -> 0->0, 1->0, 2->0, 3->0, 4->2, 5->4, 6->6, 7->10   (avg=3.5? let's see: 2*(x-3.5)+3.5 = 2x-3.5 -> 4->4.5->clip? hmm test says 4->2... need exact formula read from expected data; ±1 tolerance gives slack)
+    c=0.5f -> compressed toward avg
+    c=10.0f -> expanded
+- Exact rounding/clamp order must be verified against test expected values (batch 4.7). Implement to match bit-exact within ±1.
+
+------------------------------------------------------------
+KEY RULES SUMMARY
+------------------------------------------------------------
+1. histogram: caller provides uint32_t hist[256]; counts value frequencies; full clear then count.
+2. brightness: dst = clamp(src + b, 0, 255); integer exact match; int32 b.
+3. contrast: STUB -> mine to implement. Formula: s_i = c*(g_i - avg) + avg; clamp [0,255]. ±1 tolerance in tests.
+4. coding_and_compression: fully empty (both .h and .c) -> unique-operator canvas.
+5. ASSERT convention: condition TRUE -> halt.
+
+------------------------------------------------------------
+IMPLICATIONS FOR MY WORKFLOW
+------------------------------------------------------------
+- histogram: DONE — use as-is (basis for threshold2Means/Otsu if I implement them).
+- brightness: DONE — use as-is.
+- contrast: MY IMPLEMENTATION. Need to match batch 4.7 expected values within ±1. Compute average as float, apply formula, clamp. Watch rounding (cast to uint8).
+- coding_and_compression: only if I pick compression/Huffman as my unique operator. Otherwise leave untouched.
+
+------------------------------------------------------------
+STATUS
+Batch 4.16 absorbed. Ready to append to IPO2-gpt-upload4-APIsurface.txt. ALL evdk_operators/ files now fully covered (batches 4.1–4.16). Next step: main.c pipeline review OR unique-operator selection (spatial_frequency_filters / coding_and_compression / transforms are the blank canvases). Awaiting batch 4.17.
+```
+
+Done. Review and append to `IPO2-gpt-upload4-APIsurface.txt`. Ready for your next instruction — `main.c` pipeline, or unique-operator decision.

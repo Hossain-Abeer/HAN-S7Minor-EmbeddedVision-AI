@@ -1,0 +1,102 @@
+============================================================
+REVISED UPLOAD SEQUENCE (token-tight)
+============================================================
+
+STRATEGY SHIFT
+- Old plan front-loaded large .c files + tests. Wasteful.
+- New rule: HEADERS FIRST (API contract = densest info/token).
+  Implementations/tests read ON DEMAND per operator.
+- Drop: webpage txt (it's just Gitlab how-to = README), criteria/schedule/sample (not in repo, not needed for coding), unique-op PDFs (roster already captured in .txt I have).
+
+------------------------------------------------------------
+BATCH 4 — API SURFACE (all headers, ~45 KB total)
+------------------------------------------------------------
+UPLOAD (in this order):
+  1. evdk_operators/image.h              <- CRITICAL: image_t, eImageType, pixel typedefs
+  2. evdk_operators/operators.h
+  3. evdk_operators/image_fundamentals.h
+  4. evdk_operators/histogram_operations.h
+  5. evdk_operators/segmentation.h
+  6. evdk_operators/morphological_filters.h
+  7. evdk_operators/nonlinear_filters.h
+  8. evdk_operators/spatial_filters.h
+  9. evdk_operators/mensuration.h
+ 10. evdk_operators/graphics_algorithms.h
+ 11. evdk_operators/coding_and_compression.h
+ 12. evdk_operators/noise.h
+ 13. evdk_operators/fonts.h
+ 14. evdk_operators/spatial_frequency_filters.h
+ 15. evdk_operators/transforms.h
+ 16. evdk_workspace_targets/frdmmcxn947_evdk6/primary/main.h
+
+WHY: ~45 KB gives the FULL prototype surface — every function signature, struct, enum, constant. That is the "index" of the codebase. With this I can reason about interfaces, plan unit tests, and answer "identify an operator" style questions without reading a single .c file.
+
+------------------------------------------------------------
+BATCH 5 — PIPELINE REFERENCE (only the pieces I must modify)
+------------------------------------------------------------
+UPLOAD:
+  1. evdk_workspace_targets/frdmmcxn947_evdk6/primary/main.c   (45 KB — the canonical pipeline; unavoidable)
+  2. evdk_workspace_targets/frdmmcxn947_evdk6/primary/asm/clearuint8image_cm33.s   (2.9 KB)
+  3. evdk_workspace_targets/frdmmcxn947_evdk6/primary/asm/convertuyvytouint8_cm33.s (3 KB)
+  4. evdk_workspace_targets/frdmmcxn947_evdk6/primary/scalefast/scalefast_dualcore_core0.c/.h  (~8.6 KB)
+  5. evdk_workspace_targets/frdmmcxn947_evdk6/secondary/scalefast/scalefast_dualcore_core1.c/.h (~6.9 KB)
+  6. evdk_workspace_targets/frdmmcxn947_evdk6/secondary/main.c   (5.4 KB)
+DEFER: rotate180_cm33.s (5.5 KB), scalefast_cm33.s (0.9 KB), usb/* — upload only if my unique op requires.
+
+WHY: main.c is THE template for the final assignment (image alloc, camera callback, USB flags, timing calls). dualcore .c/.h are W3 deliverable — reading now avoids re-upload later. asm stubs are W2 deliverables — small, needed soon.
+
+------------------------------------------------------------
+BATCH 6 — TEST PATTERN (tiny; proves "PASS" shape)
+------------------------------------------------------------
+UPLOAD:
+  1. evdk_workspace_apps/evdk_unit_test/main.c   (6.2 KB)
+  2. evdk_workspace_apps/evdk_unit_test/unity_config.h (2 KB)
+  3. evdk_workspace_apps/evdk_unit_test/test_coding_and_compression.c (1.8 KB — smallest, shows pattern)
+DEFER: all other test_*.c — upload ONLY the one I'm actively implementing, alongside its stub.
+
+WHY: shows exactly how Unity tests are written, how image fixtures are loaded, how prints are enabled. One small example teaches the pattern for all 11.
+
+------------------------------------------------------------
+BATCH 7 — IMPLEMENTATION ON DEMAND (per-operator)
+------------------------------------------------------------
+UPLOAD PATTERN (repeat per task, e.g. scaleFast):
+  - evdk_operators/<module>.c   (the stub I'm implementing)
+  - evdk_workspace_apps/evdk_unit_test/test_<module>.c  (its PASS oracle)
+
+WHY: zero waste. I only read the .c I'm about to modify and the test that grades it. Matches "TODO list" nature of the unit-test project.
+
+------------------------------------------------------------
+SKIP PERMANENTLY (low info / huge tokens / already have)
+------------------------------------------------------------
+- svd/*.xml (17 MB)
+- Unity/src/*, Unity/docs/* (library + docs)
+- evdk_operators/fonts.c (160 KB — read only if visualisation needs text)
+- evdk_operators/noise.c (6.1 KB — rarely used)
+- evdk_operators/spatial_frequency_filters.c + transforms.c (2 KB each — mostly empty)
+- board.c, pin_mux.c, clock_config.c (boilerplate × 2 cores)
+- usb/* (descriptor + uvc_camera — only if I modify GUIDs)
+- CMakeLists.txt, CMakePresets.json, prj.conf, *.ld, .vscode/* (infra)
+- *.pdf (I have .txt equivalents)
+- README.md, LICENSE, .gitignore
+- Unique-op PDFs (roster already in .txt)
+- Week sheets PDFs (already have as .txt)
+
+------------------------------------------------------------
+DIRECT ANSWERS
+------------------------------------------------------------
+Q: Which next?
+   Batch 4 headers (15 files, ~45 KB) — image.h first.
+
+Q: Why this order?
+   Headers = full API = unlock all downstream reasoning with minimal tokens.
+   Then main.c + target-specific files I must edit.
+   Then one tiny test to learn the pattern.
+   Then per-operator .c+test pairs on demand.
+
+Q: Where do I find skipped files?
+   - All in the tree you already uploaded (gitlab repo, as listed).
+   - None are needed until a specific assignment requires them.
+   - If your actual unique op turns out to be, say, DFT: I'll then ask for spatial_frequency_filters.c/.h + transforms.c/.h + their tests.
+
+STATUS
+Ready for Batch 4 (15 header files). Send them together.

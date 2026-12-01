@@ -1,0 +1,76 @@
+============================================================
+BATCH 4.4–4.16 — COMPRESSED UNDERSTANDING (Cline-merged)
+============================================================
+
+STATUS: all evdk_operators/ files surveyed (headers + tests + .c). No gaps in behaviour — contracts locked by tests.
+
+------------------------------------------------------------
+GRADED STUBS I MUST IMPLEMENT (my deliverable list)
+------------------------------------------------------------
+W1: convertUyvyToUint8 (image_fundamentals.c) — high byte of uyvy word, 1:1
+W1: contrast (histogram_operations.c) — s = c*(g − avg) + avg, clamp[0,255]
+W2: scaleFast (image_fundamentals.c) — min-max stretch via findMinMax+LUT, <2.5ms
+W2: clearUint8Image_cm33 (asm) — <100us
+W3: findMinMax, assignLut, convolve, convolveFast, correlate (image_fundamentals.c)
+W3: meanFast (nonlinear_filters.c) — fixed 3x3, borders zeroed, <10ms
+W3: sobelFast (spatial_filters.c) — correlate Gh/Gv, |Gh|+|Gv| interior only, borders 0, <20ms
+W3: scaleFast_dualcore core0+core1 .c/.h (target/ + secondary/)
+W4: threshold2Means, thresholdOtsu (segmentation.c)
+W5: removeBorderBlobsTwoPass, fillHolesTwoPass (morphological_filters.c)
+W6: labelTwoPass (must equal labelIterative), perimeter (alt-D)
+[+ own tests for each, + PPT for unique op]
+
+------------------------------------------------------------
+ALREADY IMPLEMENTED (do not touch, reuse)
+------------------------------------------------------------
+- threshold, thresholdOptimum (valley-find), lineDetector
+- harmonic, mean, median(n<=11), minimum, maximum, midpoint, range
+- dilation/erosion + Gray, hitmiss, outline, skeleton
+- fillHolesIterative, removeBorderBlobsIterative
+- area (generic value counter), centroid (+1 offset!), labelIterative (dst % 255), circularity, huInvariantMoments (only [0],[1])
+- gaussian_3x3/_5x5 (sum 16 / 273), laplacian_3x3/_5x5, sobel
+- histogram, brightness
+- affine (fwd=scatter/bwd=gather, trunc not round), rotate, rotate180_c/_arm, warp*, text*, drawLine*, zoom, zoomFactor
+- convertUyvyToInt16/Bgr888, convertUint8ToUyvy/Bgr888, convertBgr888ToUint8/Int16/Bgr565
+- noise: saltPepper, gaussian, uniform (all in-place)
+- fonts.c (pure data, 4 fonts)
+
+------------------------------------------------------------
+HARD RULES (bit-exact match to tests)
+------------------------------------------------------------
+1. ASSERT halts when condition TRUE. In-place (src==dst) REJECTED everywhere except fillHolesIterative.
+2. Same cols/rows required. IMGTYPE per operator strict.
+3. Convolve/correlate: 3x3 int16 mask, zero-padded borders. convolveFast == convolve bit-identical.
+4. Nonlinear (mean/min/max/median/harmonic/midpoint/range): partial neighbourhood, divisor = valid count, +0.5f round.
+5. meanFast/sobelFast: interior-only, borders 0.
+6. Two-pass functions: lutSize param, return uint32 (status/count, batch 4.5 tests ignore return). Test LUT=128; QQVGA needs >> larger.
+7. threshold/threshold2Means/thresholdOtsu: output 0/1, eBrightness selects side.
+8. perimeter: alt-D (sqrt(5) diag), float output, ±0.01f tolerance.
+9. labelTwoPass: identical dst to labelIterative on all 12 fixtures.
+10. hu_moments[2] only: phi1=eta20+eta02, phi2=(eta20−eta02)²+4·eta11².
+11. Circularity: 4π·area/perimeter². Auto-fills area/perimeter if zero.
+12. Graphics: clear dst before affine/warp/zoom (gaps stay 0). Rounding in affine = trunc.
+13. image_fundamentals.c caps at MAX_IMAGES=15 — free intermediates on target.
+
+------------------------------------------------------------
+BLANK CANVASES (unique-op territory — no pre-written tests)
+------------------------------------------------------------
+- spatial_frequency_filters.c/.h : EMPTY (DFT/FFT/HPF/autofocus/HOG)
+- transforms.c/.h : only getComplexPixel/setComplexPixel (DFT/FFT)
+- coding_and_compression.c/.h : EMPTY (Huffman/RLE)
+- test_*.c for these three : EMPTY → I write my own tests
+
+------------------------------------------------------------
+WORKFLOW IMPLICATIONS
+------------------------------------------------------------
+- Non-empty unique-op slots: add prototypes between `// $$ <name>_extra_h >` markers; never restructure headers.
+- Two-pass LUT sizing: parameterise; 12x8 tests use 128, but QQVGA needs ~9600. Don't hardcode.
+- centroid +1 offset and labelIterative %255 are implementation quirks — do NOT change (may break other code); account for them in classification.
+- hu_moments only 2 → classifier likely uses phi1+phi2+circularity, not 4 moments.
+- Visualisation already solved (text* + drawLine*) — no work needed for final overlay.
+
+------------------------------------------------------------
+TOKEN ACCOUNTING
+------------------------------------------------------------
+All 16 evdk_operators/ files + 11 test files + fonts.c + noise.c: covered.
+Remaining to survey: main.c (45KB pipeline), scaleFast_dualcore core0/core1, asm files, secondary/main.c, USB files (optional).
