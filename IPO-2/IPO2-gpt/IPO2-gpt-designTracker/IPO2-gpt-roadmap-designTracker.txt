@@ -1,0 +1,328 @@
+CHANGES APPLIED
+- Removed 0.6 (merged into 2.1). Unique-op is a W3 activity, not Phase 0.
+- 2.1 now contains full selection+locks process (proposal, prototype, Arends go/no-go, candidates from FT/DT pool, blank-canvas note).
+- Removed duplicate Phase 5.1 (was redundant with 2.1). Phase 5 renumbered: 5.1 impl, 5.2 tests, 5.3 PPT.
+- 1.6 and 4.3 tagged (self-standing, verification) — no execution-step counterpart, verify-only.
+- 6.4 already complete in this version; no change.
+- Header already states devTracker = logbook; no change.
+
+================================================================================
+IPO2-GPT ROADMAP - DESIGN TRACKER (v1.1)
+================================================================================
+Purpose: decide WHAT / WHY / PARAMS / CAPABILITY. Mirrors DevTracker structure
+1:1. Every decision here is later executed + verified in devTracker (which
+doubles as the IPO-2 logbook).
+Unique operator: proposed in Phase 2 (W3), confirmed by teacher Arends before
+lock-in. Phase 5 covers implementation/tests/PPT only.
+Assessment weights: Demo 25% | Identify operator 30% | Unique operator 35% |
+Process/logbook 10%.
+Repo: D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IPO-2
+Target board: FRDM-MCXN947 (Cortex-M33 core0 + core1) + OV7670 (UYVY, QQVGA 160x120, 30 fps)
+Host apps: evdk_workspace_apps (OpenCV, GCC 14.2.0, Win11/Win10)
+================================================================================
+
+================================================================================
+PHASE - 0 — PROJECT OBJECTIVES (RE-CLARIFIED)
+================================================================================
+
+[ ] -0.1  MODULE IDENTITY
+    Decision: HAN ESE, S7b, minor Embedded System & Vision with Deep & ML,
+              Course EVD1 period 2 "IPO2", Lecturer Hugo Arends.
+    Why: source doc = EVD1 Study guide + weekly sheets + webpage.
+    Params: none.
+    Evidence: Study guide.txt lines 108-114 (final assignment), sections 1-6.
+
+[ ] -0.2  CORE TASK (FINAL ASSIGNMENT)
+    Decision: On FRDM-MCXN947 + OV7670, classify live camera input into
+              circle / square / triangle. Everything else -> 'unknown'.
+              Target 30 fps (=33 ms budget); faster = better.
+              Must generalise to unseen sizes, rotations, positions, lighting.
+              Visualisation: free choice (overlay, bbox, text, LEDs).
+    Why: Study guide section "Final assignment".
+    Pipeline: acquisition -> enhancement -> segmentation -> feature extraction
+              -> classification. Image pyramid encouraged.
+
+[ ] -0.3  PROFESSIONAL PRODUCTS
+    Decision: Source code; Live demo incl. unseen shapes; PPT (~5 slides) on
+              unique operator + demo; Logbook.
+    Why: Study guide section 1.
+
+[ ] -0.4  HANDIN (single ZIP, handin.han.nl)
+    Decision: /evdk_operators/*.*; primary/main.c;
+              primary/asm/clearuint8image_cm33.s; PPT of unique operator;
+              Logbook.
+    Why: Study guide section 2.
+
+[ ] -0.5  ORAL ASSESSMENT (20 min)
+    Decision: ~5 min demo; ~5 min identify random operator from stripped code;
+              ~10 min unique operator (functional, technical, sources, tests,
+              measurements, live Q incl. parameter change).
+              HW/SW must be ready on entry, else fail.
+    Why: Study guide section 3.
+
+[ ] -0.6  PASS CONDITIONS
+    Decision: All mandatory operators pass unit tests; unique operator works +
+              own tests; can explain submitted code; average of "Identify
+              operator" & "Unique operator" >= basic; logbook present.
+    Why: Study guide section 6.
+
+[ ] -0.7  CRITERIA WEIGHTS
+    Decision: Demo 25% (classification 10, perf 5, explanation 7, visualisation 3);
+              Identify operator 30% (id 10, behaviour 10, own impl 10);
+              Unique operator 35% (functional 5, technical 7, own tests 8,
+              measured 7, live Q 5, slides/sources 3); Process 10% (logbook).
+    Why: Study guide section 6 table.
+
+[ ] -0.8  AI RULES
+    Decision: Allowed as learning aid only. Logbook must document prompt, output,
+              what changed/rejected and why. Unexplainable code = not yours ->
+              possible board of examiners.
+    Why: Study guide sections 4 & 5.
+
+================================================================================
+PHASE 0 — SETUP, SCOPE, ENVIRONMENT
+================================================================================
+
+[ ] 0.1  TOOLCHAIN
+    Decision: VS Code + CMake, MinGW GCC (ucrt64), OpenCV built from source
+              (c:\opencv-x.y.z); MCUXpresso for VS Code extension + installer
+              (SDK Dev, ARM GNU, Standalone, LinkServer, J-Link);
+              SDK: FRDM-MCXN947 v26.09.00 (short path e.g. c:\sdks).
+    Why: Study guide section 1.1-1.4 + IPO2-gpt-writeups batch 1.
+    Params: OpenCV build c:\opencv-x.y.z; SDK c:\sdks; short no-special-char paths.
+
+[ ] 0.2  GIT + REPO LAYOUT
+    Decision: Course repo gitlab.han.nl/aea/ese/evml/evd1-evdk-2627.git cloned
+              to D:\<project>\ (short path e.g. c:\evml). GitHub mirror = portfolio
+              only; data never committed; build binaries gitignored.
+    Why: batchUploadDuplicator.ps1 mapping + batch 1 writeup.
+
+[ ] 0.3  WORKSPACE STRUCTURE (locked, same on Y530 & T460s)
+    Decision: Top-level evdk/ with subdirs:
+              evdk_images/, evdk_operators/, evdk_sheets/,
+              evdk_workspace_apps/, evdk_workspace_targets/.
+              Filenames identical across machines so src links never break.
+    Why: batch 1 + batch 2.1 writeups.
+
+[ ] 0.4  IMAGE TYPE & MEMORY
+    Decision: image_t {int32_t cols, rows; eImageType type; uint8_t *data;}.
+              UINT8=1B, INT16=2B, INT32=4B, FLOAT=4B, UYVY=16 (2px/32b),
+              BGR888=32 (3B/px). bytes = cols*rows*sizeof(pixeltype).
+              QQVGA 160x120 uint8 = 19200 B.
+    Why: image.h + batch 2.1 writeup.
+
+[ ] 0.5  HARDWARE (Y530 primary, T460s secondary)
+    Decision: Y530 = main workstation (Win11, i7, GTX 1050, 16GB, D: permanent).
+              T460s = mobile (Win10, i5, 12GB, D: 10GB temp per project,
+              wiped between projects).
+              HW mods: resolder 3 jumpers (J9/OV7670); optional MCU-Link J-Link fw.
+    Why: batch 1 writeup + weekly sheet 0a.
+
+================================================================================
+PHASE 1 — W1–W2 MANDATORY OPERATORS (image_fundamentals / histogram_operations)
+================================================================================
+
+[ ] 1.1  convertUyvyToUint8 (W1)
+    Decision: Implement stub in image_fundamentals.c. Output = high byte of each
+              UYVY word (Y extraction). 1:1 mapping, 96 words -> 96 bytes.
+    Why: batch 4.6 test contract (0x4080->64, 0xC080->192, etc.).
+    Perf: ~1-2 ms on target.
+
+[ ] 1.2  contrast (W1)
+    Decision: Implement stub in histogram_operations.c. Formula:
+              s_i = c * (g_i - average) + average; clamp [0,255].
+              c=1.0 identity; c>1 stretches; c<1 compresses.
+    Why: batch 4.7 test contract (±1f tolerance). c=1.0f -> identity.
+
+[ ] 1.3  scaleFast (W2, <2.5 ms)
+    Decision: Implement stub in image_fundamentals.c. Min-max stretch using
+              image's own min/max: round((x-min)*255/(max-min)). If min==max
+              -> 128. LUT-based after findMinMax for speed.
+    Why: batch 4.6 test (0,36,73,109,146,182,219,255). W2 honourable mention
+              <1.2 ms; record 0.64-0.98 ms.
+
+[ ] 1.4  clearUint8Image_cm33 (W2, <100 us, ARM assembly)
+    Decision: Implement in primary/asm/clearuint8image_cm33.s. Pseudo:
+              PUSH regs; LDMIA r0,{r0-r3}; MUL r1,r0,r1 (size=cols*rows);
+              loop: STMIA r0!,{regs}; SUBS r1,r1,#N; BNE loop; POP; BX lr.
+    Why: batch 2.1 writeup. Target-only, no unit test. Debug build for
+              step-through.
+
+[ ] 1.5  convertUyvyToUint8_cm33 (W2, EXTRA)
+    Decision: Optional assembly extra. ~970 us -> ~430 us target. LSR/BFI in loop.
+    Why: Study guide W2 item 3. Skip if time-critical (self-standing).
+
+[ ] 1.6  affineTransformation verification  (self-standing, verification)
+    Decision: Already implemented in graphics_algorithms.c (scatter FORWARD,
+              gather BACKWARD, int32 truncation). Verify against batch 4.8 test;
+              do not modify unless a test fails.
+    Why: batch 4.8 test contract. Not a deliverable; verification-only.
+
+================================================================================
+PHASE 2 — W3 MANDATORY OPERATORS (dual-core / convolution / nonlinear / spatial)
+================================================================================
+
+[ ] 2.1  UNIQUE OPERATOR SELECTION (W3)
+    Decision: Choose one operator from the unassigned FT/DT pool (EVD1 Unique
+              operators FT.txt + DT.txt). Cross-check assigned names and avoid
+              taken slots (first-come-first-serve). Submit prototype +
+              argument description to teacher Arends for go/no-go. On approval:
+              lock in choice; add to logbook. Implementation lives in Phase 5.
+    Why: Study guide W3. Not part of EVDK framework; own prototype, own unit
+              tests, own PPT with sources. Blank-canvas modules available:
+              spatial_frequency_filters.c, coding_and_compression.c, transforms.c
+              (no pre-written tests -> write own). Non-blank modules have
+              // $$ <name>_extra_h > markers for insertion.
+
+[ ] 2.2  scaleFast_dualcore (W3, <10 ms target)
+    Decision: Implement stub in scalefast_dualcore_core0.c. Core0: findMinMax
+              (split 50/50 via core1 IPC), build LUT on core0 only, assignLut
+              split 50/50 across cores via mailbox IPC.
+    Why: batch 5 writeup + Study guide W3. Dual-core not exactly 2x (IPC
+              overhead, serial LUT build, bus contention).
+
+[ ] 2.3  findMinMax (W3)
+    Decision: Implement stub in image_fundamentals.c. Pointer + length subrange;
+              writes *min/*max via pointers.
+    Why: batch 4.6 test + dual-core core1 calls it directly.
+
+[ ] 2.4  assignLut (W3)
+    Decision: Implement stub in image_fundamentals.c. LUT[256] remap on subrange
+              [offset, offset+length); caller clears dst outside that range.
+    Why: batch 4.6 test + dual-core core1 calls it directly.
+
+[ ] 2.5  convolveFast (W3, <10 ms)
+    Decision: Implement stub in image_fundamentals.c. 3x3 int16 mask; bit-identical
+              to convolve; zero-padded borders or skip borders; unroll inner loops.
+    Why: batch 4.6 test (convolveFast == convolve bit-identical).
+
+[ ] 2.6  meanFast (W3, <10 ms)
+    Decision: Implement stub in nonlinear_filters.c. Fixed 3x3 window (no n param);
+              borders zeroed/skipped; interior values identical to mean(src,dst,3).
+    Why: batch 4.3 test contract.
+
+[ ] 2.7  sobelFast (W3, <20 ms)
+    Decision: Implement stub in spatial_filters.c. correlate Gh/Gv; |Gh|+|Gv|;
+              interior only; borders 0; magnitude only (no dir).
+    Why: batch 4.8 test contract.
+
+================================================================================
+PHASE 3 — W4–W5 MANDATORY OPERATORS (segmentation / morphological)
+================================================================================
+
+[ ] 3.1  threshold2Means (W4)
+    Decision: Implement stub in segmentation.c. Iterative 2-means; eBrightness
+              selects dark/bright side; output 0/1; own threshold internally.
+    Why: batch 4.4 test contract.
+
+[ ] 3.2  thresholdOtsu (W4)
+    Decision: Implement stub in segmentation.c. Maximise Between-Class Variance;
+              iterative OTSU (N, S constant; int64 accumulators); first max wins;
+              eBrightness selects side; output 0/1.
+    Why: batch 4.4 test contract; datatype trap (use int64 for BCV).
+
+[ ] 3.3  removeBorderBlobsTwoPass (W5)
+    Decision: Implement stub in morphological_filters.c. 7-step two-pass LUT
+              algorithm; lutSize param; returns 1 success / 0 failure.
+    Why: batch 4.4 test (lutSize=128); QQVGA needs larger LUT (parameterise).
+
+[ ] 3.4  fillHolesTwoPass (W5)
+    Decision: Implement stub in morphological_filters.c. Reuse removeBorderBlobs
+              two-pass with object<->background swap; lutSize param; returns 1/0.
+    Why: batch 4.4 test contract.
+
+================================================================================
+PHASE 4 — W6 MANDATORY OPERATORS (mensuration) + FINAL ASSIGNMENT PIPELINE
+================================================================================
+
+[ ] 4.1  labelTwoPass (W6)
+    Decision: Implement stub in mensuration.c. Must produce IDENTICAL dst to
+              labelIterative on all 12 fixtures (4.5 test); ascending compact
+              labels 1..N; background 0; borders cleared.
+    Why: batch 4.5 test validates two-pass == iterative equivalence.
+
+[ ] 4.2  perimeter (W6, alt-D)
+    Decision: Implement stub in mensuration.c. Alternative-D estimator
+              (10√2/√2 mask; result 13/23 -> +5); float output; ±0.01f tolerance.
+    Why: batch 4.5 test (13.48, 12.00, 14.60 within 0.01f).
+
+[ ] 4.3  circularity + huMoments verification  (self-standing, verification)
+    Decision: Already implemented (circularity = 4π*area/perimeter²; hu only
+              [0],[1]: phi1=eta20+eta02, phi2=(eta20-eta02)²+4*eta11²).
+              Verify centroid +1 offset quirk is accounted for in downstream
+              classification; do not modify unless a test fails.
+    Why: batch 4.13 read; header authoritative (hu_moments[2], not [4]).
+
+[ ] 4.4  Final assignment pipeline (EVDK_FinalAssignment)
+    Decision: Implement in primary/main.c. cam(UYVY) -> convertUyvyToUint8 ->
+              [chosen operators] -> convertUint8ToBgr888 -> usb/LCD.
+              Must complete <33 ms/frame; visualisation via text* + drawLine*.
+    Why: batch 5 main.c EVDK_FinalAssignment() skeleton.
+
+================================================================================
+PHASE 5 — UNIQUE OPERATOR (IMPLEMENTATION + TESTS + PPT)
+================================================================================
+
+[ ] 5.1  Unique operator implementation
+    Decision: Implement approved operator from 2.1 in appropriate
+              evdk_operators/.c (blank canvas or between // $$ <name>_extra_h >
+              markers). Own design, own code.
+    Why: 2.1 locks choice; this phase executes it.
+
+[ ] 5.2  Unique operator unit tests
+    Decision: Write own tests (study guide: "For this, you devise your own tests").
+              Add to evdk_workspace_apps/evdk_unit_test/test_<module>.c.
+    Why: no pre-written test_*.c exists for blank canvases; graded deliverable.
+
+[ ] 5.3  Unique operator PPT (~5 slides)
+    Decision: Functional description; technical design (flowchart/math/code);
+              sources cited; tests + measurements; live demo ready.
+    Why: oral assessment ~10 min unique operator section.
+
+================================================================================
+PHASE 6 — FINAL INTEGRATION, LOGBOOK, ORAL ASSESSMENT PREP
+================================================================================
+
+[ ] 6.1  Full pipeline integration on target
+    Decision: Combine all operators into EVDK_FinalAssignment(); measure with
+              CTIMER; iterate until <33 ms/frame.
+    Why: batch 5 main.c CTIMER pattern.
+
+[ ] 6.2  Logbook (doubles as devTracker)
+    Decision: Dated, ongoing: designs, sketches, calculations, problems +
+              solutions (incl. dead ends), measurements (ms runtimes), AI usage
+              log. No retro-written or "no problems" entries.
+    Why: Study guide section 5; pass condition.
+
+[ ] 6.3  Oral assessment prep
+    Decision: Demo 3 shapes + unseen cases; identify stripped operator; present
+              unique operator. HW/SW ready on entry.
+    Why: Study guide section 3.
+
+[ ] 6.4  Handin ZIP
+    Decision: evdk_operators/*.*, primary/main.c, primary/asm/clearuint8image_cm33.s,
+              unique-op PPT, logbook.
+    Why: Study guide section 2.
+
+================================================================================
+KEY DECISIONS SUMMARY (fast reference)
+================================================================================
+- Unique operator: selection in 2.1 (W3); implementation Phase 5; PENDING Arends.
+- Blank canvases for unique op: spatial_frequency_filters.c, coding_and_compression.c,
+  transforms.c (no pre-written tests -> write own).
+- In-place (src==dst): REJECTED by most .c ASSERTs; pipeline must use separate
+  src/dst images.
+- Two-pass LUT sizing: lutSize=128 in tests; QQVGA needs >> larger (parameterise).
+- centroid +1 offset and labelIterative %255 are implementation quirks; do not
+  change; account for in classification.
+- hu_moments only [2] (phi1, phi2); classifier likely uses phi1+phi2+circularity.
+- Visualisation already solved (text* + drawLine*); no work needed for overlay.
+- ASSERT convention: condition TRUE -> halt.
+
+================================================================================
+STATUS
+================================================================================
+designTracker v1.1 drafted. Unique operator selection consolidated to 2.1 (W3);
+Phase 5 is execution only. 1.6 and 4.3 marked (self-standing, verification).
+Next: devTracker in 1:1 phase/subsection mapping; tick in parallel with
+implementation; devTracker doubles as logbook.

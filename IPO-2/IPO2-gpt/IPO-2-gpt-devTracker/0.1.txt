@@ -1,0 +1,141 @@
+================================================================================
+DEVTRACKER 0.1 — TOOLCHAIN VERIFY  (RESULT: PASS)
+================================================================================
+Date: 2026-12-02
+Design ref: DT 0.1
+Log files: log-devtracker-0.1.txt, log-devtracker-0.1b.txt,
+           log-devtracker-0.1c3.txt
+
+--------------------------------------------------------------------------------
+TICK STATUS
+--------------------------------------------------------------------------------
+DT 0.1  [x]  verified 2026-12-02
+DevTracker 0.1  [x]
+
+--------------------------------------------------------------------------------
+EVIDENCE
+--------------------------------------------------------------------------------
+Compilers / build tools (source: log-devtracker-0.1b.txt):
+  gcc.exe   16.2.0   Rev3, MSYS2 project   C:\msys64\ucrt64\bin\gcc.exe
+  g++.exe   16.2.0   Rev3, MSYS2 project   C:\msys64\ucrt64\bin\g++.exe
+  cmake     4.4.3                          C:\msys64\ucrt64\bin\cmake.exe
+  ninja     1.13.2                         C:\msys64\ucrt64\bin\ninja.exe
+
+PATH (source: log-devtracker-0.1.txt):
+  C:\msys64\ucrt64\bin
+  C:\dev\opencv-build\opencv-install\x64\mingw\bin
+
+Folders (source: log-devtracker-0.1.txt):
+  C:\msys64                True
+  C:\msys64\ucrt64\bin     True
+  C:\dev                   True
+  C:\dev\opencv-build      True
+
+OpenCV tree (source: log-devtracker-0.1c3.txt):
+  C:\dev\opencv-build\
+    build\           (CMake build tree)
+    opencv\          (source)
+    opencv_contrib\  (extra modules)
+    opencv-install\  (install tree)
+
+  OpenCVConfig.cmake present at:
+    build\OpenCVConfig.cmake
+    build\win-install\OpenCVConfig.cmake
+    build\win-install\x64\mingw\lib\OpenCVConfig.cmake
+    opencv-install\OpenCVConfig.cmake
+    opencv-install\x64\mingw\lib\OpenCVConfig.cmake   <- canonical
+
+  Link artefacts:  build\lib\libopencv_*.dll.a   (4120 = v4.12.0)
+  Runtime DLLs:    build\bin\libopencv_*.dll
+  Install tree:    opencv-install\x64\mingw\{bin,lib}  (populated)
+
+VS Code extensions (source: log-devtracker-0.1.txt):
+  ms-vscode.cmake-tools
+  ms-vscode.cpptools
+  ms-vscode.cpptools-extension-pack
+  ms-vscode.cpptools-themes
+  ms-vscode.cpp-devtools
+  (MCUXpresso extension deferred to DT 0.2 — out of scope for 0.1)
+
+--------------------------------------------------------------------------------
+DECISIONS LOCKED
+--------------------------------------------------------------------------------
+1. OpenCV version in use: 4.12.0 (derived from "4120" DLL suffix).
+2. Canonical OpenCV_DIR for CMake (to be set in DT 0.4 / CMakeLists):
+     OpenCV_DIR = C:/dev/opencv-build/opencv-install/x64/mingw/lib
+   Alternatives available if install tree is stale:
+     C:/dev/opencv-build/build/win-install/x64/mingw/lib
+     C:/dev/opencv-build/build
+3. Runtime DLL resolution is via PATH pointing at:
+     C:\dev\opencv-build\opencv-install\x64\mingw\bin
+   No manual Copy-DLL step needed when running host apps.
+4. pkg-config is not authoritative for this project. CMake consumes
+   OpenCVConfig.cmake. The "opencv4.pc not found" warning in
+   0.1c3 is a non-issue and must not be treated as a toolchain defect.
+
+--------------------------------------------------------------------------------
+ISSUES FOUND + RESOLUTIONS (logbook dead-end record)
+--------------------------------------------------------------------------------
+Issue A — 0.1 attempt: "gcc/g++/cmake/ninja --version" printed blank lines
+          in log-devtracker-0.1.txt.
+Fix    — re-ran with `& gcc --version 2>&1 | Out-String` in 0.1b.
+Result — captured correct versions. Root cause: PowerShell pipeline
+          output not flushed to transcript before prompt redraw. Workaround
+          adopted going forward: pipe each version command through
+          `Out-String`.
+
+Issue B — 0.1c queried wrong OpenCV subpath (C:\dev\opencv-build\lib,
+          C:\dev\opencv-build\bin). Both returned empty because the build
+          tree keeps lib/bin under build\ and opencv-install\, not at the
+          top level.
+Fix    — 0.1c3 scripted a recursive enumeration of the entire
+          C:\dev\opencv-build tree and located all OpenCVConfig.cmake,
+          libopencv_*.dll.a, libopencv_*.dll, and bin/lib directories.
+Lesson — whenever a path is queried and returns empty, run a recursive
+          enumeration of the parent before assuming the artifact is
+          missing.
+
+Issue C — Initial response suggested installing MCUXpresso extension as
+          part of 0.1. That belongs to DT 0.2.
+Fix    — retracted immediately; 0.1 pass does not require MCUXpresso.
+
+--------------------------------------------------------------------------------
+AI USE LOG (per study guide §4)
+--------------------------------------------------------------------------------
+This subsection used AI (Cline-drafted devTracker content + ChatGPT
+guidance during execution) for:
+  - Proposing the verification commands
+  - Diagnosing the three issues above
+  - Cross-referencing the OpenCV build tree layout
+Kept:
+  - Command scripts 0.1, 0.1b, 0.1c, 0.1c3
+  - Decision 1-4 above
+Rejected:
+  - Initial install-MCUXpresso step (wrong phase)
+  - Wrong subpath assumption C:\dev\opencv-build\{lib,bin}
+All commands were executed and verified by the student; no unverified
+AI output was accepted as evidence.
+
+--------------------------------------------------------------------------------
+LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-02 | 0.1 Toolchain verify | PASS | gcc 16.2.0, g++ 16.2.0,
+cmake 4.4.3, ninja 1.13.2 (all msys64/ucrt64); OpenCV 4.12.0 install
+tree complete at C:\dev\opencv-build\opencv-install\x64\mingw
+(canonical OpenCV_DIR = .../x64/mingw/lib). Two low-impact issues
+found (transcript blanking, wrong subpath assumption) and resolved.
+MCUXpresso extension intentionally deferred to 0.2. | AI: used for
+command drafting + tree diagnosis; all commands re-run and verified.
+
+--------------------------------------------------------------------------------
+IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- DT 0.2 (SDK import) — unchanged.
+- DT 0.4 (host unit-test baseline) — must set OpenCV_DIR to the path
+  locked in Decision 2 above. If CMake fails to find OpenCV, the
+  fallback path in Decision 2 is the first retry.
+- DT 0.8 (host apps) — runtime DLLs already on PATH; no extra work.
+
+================================================================================
+END OF 0.1 WRITEUP
+================================================================================
