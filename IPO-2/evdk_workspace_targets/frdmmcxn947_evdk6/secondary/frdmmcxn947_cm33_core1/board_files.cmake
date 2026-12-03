@@ -1,0 +1,45 @@
+
+# Copyright 2026 NXP
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+mcux_add_configuration(
+    CC "-DSDK_DEBUGCONSOLE=1"
+    CX "-DSDK_DEBUGCONSOLE=1"
+)
+
+mcux_add_source(
+    SOURCES frdmmcxn947/board.c
+            frdmmcxn947/board.h
+)
+
+mcux_add_include(
+    INCLUDES frdmmcxn947
+)
+
+mcux_add_source(
+    SOURCES frdmmcxn947/clock_config.c
+            frdmmcxn947/clock_config.h
+)
+
+mcux_add_include(
+    INCLUDES frdmmcxn947
+)
+
+mcux_add_source(
+    SOURCES cm33_core1/pin_mux.c
+            cm33_core1/pin_mux.h
+)
+
+mcux_add_include(
+    INCLUDES cm33_core1
+)
+
+mcux_add_source(
+    SOURCES cm33_core1/app_core1.h
+            cm33_core1/hardware_init_core1.c
+)
+
+mcux_add_include(
+    INCLUDES cm33_core1
+)

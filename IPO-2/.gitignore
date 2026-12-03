@@ -1,0 +1,41 @@
+# Ignore OS
+desktop.ini
+.DS_Store
+
+# Ignore Python
+__pycache__/
+*.pyc
+
+# Ignore build artifacts
+build/
+*.exe
+*.dll
+*.o
+*.obj
+*.a
+*.lib
+*.elf
+*.bin
+*.map
+
+# Ignore CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+
+# Ignore IDE
+.vscode/
+.idea/
+
+# Ignore SDK internal repos
+__repo__/
+obsolete_*
+
+# Ignore specific build dirs
+evdk_workspace_apps/**/build
+evdk_workspace_targets/**/debug/*
+evdk_workspace_targets/**/release/*
+
+# Ignore private files
+**private*

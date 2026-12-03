@@ -92,3 +92,20 @@ If understood, express and I validate. if not understood, ask
 
 
 ok, proceed to generating the "IPO2-gpt-roadmap-designTracker.txt". Note, we are short on time, so things need to be fastrack.
+
+
+
+
+
+
+
+
+
+it's the last-end extract of the log file, for token efficiency. now if valid, sufficient discussion. do the txt writeup of all that's being discussed about & related to the subsection, if not, prompt with data/instructions to follow next
+
+
+
+
+
+the "D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files" is were I extracted the gitlab repo to, "D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\gpt" is where .txt converted files live, access to both of my machines. it the gitlab repo was extract to OneDrive storage for cloud access to keep in sync; required for report writing. once the project is finished, they will be stored to "D:\HAN\Semester 7 Minor\IPO-2".
+the github repo is actually "D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IPO-2", where all of IPO-2's existing GPT writeups made so far live.

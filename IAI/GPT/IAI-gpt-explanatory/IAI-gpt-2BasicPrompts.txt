@@ -1,5 +1,5 @@
 [1.1]
-brief. provide a step-by-step walkthrough (code, CLI commands, etc whatever is suitable) to get it done. wait for me to upload results then validate results
+brief. provide a step-by-step walkthrough (code, CLI commands, etc whatever is suitable) to get it done. wait for me to upload results then validate results. to help me upload results, make sure to 'tee' the terminal outputs to "log-devtracker-[subsec].txt"
 
 if valid, do a really detailed .txt writeup, including all that's being discussed, explained, creation of new files,, change of things, and all that's relevant.
 

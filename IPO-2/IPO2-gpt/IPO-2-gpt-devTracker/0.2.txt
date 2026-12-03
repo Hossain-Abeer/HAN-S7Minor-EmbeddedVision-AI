@@ -1,0 +1,94 @@
+================================================================================
+DEVTRACKER 0.2 — SDK VERIFY  (RESULT: PASS)
+================================================================================
+Date: 2026-12-03
+Design ref: DT 0.1
+Log files: log-devtracker-0.2.txt
+
+--------------------------------------------------------------------------------
+TICK STATUS
+--------------------------------------------------------------------------------
+DT 0.1  [x]  verified 2026-12-02
+DevTracker 0.2  [x]  (this writeup)
+
+--------------------------------------------------------------------------------
+EVIDENCE
+--------------------------------------------------------------------------------
+Prerequisites (source: log-devtracker-0.2.txt):
+  git    2.55.0.windows.5
+  cmake  4.4.3
+  ninja  1.13.2
+  west   v1.5.0 (C:\dev\python311\Scripts\west.exe)
+  Python 3.11.9
+
+ARM Toolchain:
+  Path: C:\dev\toolchains\armgcc-14.2.rel1
+  Version: arm-none-eabi-gcc.exe (Arm GNU Toolchain 14.2.Rel1 (Build arm-14.52)) 14.2.1 20241119
+  ENV: ARMGCC_DIR set to User level.
+
+MCUXpresso SDK:
+  Path: C:\dev\sdks\mcuxsdk
+  Tag: v26.09.00
+  Target: frdmmcxn947 (54 repos selected, 24 examples)
+  ENV: MCUXSDK_ROOT set to User level.
+  Duration: 870.02 seconds (Full targeted update)
+
+--------------------------------------------------------------------------------
+DECISIONS LOCKED
+--------------------------------------------------------------------------------
+1. Manual CLI installation chosen over GUI MCUXpresso Installer. Prevents opaque
+   downloads to AppData and avoids the partial-cancellation failures.
+2. Cross-compiler and SDK are decoupled:
+   - Toolchain: C:\dev\toolchains\armgcc-14.2.rel1 (machine-wide)
+   - SDK: C:\dev\sdks\mcuxsdk (board-specific)
+3. `west update_board --set board frdmmcxn947` used instead of `west update`. 
+   Rationale: saves ~5-6 GB of disk space (critical for T460s 10GB temp cap) by 
+   skipping unrelated middleware and boards.
+4. Toolchain version pinned to 14.2.Rel1 as required by SDK 26.09.00.
+
+--------------------------------------------------------------------------------
+ISSUES FOUND + RESOLUTIONS (logbook dead-end record)
+--------------------------------------------------------------------------------
+Issue A — GUI Installer partially cancelled mid-Python extraction, leaving 
+          ghost registry entries and pollution in C:\Users\hossa\.
+Fix    — Used PowerShell `Remove-Item` to manually wipe installer cache, Zephyr 
+          SDK, and .mcuxpressotools. Cleaned User PATH variables.
+
+Issue B — `west init` with branch tag `MCUX_2.17.000` failed (branch not found).
+Fix    — Used actual release tag `v26.09.00` based on upstream manifest repo.
+
+Issue C — Full `west update` failed due to stale manifest URL (`mcuxsdk` repo 
+          no longer exists upstream).
+Fix    — Bypassed full update using `west update_board`, which correctly 
+          filtered and cloned the 54 active dependencies.
+
+--------------------------------------------------------------------------------
+AI USE LOG (per study guide §4)
+--------------------------------------------------------------------------------
+This subsection used AI (ChatGPT) for:
+  - Navigating NXP's shifted repo structure and `west` manifest tags.
+  - Diagnosing `west init/update` errors.
+  - Authoring terminal commands for logging and verification.
+Kept: The `update_board` targeted approach and manual install strategy.
+Rejected: Sticking with the GUI installer and standard `west update`.
+
+--------------------------------------------------------------------------------
+LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-03 | 0.2 SDK verify | PASS | Installed ARM GCC 14.2.Rel1 to 
+C:\dev\toolchains\armgcc-14.2.rel1; initialized SDK v26.09.00 for frdmmcxn947 at 
+C:\dev\sdks\mcuxsdk via `west update_board`. Env vars ARMGCC_DIR and MCUXSDK_ROOT 
+set. GUI installer abandoned for CLI manual control. | AI: Used for diagnosing 
+west manifest errors and environment setup commands.
+
+--------------------------------------------------------------------------------
+IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- DT 0.3 (Repo Clone): CMake will automatically pick up MCUXSDK_ROOT.
+- DT 0.4 (Host unit-test baseline): Unaffected, uses host GCC (ucrt64).
+- DT 0.6 (Target build): Toolchain and SDK are now in place. VS Code workspace 
+  will need to be associated with the manual paths.
+
+================================================================================
+END OF 0.2 WRITEUP
+================================================================================

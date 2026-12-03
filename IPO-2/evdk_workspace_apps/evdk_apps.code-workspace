@@ -1,0 +1,32 @@
+{
+	"folders": [
+		{
+			"name": "evdk_images",
+			"path": "../evdk_images"
+		},
+		{
+			"name": "evdk_operators",
+			"path": "../evdk_operators"
+		},
+		{
+			"name": "evdk_img_from_file",
+			"path": "evdk_img_from_file"
+		},
+		{
+			"name": "evdk_histogram_webcam",
+			"path": "evdk_histogram_webcam"
+		},
+		{
+			"name": "evdk_unit_test",
+			"path": "evdk_unit_test"
+		},
+		{
+			"name": "evdk_webcam",
+			"path": "evdk_webcam"
+		}
+	],
+	"settings": {
+		"cmake.autoSelectActiveFolder": false,
+		"cmake.defaultActiveFolder": "evdk_unit_test",
+	}
+}

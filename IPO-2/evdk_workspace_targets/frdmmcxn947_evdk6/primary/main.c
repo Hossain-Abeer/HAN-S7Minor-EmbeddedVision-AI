@@ -1,0 +1,1392 @@
+/*! ***************************************************************************
+ *
+ * \brief     EVDK main application
+ * \file      main.c
+ * \author    Hugo Arends - HAN Embedded Vision and Machine Learning
+ * \author
+ * \date      October 2026
+ *
+ * \details   Successfully tested with:
+ *            - MCUXpresso SDK 26.06.00
+ *
+ * \copyright 2026 HAN University of Applied Sciences. All Rights Reserved.
+ *            \n\n
+ *            Permission is hereby granted, free of charge, to any person
+ *            obtaining a copy of this software and associated documentation
+ *            files (the "Software"), to deal in the Software without
+ *            restriction, including without limitation the rights to use,
+ *            copy, modify, merge, publish, distribute, sublicense, and/or sell
+ *            copies of the Software, and to permit persons to whom the
+ *            Software is furnished to do so, subject to the following
+ *            conditions:
+ *            \n\n
+ *            The above copyright notice and this permission notice shall be
+ *            included in all copies or substantial portions of the Software.
+ *            \n\n
+ *            THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ *            EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+ *            OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ *            NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+ *            HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+ *            WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ *            FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ *            OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * \copyright Copyright 2024 NXP
+ *            All rights reserved.
+ *
+ *            SPDX-License-Identifier: BSD-3-Clause
+ *
+ *****************************************************************************/
+#include "main.h"
+#include <sys/time.h>
+#include "pin_mux.h"
+#include "clock_config.h"
+#include "board.h"
+#include "fsl_flexio_mculcd.h"
+#include "fsl_debug_console.h"
+#include "fsl_st7796s.h"
+#include "fsl_gpio.h"
+#include "fsl_smartdma.h"
+#include "fsl_smartdma_prv.h"
+#include "fsl_inputmux.h"
+#include "fsl_ov7670.h"
+#include "fsl_ctimer.h"
+#include "uvc_camera.h"
+
+#include "image.h"
+
+#include "coding_and_compression.h"
+#include "fonts.h"
+#include "graphics_algorithms.h"
+#include "histogram_operations.h"
+#include "image_fundamentals.h"
+#include "mensuration.h"
+#include "morphological_filters.h"
+#include "noise.h"
+#include "nonlinear_filters.h"
+#include "operators.h"
+#include "segmentation.h"
+#include "spatial_filters.h"
+#include "spatial_frequency_filters.h"
+#include "transforms.h"
+#include "scalefast_dualcore_core0.h"
+
+/*******************************************************************************
+ * Definitions
+ ******************************************************************************/
+
+/*******************************************************************************
+ * Prototypes
+ ******************************************************************************/
+
+ #if (LCD_PAR_S035 == 1)
+
+void BOARD_SetCSPin(bool set);
+void BOARD_SetRSPin(bool set);
+void BOARD_SetResetPin(bool set);
+
+static void EVDK_InitFlexioMcuLcd(void);
+static void EVDK_InitPanel(void);
+static status_t EVDK_LcdWriteCommand(void *dbiXferHandle, uint32_t command);
+static status_t EVDK_LcdWriteData(void *dbiXferHandle, void *data,
+    uint32_t len_byte);
+static status_t EVDK_LcdWriteMemory(void *dbiXferHandle, uint32_t command,
+    const void *data, uint32_t len_byte);
+static void EVDK_DrawWindow(uint16_t startX, uint16_t startY, uint16_t endX,
+    uint16_t endY, const uint8_t *data, uint32_t pixelLen);
+
+#endif
+
+static void EVDK_InitCamera(void);
+static void EVDK_InitSmartDma(void);
+
+void EVDK_SystemInit(void);
+
+void EVDK_ExampleWebcamBgr888(void);
+void EVDK_ExampleWebcamBgr888TestPattern(void);
+void EVDK_ExampleWebcamUint8(void);
+void EVDK_ExampleTemplate(void);
+void EVDK_ExampleDualcore(void);
+void EVDK_FinalAssignment(void);
+
+// $$ main_extra_h >
+// < main_extra_h $$
+
+/*******************************************************************************
+ * Variables
+ ******************************************************************************/
+
+#if (LCD_PAR_S035 == 1)
+
+// The FlexIO MCU LCD device
+static FLEXIO_MCULCD_Type flexioLcdDev =
+{
+    .flexioBase          = EVDK_FLEXIO,
+    .busType             = kFLEXIO_MCULCD_8080,
+    .dataPinStartIndex   = EVDK_FLEXIO_DATA_PIN_START,
+    .ENWRPinIndex        = EVDK_FLEXIO_WR_PIN,
+    .RDPinIndex          = EVDK_FLEXIO_RD_PIN,
+    .txShifterStartIndex = EVDK_FLEXIO_TX_START_SHIFTER,
+    .txShifterEndIndex   = EVDK_FLEXIO_TX_END_SHIFTER,
+    .rxShifterStartIndex = EVDK_FLEXIO_RX_START_SHIFTER,
+    .rxShifterEndIndex   = EVDK_FLEXIO_RX_END_SHIFTER,
+    .timerIndex          = EVDK_FLEXIO_TIMER,
+    .setCSPin            = BOARD_SetCSPin,
+    .setRSPin            = BOARD_SetRSPin,
+    .setRDWRPin          = NULL // Not used in 8080 mode
+};
+
+// The functions used to drive the panel
+static dbi_xfer_ops_t s_flexioDbiOps =
+{
+    .writeCommand          = EVDK_LcdWriteCommand,
+    .writeData             = EVDK_LcdWriteData,
+    .writeMemory           = EVDK_LcdWriteMemory,
+    .readMemory            = NULL, // No reading in this project
+    .setMemoryDoneCallback = NULL, // Write memory is blocking function, don't
+                                   // need callback.
+};
+
+// Panel handle
+static st7796s_handle_t lcdHandle;
+
+#endif
+
+// Camera resource
+const ov7670_resource_t resource =
+{
+    .i2cSendFunc    = BOARD_Camera_I2C_SendSCCB,
+    .i2cReceiveFunc = BOARD_Camera_I2C_ReceiveSCCB,
+    // Some camera modules produce horizontal artifacts with 12 MHz XCLK,
+    // Use kOV7670_InputClock24MHZ to avoid this if needed
+    .xclock         = kOV7670_InputClock12MHZ,
+};
+
+// Camera handle
+camera_device_handle_t handle =
+{
+    .resource = (void *)&resource,
+    .ops      = &ov7670_ops,
+};
+
+// SmartDMA core needs its own stack. The file fsl_smartdma_mcxn.h
+// describes that this shall be at least 64 bytes.
+static volatile uint8_t smartdma_stack[64] = {0};
+static volatile bool camera_complete_flag = false;
+
+// Note: The heap (malloc()) is used for allocating image data
+//
+// uint8_pixel_t : 160 * 120 * 1 = 19200 bytes per image
+// int16_pixel_t : 160 * 120 * 2 = 38400 bytes per image
+// int32_pixel_t : 160 * 120 * 4 = 76800 bytes per image
+// uyvy_pixel_t  : 160 * 120 * 2 = 38400 bytes per image
+// bgr888_pixel_t: 160 * 120 * 3 = 57600 bytes per image
+// float_pixel_t : 160 * 120 * 4 = 76800 bytes per image
+// bgr565_pixel_t: 160 * 120 * 2 = 38400 bytes per image
+//
+// Notes
+// - RAMX is used for running SMARTDMA code.
+// - RAM error correction (ECC) is disbaled for all RAM regions.
+//   Error correction uses extra bits, reducing available memory.
+//   In this project, extra memory is preferred over error correction.
+// - RAMH (32kB) is used for core1, both for code execution and data.
+//   Refer to the core1 linker script MCXN947_cm33_core1_ram.ld to see how
+//   this is arranged.
+// - The core0 heap is configured to fit 17 images of type  uint8_pixel_t.
+
+// Globally shared images. Allocation of these images is taken care of in
+// main(). Not static, so these can be referenced externally in other source
+// files.
+image_t *cam;
+image_t *usb;
+
+// Variable for USB
+// Not static, because referenced in uvc_camera.c
+volatile uint32_t g_image_available_for_usb = 0;
+
+// For dual core synchronization
+volatile bool g_core1_boot_flag = false;
+
+/*******************************************************************************
+ * Code
+ ******************************************************************************/
+int _gettimeofday(struct timeval *tv, void *tzvp)
+{
+    // This function is required by the newlib C library, which is used for
+    // printf and other standard C functions. It is called by the library to get
+    // the current time. The EVDK does not have a real-time clock, so we just
+    // return 0 for the time. This is sufficient for the purposes of this project,
+    // as we do not use any time-related functions that require a valid timestamp.
+    (void)tv;
+    (void)tzvp;
+    return 0;
+}
+
+static void SDMA_CompleteCallback(void *param)
+{
+    camera_complete_flag = true;
+}
+
+#if (LCD_PAR_S035 == 1)
+
+void BOARD_SetCSPin(bool set)
+{
+    GPIO_PinWrite(EVDK_LCD_CS_GPIO, EVDK_LCD_CS_PIN, set ? 1U : 0U);
+}
+
+void BOARD_SetRSPin(bool set)
+{
+    GPIO_PinWrite(EVDK_LCD_RS_GPIO, EVDK_LCD_RS_PIN, set ? 1U : 0U);
+}
+
+void BOARD_SetResetPin(bool set)
+{
+    GPIO_PinWrite(EVDK_LCD_RST_GPIO, EVDK_LCD_RST_PIN, set ? 1U : 0U);
+}
+
+static status_t EVDK_LcdWriteCommand(void *dbiXferHandle, uint32_t command)
+{
+    // dbiXferHandle is actually flexioLcdDev, set by LCD_Init 4th parameter
+    FLEXIO_MCULCD_Type *flexioLCD = (FLEXIO_MCULCD_Type *)dbiXferHandle;
+
+    FLEXIO_MCULCD_StartTransfer(flexioLCD);
+    FLEXIO_MCULCD_WriteCommandBlocking(flexioLCD, command);
+    FLEXIO_MCULCD_StopTransfer(flexioLCD);
+
+    return kStatus_Success;
+}
+
+static status_t EVDK_LcdWriteData(void *dbiXferHandle, void *data,
+    uint32_t len_byte)
+{
+    // dbiXferHandle is actually flexioLcdDev, set by LCD_Init 4th parameter
+    FLEXIO_MCULCD_Type *flexioLCD = (FLEXIO_MCULCD_Type *)dbiXferHandle;
+
+    FLEXIO_MCULCD_StartTransfer(flexioLCD);
+    FLEXIO_MCULCD_WriteDataArrayBlocking(flexioLCD, data, len_byte);
+    FLEXIO_MCULCD_StopTransfer(flexioLCD);
+
+    return kStatus_Success;
+}
+
+static status_t EVDK_LcdWriteMemory(void *dbiXferHandle, uint32_t command,
+    const void *data, uint32_t len_byte)
+{
+    // dbiXferHandle is actually flexioLcdDev, set by LCD_Init 4th parameter
+    FLEXIO_MCULCD_Type *flexioLCD = (FLEXIO_MCULCD_Type *)dbiXferHandle;
+
+    FLEXIO_MCULCD_StartTransfer(flexioLCD);
+    FLEXIO_MCULCD_WriteCommandBlocking(flexioLCD, command);
+    FLEXIO_MCULCD_WriteDataArrayBlocking(flexioLCD, data, len_byte);
+    FLEXIO_MCULCD_StopTransfer(flexioLCD);
+
+    return kStatus_Success;
+}
+
+static void EVDK_InitFlexioMcuLcd(void)
+{
+    status_t status;
+
+    flexio_mculcd_config_t flexioMcuLcdConfig;
+
+    const gpio_pin_config_t pinConfig = {
+        .pinDirection = kGPIO_DigitalOutput,
+        .outputLogic  = 1,
+    };
+
+    // Set LCD CS, RS, and reset pin to output
+    GPIO_PinInit(EVDK_LCD_RST_GPIO, EVDK_LCD_RST_PIN, &pinConfig);
+    GPIO_PinInit(EVDK_LCD_CS_GPIO, EVDK_LCD_CS_PIN, &pinConfig);
+    GPIO_PinInit(EVDK_LCD_RS_GPIO, EVDK_LCD_RS_PIN, &pinConfig);
+
+    /*
+     * Initialize the flexio MCU LCD
+     *
+     * flexioMcuLcdConfig.enable = true;
+     * flexioMcuLcdConfig.enableInDoze = false;
+     * flexioMcuLcdConfig.enableInDebug = true;
+     * flexioMcuLcdConfig.enableFastAccess = true;
+     * flexioMcuLcdConfig.baudRate_Bps = 96000000U;
+     */
+    FLEXIO_MCULCD_GetDefaultConfig(&flexioMcuLcdConfig);
+    flexioMcuLcdConfig.baudRate_Bps = EVDK_FLEXIO_BAUDRATE_BPS;
+
+    status = FLEXIO_MCULCD_Init(&flexioLcdDev, &flexioMcuLcdConfig,
+        EVDK_FLEXIO_CLOCK_FREQ);
+
+    if (kStatus_Success != status)
+    {
+        PRINTF("FlexIO MCULCD init failed\r\n");
+        while (1)
+        {}
+    }
+}
+
+static void EVDK_InitPanel(void)
+{
+    status_t status;
+
+    const st7796s_config_t st7796sConfig =
+    {
+        .driverPreset    = kST7796S_DriverPresetLCDPARS035,
+        // Cannot use kST7796S_PixelFormatBGR888, as this seems not to be
+        // supported by the ST7796S controller in 16-bit parallel mode
+        .pixelFormat     = kST7796S_PixelFormatRGB565,
+        .orientationMode = kST7796S_Orientation180,
+        .teConfig        = kST7796S_TEDisabled,
+        .invertDisplay   = true,
+        .flipDisplay     = false,
+        .bgrFilter       = false
+    };
+
+    // Reset the LCD controller
+    BOARD_SetResetPin(false);
+    SDK_DelayAtLeastUs(1, SystemCoreClock);
+    BOARD_SetResetPin(true);
+    SDK_DelayAtLeastUs(5000, SystemCoreClock);
+
+    status = ST7796S_Init(&lcdHandle, &st7796sConfig, &s_flexioDbiOps, &flexioLcdDev);
+
+    if (kStatus_Success != status)
+    {
+        PRINTF("LCD initialization failed\r\n");
+        while (1)
+        {}
+    }
+
+    ST7796S_EnableDisplay(&lcdHandle, true);
+}
+
+/*
+ * Draw the given window with array of pixels
+ */
+static void EVDK_DrawWindow(uint16_t startX, uint16_t startY, uint16_t endX,
+     uint16_t endY, const uint8_t *data, uint32_t pixelLen)
+{
+    ST7796S_SelectArea(&lcdHandle, startX, startY, endX, endY);
+    ST7796S_WritePixels(&lcdHandle, (uint16_t *)data, pixelLen);
+}
+
+#endif
+
+static void EVDK_InitCamera(void)
+{
+    // Init ov7670 module with default setting.
+    camera_config_t camconfig =
+    {
+        // Although the define says YUYV, the OV7670 camera module is
+        // configured as follows after initialization (also see OV7670
+        // datasheet):
+        // TSLB:  0x08 = 0b0000_1000
+        // COM13: 0x88 = 0b1000_1000
+        // TSLB[3], COM13[0] = 10 => UYVY
+        //
+        // This means pixels are stored in memory as follows (U/V is LSB, Y
+        // is MSB):
+        //  31                                0
+        // |YYYYYYYY VVVVVVVV|YYYYYYYY UUUUUUUU|
+        // |     pixel 1     |     pixel 0     |
+        .pixelFormat                = kVIDEO_PixelFormatYUYV,
+        .resolution                 = EVDK_CAMERA_RESOLUTION,
+        .framePerSec                = 30,
+        .interface                  = kCAMERA_InterfaceGatedClock,
+        .frameBufferLinePitch_Bytes = 0, // Not used
+        .controlFlags               = 0, // Not used
+        .bytesPerPixel              = 0, // Not used
+        .mipiChannel                = 0, // Not used
+        .csiLanes                   = 0, // Not used
+    };
+
+    BOARD_Camera_I2C_Init();
+    CAMERA_DEVICE_Init(&handle, &camconfig);
+}
+
+static void EVDK_InitSmartDma(void)
+{
+    static smartdma_camera_param_t smartdmaParam;
+
+    // Init smartdma for camera
+    SMARTDMA_InitWithoutFirmware();
+    SMARTDMA_InstallFirmware(SMARTDMA_CAMERA_MEM_ADDR,
+        s_smartdmaCameraFirmware, SMARTDMA_CAMERA_FIRMWARE_SIZE);
+    SMARTDMA_InstallCallback(SDMA_CompleteCallback, NULL);
+    NVIC_EnableIRQ(SMARTDMA_IRQn);
+    NVIC_SetPriority(SMARTDMA_IRQn, 3);
+
+    // Boot smartdma
+    smartdmaParam.smartdma_stack = (uint32_t *)smartdma_stack;
+    smartdmaParam.p_buffer       = (uint32_t *)cam->data;
+    // The frame size that the firmware fetches must be smaller than or
+    // equal to the camera resolution. In this case it is half of the camera
+    // resolution
+    SMARTDMA_Boot(EVDK_SMARTDMA_API, &smartdmaParam, 0x2);
+}
+
+void EVDK_SystemInit(void)
+{
+    // -------------------------------------------------------------------------
+    // Image allocation
+    // -------------------------------------------------------------------------
+    cam = newUyvyImage(EVDK_WIDTH, EVDK_HEIGHT);
+    usb = newBgr888Image(EVDK_WIDTH, EVDK_HEIGHT);
+
+    if(usb == NULL)
+    {
+        PRINTF("Error. Could not allocate image memory\r\n");
+        while(1)
+        {}
+    }
+
+    // -------------------------------------------------------------------------
+    // Memory
+    // -------------------------------------------------------------------------
+    // Make sure that ECC is disabled for all memory banks, so the entire RAM
+    // memory (RAMA to RAMH) is available for use by the application
+    SYSCON->ECC_ENABLE_CTRL = 0;
+
+    // -------------------------------------------------------------------------
+    // Board
+    // -------------------------------------------------------------------------
+    BOARD_InitHardware();
+    EVDK_InitCamera();
+    EVDK_InitSmartDma();
+    #if (LCD_PAR_S035 == 1)
+    EVDK_InitFlexioMcuLcd();
+    EVDK_InitPanel();
+    #endif
+    USB_DeviceApplicationInit();
+
+    // -------------------------------------------------------------------------
+    // Clear the LCD
+    // -------------------------------------------------------------------------
+    #if (LCD_PAR_S035 == 1)
+
+    // Use the usb data section for clearing the screen in muliple windows
+    memset((void *)usb->data, 0x00,
+        sizeof(bgr888_pixel_t) * usb->cols * usb->rows);
+    for(uint32_t y=0; y<4U; y++)
+    {
+        for(uint32_t x=0; x<2U; x++)
+        {
+            uint32_t startx = x * usb->cols;
+            uint32_t starty = y * usb->rows;
+            EVDK_DrawWindow(startx, starty, startx + usb->cols - 1,
+                starty + usb->rows - 1, (const uint8_t *)(usb->data),
+                usb->cols * usb->rows);
+        }
+    }
+
+    #endif
+    // -------------------------------------------------------------------------
+    // Start timer for performance measurements
+    // -------------------------------------------------------------------------
+
+    ctimer_config_t config =
+    {
+        .mode = kCTIMER_TimerMode,
+        .prescale = 0,
+        .input = kCTIMER_Capture_0 // Not used in Timer mode
+    };
+
+    CTIMER_Init(CTIMER0, &config);
+    CTIMER_StartTimer(CTIMER0);
+}
+
+/*!
+ * @brief Main function
+ */
+int main(void)
+{
+    // -------------------------------------------------------------------------
+    // Initialize the system
+    // -------------------------------------------------------------------------
+    EVDK_SystemInit();
+
+    PRINTF("EVDK Application start\r\n");
+    PRINTF("%s\r\n", __func__);
+
+    // -------------------------------------------------------------------------
+    // Start BGR888 webcam mode if SW2 is pressed during startup
+    // Note. SW3 (P0_6) cannot be used to detect a switch press at reset,
+    //       because it is also used as an ISP pin.
+    // -------------------------------------------------------------------------
+    if(GPIO_PinRead(BOARD_SW2_GPIO, BOARD_SW2_GPIO_PIN) == 0)
+    {
+        PRINTF("SW2 pressed - starting bgr888 webcam mode\r\n");
+        EVDK_ExampleWebcamBgr888();
+    }
+
+    // -------------------------------------------------------------------------
+    // Select one example
+    // -------------------------------------------------------------------------
+
+    EVDK_ExampleWebcamBgr888();
+    // EVDK_ExampleWebcamBgr888TestPattern();
+    // EVDK_ExampleWebcamUint8();
+    // EVDK_ExampleTemplate();
+    // EVDK_ExampleDualcore();
+    // EVDK_FinalAssignment();
+
+    // $$ main_extra_function_calls >
+    // < main_extra_function_calls $$
+
+    // -------------------------------------------------------------------------
+    // Should never reach this
+    // -------------------------------------------------------------------------
+    PRINTF("Error. Should never reach this when one of the examples is " \
+        "enabled\r\n");
+
+    while(1U)
+    {
+        // Intentionally left blank
+    }
+}
+
+void EVDK_ExampleWebcamBgr888(void)
+{
+    PRINTF("%s\r\n", __func__);
+
+    // -------------------------------------------------------------------------
+    // Local image memory allocation
+    // -------------------------------------------------------------------------
+    #if (LCD_PAR_S035 == 1)
+
+    const char *font = Dialog_plain_12;
+
+    image_t *lcd_txt = newBgr565Image(320, font[1]);
+    image_t *lcd_img = newBgr565Image(EVDK_WIDTH, EVDK_HEIGHT);
+
+    if(lcd_img == NULL)
+    {
+        PRINTF("Could not allocate image memory\r\n");
+        while(1)
+        {}
+    }
+
+    #endif
+    // -------------------------------------------------------------------------
+    // LCD info
+    // -------------------------------------------------------------------------
+    #if (LCD_PAR_S035 == 1)
+
+    textSetfont(font);
+    textSetFlipCharacters(true);
+    textSetBgr565Colors(0x0000, 0x7BEF);
+    textSetxy(0, 0);
+    textPutstring(lcd_txt, __func__);
+
+    EVDK_DrawWindow(0, lcd_txt->rows, lcd_txt->cols - 1, 2 * lcd_txt->rows - 1,
+        (const uint8_t *)(lcd_txt->data), lcd_txt->cols * lcd_txt->rows);
+
+    clearBgr565Image(lcd_txt);
+
+    #endif
+
+    while(1U)
+    {
+        // ---------------------------------------------------------------------
+        // Wait for camera image complete
+        // ---------------------------------------------------------------------
+        while(camera_complete_flag == 0)
+        {}
+
+        camera_complete_flag = 0;
+
+        // GPIO_PortToggle(BOARD_LED_GREEN_GPIO, 1U << BOARD_LED_GREEN_GPIO_PIN);
+
+        uint32_t interval_us = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // ---------------------------------------------------------------------
+        // Reset timer
+        // ---------------------------------------------------------------------
+        CTIMER_Reset(CTIMER0);
+
+        // Copy timestamp
+        uint32_t us1 = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // ---------------------------------------------------------------------
+        // Display interval on LCD
+        // ---------------------------------------------------------------------
+        #if (LCD_PAR_S035 == 1)
+
+        char str[16];
+        sprintf(str, "%03ld ms", interval_us / 1000);
+
+        textSetBgr565Colors(0x0000, 0xFFFF);
+        textSetxy(0, 0);
+        textPutstring(lcd_txt, str);
+
+        EVDK_DrawWindow(0, 0, lcd_txt->cols - 1, lcd_txt->rows - 1,
+            (const uint8_t *)(lcd_txt->data), lcd_txt->cols * lcd_txt->rows);
+
+        PRINTF("%s | ", str);
+
+        #else
+
+        PRINTF("%04d ms | ", interval_us / 1000);
+
+        #endif
+        // ---------------------------------------------------------------------
+        // Image processing pipeline
+        // ---------------------------------------------------------------------
+
+        convertUyvyToBgr888(cam, usb);
+
+        // ---------------------------------------------------------------------
+        // Optionally wait while frame is being handled by USB.
+        // This will wait forever if there is no USB connection!
+        // ---------------------------------------------------------------------
+        #if 0
+
+        while(g_image_available_for_usb == 1)
+        {}
+
+        #endif
+        // ---------------------------------------------------------------------
+        // Image on LCD display
+        // ---------------------------------------------------------------------
+        #if (LCD_PAR_S035 == 1)
+
+        convertToBgr565(usb, lcd_img);
+
+        // Image centering
+        uint32_t startx = (320U / 2U) - (EVDK_WIDTH / 2U);
+        uint32_t starty = (480U / 2U) - (EVDK_HEIGHT / 2U);
+
+        EVDK_DrawWindow(startx, starty, startx + EVDK_WIDTH - 1,
+            starty + EVDK_HEIGHT - 1, (const uint8_t *)(lcd_img->data),
+            lcd_img->cols * lcd_img->rows);
+
+        #endif
+        // ---------------------------------------------------------------------
+        // Set flag for USB interface that a new frame is available
+        // ---------------------------------------------------------------------
+        g_image_available_for_usb = 1;
+
+        // Copy timestamp
+        uint32_t us2 = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // Print debug info
+        PRINTF("delta: %d us\r\n", us2 - us1);
+    }
+}
+
+void EVDK_ExampleWebcamBgr888TestPattern(void)
+{
+    PRINTF("%s\r\n", __func__);
+
+    // -------------------------------------------------------------------------
+    // Local image memory allocation
+    // -------------------------------------------------------------------------
+    #if (LCD_PAR_S035 == 1)
+
+    const char *font = Dialog_plain_12;
+
+    image_t *lcd_txt = newBgr565Image(320, font[1]);
+    image_t *lcd_img = newBgr565Image(EVDK_WIDTH, EVDK_HEIGHT);
+
+    #endif
+
+    image_t *bgr888 = newBgr888Image(EVDK_WIDTH, EVDK_HEIGHT);
+
+    if(bgr888 == NULL)
+    {
+        PRINTF("Could not allocate image memory\r\n");
+        while(1)
+        {}
+    }
+
+    // -------------------------------------------------------------------------
+    // LCD info
+    // -------------------------------------------------------------------------
+    #if (LCD_PAR_S035 == 1)
+
+    textSetfont(font);
+    textSetFlipCharacters(true);
+    textSetBgr565Colors(0x0000, 0x7BEF);
+    textSetxy(0, 0);
+    textPutstring(lcd_txt, __func__);
+
+    EVDK_DrawWindow(0, lcd_txt->rows, lcd_txt->cols - 1, 2 * lcd_txt->rows - 1,
+        (const uint8_t *)(lcd_txt->data), lcd_txt->cols * lcd_txt->rows);
+
+    clearBgr565Image(lcd_txt);
+
+    #endif
+    // -------------------------------------------------------------------------
+    // Test pattern color lookup table
+    // -------------------------------------------------------------------------
+    const bgr888_pixel_t colorLut[] =
+    {
+        {.b=0x00, .g=0x00, .r=0xFF}, // Red
+        {.b=0x00, .g=0xFF, .r=0x00}, // Green
+        {.b=0xFF, .g=0x00, .r=0x00}, // Blue
+        {.b=0x00, .g=0xFF, .r=0xFF}, // Yellow
+        {.b=0xFF, .g=0x00, .r=0xFF}, // Magenta
+        {.b=0xFF, .g=0xFF, .r=0x00}, // Cyan
+        {.b=0xFF, .g=0xFF, .r=0xFF}, // White
+        {.b=0x00, .g=0x00, .r=0x00}, // Black
+    };
+
+    const uint32_t numberOfColors = sizeof(colorLut) / sizeof(bgr888_pixel_t);
+    bgr888_pixel_t color = {0x00, 0x00, 0x00};
+    uint32_t cnt = 0;
+    uint32_t cnt30ms = 0;
+
+    while(1U)
+    {
+        // ---------------------------------------------------------------------
+        // Wait for camera image complete
+        // ---------------------------------------------------------------------
+        while(camera_complete_flag == 0)
+        {}
+
+        camera_complete_flag = 0;
+
+        uint32_t interval_us = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // ---------------------------------------------------------------------
+        // Reset timer
+        // ---------------------------------------------------------------------
+        CTIMER_Reset(CTIMER0);
+
+        // Copy timestamp
+        uint32_t us1 = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // ---------------------------------------------------------------------
+        // Display interval on LCD
+        // ---------------------------------------------------------------------
+        #if (LCD_PAR_S035 == 1)
+
+        char str[16];
+        sprintf(str, "%03ld ms", interval_us / 1000);
+
+        textSetBgr565Colors(0x0000, 0xFFFF);
+        textSetxy(0, 0);
+        textPutstring(lcd_txt, str);
+
+        EVDK_DrawWindow(0, 0, lcd_txt->cols - 1, lcd_txt->rows - 1,
+            (const uint8_t *)(lcd_txt->data), lcd_txt->cols * lcd_txt->rows);
+
+        PRINTF("%s | ", str);
+
+        #else
+
+        PRINTF("%04d ms | ", interval_us / 1000);
+
+        #endif
+        // ---------------------------------------------------------------------
+        // Image processing pipeline
+        // ---------------------------------------------------------------------
+
+        // Change color approximately every second, assuming camera framerate is
+        // 30 fps
+        cnt30ms++;
+        if(cnt30ms >= 30U)
+        {
+            cnt30ms = 0;
+
+            // Set color
+            color = colorLut[cnt];
+
+            // Calculate next index
+            cnt = (cnt == (numberOfColors-1)) ? 0 : cnt + 1;
+
+            PRINTF("Color: B=0x%02X G=0x%02X R=0x%02X\r\n         ",
+                color.b, color.g, color.r);
+
+            // Set LEDs according to color
+            // GPIO_PinWrite(BOARD_LED_RED_GPIO, BOARD_LED_RED_GPIO_PIN, color.r == 0);
+            // GPIO_PinWrite(BOARD_LED_GREEN_GPIO, BOARD_LED_GREEN_GPIO_PIN, color.g == 0);
+            // GPIO_PinWrite(BOARD_LED_BLUE_GPIO, BOARD_LED_BLUE_GPIO_PIN, color.b == 0);
+        }
+
+
+
+        // \todo Copy-and-paste week 1 code here
+
+
+
+        // Convert bgr888_pixel_t image to USB
+        copyBgr888Image(bgr888, usb);
+
+        // ---------------------------------------------------------------------
+        // Image on LCD display
+        // ---------------------------------------------------------------------
+        #if (LCD_PAR_S035 == 1)
+
+        convertToBgr565(usb, lcd_img);
+
+        // Image centering
+        uint32_t startx = (320U / 2U) - (EVDK_WIDTH / 2U);
+        uint32_t starty = (480U / 2U) - (EVDK_HEIGHT / 2U);
+
+        EVDK_DrawWindow(startx, starty, startx + EVDK_WIDTH - 1,
+            starty + EVDK_HEIGHT - 1, (const uint8_t *)(lcd_img->data),
+            lcd_img->cols * lcd_img->rows);
+
+        #endif
+        // ---------------------------------------------------------------------
+        // Set flag for USB interface that a new frame is available
+        // ---------------------------------------------------------------------
+
+        g_image_available_for_usb = 1;
+
+        // Copy timestamp
+        uint32_t us2 = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // Print debug info
+        PRINTF("delta: %d us\r\n", us2 - us1);
+    }
+}
+
+void EVDK_ExampleWebcamUint8(void)
+{
+    PRINTF("%s\r\n", __func__);
+
+    // -------------------------------------------------------------------------
+    // Local image memory allocation
+    // -------------------------------------------------------------------------
+    #if (LCD_PAR_S035 == 1)
+
+    const char *font = Dialog_plain_12;
+
+    image_t *lcd_txt = newBgr565Image(320, font[1]);
+    image_t *lcd_img = newBgr565Image(EVDK_WIDTH, EVDK_HEIGHT);
+
+    #endif
+
+    image_t *src = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+    image_t *dst = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+
+    if(dst == NULL)
+    {
+        PRINTF("Could not allocate image memory\r\n");
+        while(1)
+        {}
+    }
+
+    // -------------------------------------------------------------------------
+    // LCD info
+    // -------------------------------------------------------------------------
+    #if (LCD_PAR_S035 == 1)
+
+    textSetfont(font);
+    textSetFlipCharacters(true);
+    textSetBgr565Colors(0x0000, 0x7BEF);
+    textSetxy(0, 0);
+    textPutstring(lcd_txt, __func__);
+
+    EVDK_DrawWindow(0, lcd_txt->rows, lcd_txt->cols - 1, 2 * lcd_txt->rows - 1,
+        (const uint8_t *)(lcd_txt->data), lcd_txt->cols * lcd_txt->rows);
+
+    clearBgr565Image(lcd_txt);
+
+    #endif
+
+    while(1U)
+    {
+        // ---------------------------------------------------------------------
+        // Wait for camera image complete
+        // ---------------------------------------------------------------------
+        while(camera_complete_flag == 0)
+        {}
+
+        camera_complete_flag = 0;
+
+        uint32_t interval_us = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // ---------------------------------------------------------------------
+        // Reset timer
+        // ---------------------------------------------------------------------
+        CTIMER_Reset(CTIMER0);
+
+        // Copy timestamp
+        uint32_t us1 = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // ---------------------------------------------------------------------
+        // Display interval on LCD
+        // ---------------------------------------------------------------------
+        #if (LCD_PAR_S035 == 1)
+
+        char str[16];
+        sprintf(str, "%03ld ms", interval_us / 1000);
+
+        textSetBgr565Colors(0x0000, 0xFFFF);
+        textSetxy(0, 0);
+        textPutstring(lcd_txt, str);
+
+        EVDK_DrawWindow(0, 0, lcd_txt->cols - 1, lcd_txt->rows - 1,
+            (const uint8_t *)(lcd_txt->data), lcd_txt->cols * lcd_txt->rows);
+
+        PRINTF("%s | ", str);
+
+        #else
+
+        PRINTF("%04d ms | ", interval_us / 1000);
+
+        #endif
+        // ---------------------------------------------------------------------
+        // Image processing pipeline
+        // ---------------------------------------------------------------------
+        // Convert uyvy_pixel_t camera image to uint8_pixel_t image
+        convertUyvyToUint8(cam, src);
+
+        // Examples, select one!
+
+        copyUint8Image(src, dst);
+        // scale(src, dst);
+        // brightness(src, dst, 100);
+        // contrast(src, dst, 2.0f);
+
+        // Convert uint8_pixel_t image to bgr888_pixel_t image for USB
+        convertUint8ToBgr888(dst, usb);
+
+        // ---------------------------------------------------------------------
+        // Image on LCD display
+        // ---------------------------------------------------------------------
+        #if (LCD_PAR_S035 == 1)
+
+        convertToBgr565(usb, lcd_img);
+
+        // Image centering
+        uint32_t startx = (320U / 2U) - (EVDK_WIDTH / 2U);
+        uint32_t starty = (480U / 2U) - (EVDK_HEIGHT / 2U);
+
+        EVDK_DrawWindow(startx, starty, startx + EVDK_WIDTH - 1,
+            starty + EVDK_HEIGHT - 1, (const uint8_t *)(lcd_img->data),
+            lcd_img->cols * lcd_img->rows);
+
+        #endif
+        // ---------------------------------------------------------------------
+        // Set flag for USB interface that a new frame is available
+        // ---------------------------------------------------------------------
+
+        g_image_available_for_usb = 1;
+
+        // Copy timestamp
+        uint32_t us2 = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // Print debug info
+        PRINTF("delta: %d us\r\n", us2 - us1);
+    }
+}
+
+void EVDK_ExampleTemplate(void)
+{
+    PRINTF("%s\r\n", __func__);
+
+    // -------------------------------------------------------------------------
+    // Local image memory allocation
+    // -------------------------------------------------------------------------
+    #if (LCD_PAR_S035 == 1)
+
+    const char *font = Dialog_plain_12;
+
+    image_t *lcd_txt = newBgr565Image(320, font[1]);
+    image_t *lcd_img = newBgr565Image(EVDK_WIDTH, EVDK_HEIGHT);
+
+    #endif
+
+    image_t *src = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+    image_t *dst = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+
+    if(dst == NULL)
+    {
+        PRINTF("Could not allocate image memory\r\n");
+        while(1)
+        {}
+    }
+
+    // -------------------------------------------------------------------------
+    // LCD info
+    // -------------------------------------------------------------------------
+    #if (LCD_PAR_S035 == 1)
+
+    textSetfont(font);
+    textSetFlipCharacters(true);
+    textSetBgr565Colors(0x0000, 0x7BEF);
+    textSetxy(0, 0);
+    textPutstring(lcd_txt, __func__);
+
+    EVDK_DrawWindow(0, lcd_txt->rows, lcd_txt->cols - 1, 2 * lcd_txt->rows - 1,
+        (const uint8_t *)(lcd_txt->data), lcd_txt->cols * lcd_txt->rows);
+
+    clearBgr565Image(lcd_txt);
+
+    #endif
+
+    uint32_t us1, us2;
+
+    while(1U)
+    {
+        // ---------------------------------------------------------------------
+        // Wait for camera image complete
+        // ---------------------------------------------------------------------
+        while(camera_complete_flag == 0)
+        {}
+
+        camera_complete_flag = 0;
+
+        uint32_t interval_us = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // ---------------------------------------------------------------------
+        // Reset timer
+        // ---------------------------------------------------------------------
+        CTIMER_Reset(CTIMER0);
+
+        // Copy timestamp
+        us1 = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // ---------------------------------------------------------------------
+        // Display interval on LCD
+        // ---------------------------------------------------------------------
+        #if (LCD_PAR_S035 == 1)
+
+        char str[16];
+        sprintf(str, "%03ld ms", interval_us / 1000);
+
+        textSetBgr565Colors(0x0000, 0xFFFF);
+        textSetxy(0, 0);
+        textPutstring(lcd_txt, str);
+
+        EVDK_DrawWindow(0, 0, lcd_txt->cols - 1, lcd_txt->rows - 1,
+            (const uint8_t *)(lcd_txt->data), lcd_txt->cols * lcd_txt->rows);
+
+        PRINTF("%s | ", str);
+
+        #else
+
+        PRINTF("%04d ms | ", interval_us / 1000);
+
+        #endif
+        // ---------------------------------------------------------------------
+        // Image processing pipeline
+        // ---------------------------------------------------------------------
+        // Convert uyvy_pixel_t camera image to uint8_pixel_t image
+        convertUyvyToUint8(cam, src);
+
+        uint32_t us3 = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // \todo
+        // Use this as a playground for testing image processing functions. As
+        // an example, the following function scales the image for better
+        // visualization.
+        scale(src, dst);
+
+        uint32_t us4 = CTIMER_GetTimerCountValue(CTIMER0);
+
+        PRINTF("scale: %04d us | ", us4-us3);
+
+        convertUint8ToBgr888(dst, usb);
+
+        // ---------------------------------------------------------------------
+        // Image on LCD display
+        // ---------------------------------------------------------------------
+        #if (LCD_PAR_S035 == 1)
+
+        convertToBgr565(usb, lcd_img);
+
+        // Image centering
+        uint32_t startx = (320U / 2U) - (EVDK_WIDTH / 2U);
+        uint32_t starty = (480U / 2U) - (EVDK_HEIGHT / 2U);
+
+        EVDK_DrawWindow(startx, starty, startx + EVDK_WIDTH - 1,
+            starty + EVDK_HEIGHT - 1, (const uint8_t *)(lcd_img->data),
+            lcd_img->cols * lcd_img->rows);
+
+        #endif
+        // ---------------------------------------------------------------------
+        // Set flag for USB interface that a new frame is available
+        // ---------------------------------------------------------------------
+        g_image_available_for_usb = 1;
+
+        // Copy timestamp
+        us2 = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // Print debug info
+        PRINTF("total: %d us\r\n", us2 - us1);
+    }
+}
+
+void EVDK_ExampleDualcore(void)
+{
+    PRINTF("%s\r\n", __func__);
+
+    PRINTF("Booting core1\r\n");
+    scaleFast_dualcore_core0_init();
+
+    // -------------------------------------------------------------------------
+    // Local image memory allocation
+    // -------------------------------------------------------------------------
+    #if (LCD_PAR_S035 == 1)
+
+    const char *font = Dialog_plain_12;
+
+    image_t *lcd_txt = newBgr565Image(320, font[1]);
+    image_t *lcd_img = newBgr565Image(EVDK_WIDTH, EVDK_HEIGHT);
+
+    #endif
+
+    image_t *src = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+    image_t *dst_fast = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+    image_t *dst_dualcore = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+    image_t *dst = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+
+    if(dst == NULL)
+    {
+        PRINTF("Could not allocate image memory\r\n");
+        while(1)
+        {}
+    }
+
+    // -------------------------------------------------------------------------
+    // LCD info
+    // -------------------------------------------------------------------------
+    #if (LCD_PAR_S035 == 1)
+
+    textSetfont(font);
+    textSetFlipCharacters(true);
+    textSetBgr565Colors(0x0000, 0x7BEF);
+    textSetxy(0, 0);
+    textPutstring(lcd_txt, __func__);
+
+    EVDK_DrawWindow(0, lcd_txt->rows, lcd_txt->cols - 1, 2 * lcd_txt->rows - 1,
+        (const uint8_t *)(lcd_txt->data), lcd_txt->cols * lcd_txt->rows);
+
+    clearBgr565Image(lcd_txt);
+
+    #endif
+
+    uint32_t us1, us2;
+
+    while(1U)
+    {
+        // ---------------------------------------------------------------------
+        // Wait for camera image complete
+        // ---------------------------------------------------------------------
+        while(camera_complete_flag == 0)
+        {}
+
+        camera_complete_flag = 0;
+
+        uint32_t interval_us = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // ---------------------------------------------------------------------
+        // Reset timer
+        // ---------------------------------------------------------------------
+        CTIMER_Reset(CTIMER0);
+
+        // ---------------------------------------------------------------------
+        // Display interval on LCD
+        // ---------------------------------------------------------------------
+        #if (LCD_PAR_S035 == 1)
+
+        char str[16];
+        sprintf(str, "%03ld ms", interval_us / 1000);
+
+        textSetBgr565Colors(0x0000, 0xFFFF);
+        textSetxy(0, 0);
+        textPutstring(lcd_txt, str);
+
+        EVDK_DrawWindow(0, 0, lcd_txt->cols - 1, lcd_txt->rows - 1,
+            (const uint8_t *)(lcd_txt->data), lcd_txt->cols * lcd_txt->rows);
+
+        PRINTF("%s | ", str);
+
+        #else
+
+        PRINTF("%04d ms | ", interval_us / 1000);
+
+        #endif
+        // ---------------------------------------------------------------------
+        // Image processing pipeline
+        // ---------------------------------------------------------------------
+        // Convert uyvy_pixel_t camera image to uint8_pixel_t image
+        convertUyvyToUint8(cam, src);
+
+        // Prepare
+        clearUint8Image(dst);
+
+        us1 = CTIMER_GetTimerCountValue(CTIMER0);
+        scale(src, dst);
+        us2 = CTIMER_GetTimerCountValue(CTIMER0);
+        PRINTF("%04d us", us2-us1);
+
+        // Prepare
+        clearUint8Image(dst_fast);
+
+        us1 = CTIMER_GetTimerCountValue(CTIMER0);
+        scaleFast(src, dst_fast);
+        us2 = CTIMER_GetTimerCountValue(CTIMER0);
+        PRINTF(" | %04d us", us2-us1);
+
+        // Prepare
+        clearUint8Image(dst_dualcore);
+
+        us1 = CTIMER_GetTimerCountValue(CTIMER0);
+        scaleFast_dualcore(src, dst_dualcore);
+        us2 = CTIMER_GetTimerCountValue(CTIMER0);
+        PRINTF(" | %04d us", us2-us1);
+
+        // Select one
+        // convertUint8ToBgr888(dst, usb);
+        // convertUint8ToBgr888(dst_fast, usb);
+        convertUint8ToBgr888(dst_dualcore, usb);
+
+        // ---------------------------------------------------------------------
+        // Image on LCD display
+        // ---------------------------------------------------------------------
+        #if (LCD_PAR_S035 == 1)
+
+        convertToBgr565(usb, lcd_img);
+
+        // Image centering
+        uint32_t startx = (320U / 2U) - (EVDK_WIDTH / 2U);
+        uint32_t starty = (480U / 2U) - (EVDK_HEIGHT / 2U);
+
+        EVDK_DrawWindow(startx, starty, startx + EVDK_WIDTH - 1,
+            starty + EVDK_HEIGHT - 1, (const uint8_t *)(lcd_img->data),
+            lcd_img->cols * lcd_img->rows);
+
+        #endif
+        // ---------------------------------------------------------------------
+        // Set flag for USB interface that a new frame is available
+        // ---------------------------------------------------------------------
+        g_image_available_for_usb = 1;
+
+        PRINTF(" \r\n");
+    }
+}
+
+void EVDK_FinalAssignment(void)
+{
+    PRINTF("%s\r\n", __func__);
+
+    // -------------------------------------------------------------------------
+    // Local image memory allocation
+    // -------------------------------------------------------------------------
+    #if (LCD_PAR_S035 == 1)
+
+    const char *font = Dialog_plain_12;
+
+    image_t *lcd_txt = newBgr565Image(320, font[1]);
+    image_t *lcd_img = newBgr565Image(EVDK_WIDTH, EVDK_HEIGHT);
+
+    #endif
+
+    image_t *src = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+    image_t *dst = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+
+    if(dst == NULL)
+    {
+        PRINTF("Could not allocate image memory\r\n");
+        while(1)
+        {}
+    }
+
+    // -------------------------------------------------------------------------
+    // LCD info
+    // -------------------------------------------------------------------------
+    #if (LCD_PAR_S035 == 1)
+
+    textSetfont(font);
+    textSetFlipCharacters(true);
+    textSetBgr565Colors(0x0000, 0x7BEF);
+    textSetxy(0, 0);
+    textPutstring(lcd_txt, __func__);
+
+    EVDK_DrawWindow(0, lcd_txt->rows, lcd_txt->cols - 1, 2 * lcd_txt->rows - 1,
+        (const uint8_t *)(lcd_txt->data), lcd_txt->cols * lcd_txt->rows);
+
+    clearBgr565Image(lcd_txt);
+
+    #endif
+
+    while(1U)
+    {
+        // ---------------------------------------------------------------------
+        // Wait for camera image complete
+        // ---------------------------------------------------------------------
+        while(camera_complete_flag == 0)
+        {}
+
+        camera_complete_flag = 0;
+
+        uint32_t interval_us = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // ---------------------------------------------------------------------
+        // Reset timer
+        // ---------------------------------------------------------------------
+        CTIMER_Reset(CTIMER0);
+
+        // Copy timestamp
+        uint32_t us1 = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // ---------------------------------------------------------------------
+        // Display interval on LCD
+        // ---------------------------------------------------------------------
+        #if (LCD_PAR_S035 == 1)
+
+        char str[16];
+        sprintf(str, "%03ld ms", interval_us / 1000);
+
+        textSetBgr565Colors(0x0000, 0xFFFF);
+        textSetxy(0, 0);
+        textPutstring(lcd_txt, str);
+
+        EVDK_DrawWindow(0, 0, lcd_txt->cols - 1, lcd_txt->rows - 1,
+            (const uint8_t *)(lcd_txt->data), lcd_txt->cols * lcd_txt->rows);
+
+        PRINTF("%s | ", str);
+
+        #else
+
+        PRINTF("%04d ms | ", interval_us / 1000);
+
+        #endif
+        // ---------------------------------------------------------------------
+        // Image processing pipeline
+        // ---------------------------------------------------------------------
+        // Convert uyvy_pixel_t camera image to uint8_pixel_t image
+        convertUyvyToUint8(cam, src);
+
+        // \todo Implement the image processing pipeline for the final
+        //       assignment
+
+        // Convert uint8_pixel_t image to bgr888_pixel_t image for USB
+        convertUint8ToBgr888(dst, usb);
+
+        // ---------------------------------------------------------------------
+        // Image on LCD display
+        // ---------------------------------------------------------------------
+        #if (LCD_PAR_S035 == 1)
+
+        convertToBgr565(usb, lcd_img);
+
+        // Image centering
+        uint32_t startx = (320U / 2U) - (EVDK_WIDTH / 2U);
+        uint32_t starty = (480U / 2U) - (EVDK_HEIGHT / 2U);
+
+        EVDK_DrawWindow(startx, starty, startx + EVDK_WIDTH - 1,
+            starty + EVDK_HEIGHT - 1, (const uint8_t *)(lcd_img->data),
+            lcd_img->cols * lcd_img->rows);
+
+        #endif
+        // ---------------------------------------------------------------------
+        // Set flag for USB interface that a new frame is available
+        // ---------------------------------------------------------------------
+
+        g_image_available_for_usb = 1;
+
+        // Copy timestamp
+        uint32_t us2 = CTIMER_GetTimerCountValue(CTIMER0);
+
+        // Print debug info
+        PRINTF("delta: %d us\r\n", us2 - us1);
+    }
+}
+
+// $$ main_extra_functions >
+// < main_extra_functions $$

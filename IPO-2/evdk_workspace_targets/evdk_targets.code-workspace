@@ -1,0 +1,13 @@
+{
+	"folders": [
+		{
+			"name": "evdk_operators",
+			"path": "../evdk_operators"
+		},
+		{
+			"name": "frdmmcxn947_evdk6",
+			"path": "frdmmcxn947_evdk6"
+		}
+	],
+	"settings": {}
+}
