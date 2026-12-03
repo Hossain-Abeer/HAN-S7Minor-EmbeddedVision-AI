@@ -1,5 +1,5 @@
 [1.1]
-brief. provide a step-by-step walkthrough (code, CLI commands, etc whatever is suitable) to get it done. wait for me to upload results then validate results. to help me upload results, make sure to 'tee' the terminal outputs to "log-devtracker-[subsec].txt"
+brief about it (helping me learn). provide a step-by-step walkthrough (code, CLI commands, etc whatever is suitable) to get it done. wait for me to upload results then validate results. to help me upload results, make sure to 'tee' the terminal outputs to "log-devtracker-[subsec].txt"
 
 if valid, do a really detailed .txt writeup, including all that's being discussed, explained, creation of new files,, change of things, and all that's relevant.
 
@@ -17,7 +17,7 @@ provide the relevant skeletal code with [params] (this i will copy-paste), with 
 wait for me to upload results. validate results.
 
 
-if valid, sufficient discussion. do the txt writeup of all that's being discussed about & related to the subsection, EVERY SINGLE thing. if not valid, prompt for data
+if valid, sufficient discussion. do the txt writeup of all that's being discussed about & related to the subsection, including what you taught. if not valid, prompt for data
 
 
 

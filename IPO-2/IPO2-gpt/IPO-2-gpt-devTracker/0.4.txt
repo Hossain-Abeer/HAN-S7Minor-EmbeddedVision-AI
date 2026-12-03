@@ -1,0 +1,78 @@
+================================================================================
+DEVTRACKER 0.4 — HOST BUILD: UNIT TEST BASELINE  (RESULT: PASS)
+================================================================================
+Date: 2026-12-03
+Design ref: DT 0.4
+Log files: log-devtracker-0.4.txt
+
+--------------------------------------------------------------------------------
+TICK STATUS
+--------------------------------------------------------------------------------
+DT 0.4  [x]  verified 2026-12-03
+DevTracker 0.4  [x]
+
+--------------------------------------------------------------------------------
+EVIDENCE
+--------------------------------------------------------------------------------
+Build System: CMake 4.4.3 + Ninja 1.13.2
+Compiler: GCC 16.2.0 (MSYS2 ucrt64)
+Target Dir: ...\evdk_workspace_apps\evdk_unit_test
+Config Toggle: #define TEST_ASSIGNMENTS_ONLY (1)
+
+Test Results:
+  Total Tests: 14
+  Passed: 0
+  Failures: 14
+  Ignored: 0
+
+Failing Tests (Expected Stubs):
+  - test_contrast (histogram_operations.c)
+  - test_convertUyvyToUint8, test_scaleFast, test_convolveFast, test_findMinMax, test_assignLut (image_fundamentals.c)
+  - test_labelTwoPass, test_perimeter (mensuration.c)
+  - test_fillHolesTwoPass, test_removeBorderBlobsTwoPass (morphological_filters.c)
+  - test_meanFast (nonlinear_filters.c)
+  - test_threshold2Means, test_thresholdOtsu (segmentation.c)
+  - test_sobelFast (spatial_filters.c)
+
+--------------------------------------------------------------------------------
+DECISIONS LOCKED
+--------------------------------------------------------------------------------
+1. CLI-first approach: Using CMake CLI directly instead of relying on VS Code extension 
+   state. This proves the build is reproducible regardless of the IDE.
+2. OpenCV_DIR deprecation: The warning that `OpenCV_DIR` is unused by the project is 
+   confirmed benign. The Unity test runner only tests raw C algorithms and does not 
+   link OpenCV (unlike the host apps).
+
+--------------------------------------------------------------------------------
+ISSUES FOUND + RESOLUTIONS (logbook dead-end record)
+--------------------------------------------------------------------------------
+Issue A — CMake Warning: "Manually-specified variables were not used by the project: OpenCV_DIR"
+Fix    — Ignored. The CMakeLists.txt for evdk_unit_test does not require OpenCV. The 
+         parameter was passed globally but safely ignored.
+
+--------------------------------------------------------------------------------
+AI USE LOG (per study guide §4)
+--------------------------------------------------------------------------------
+This subsection used AI (ChatGPT) for:
+  - Authoring the CLI-based CMake configure/build scripts.
+  - Interpreting the build output and confirming the 14 failures match the graded stubs.
+Kept: The CLI build approach.
+Rejected: Assuming the OpenCV warning was a build failure.
+
+--------------------------------------------------------------------------------
+LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-03 | 0.4 Host unit-test baseline | PASS | CMake+Ninja build clean 
+(27/27 objects). Test runner confirms exactly 14 FAILs matching the assignment stubs. 
+Zero unexpected failures. OpenCV_DIR warning confirmed benign. | AI: Used for 
+build scripting and output validation.
+
+--------------------------------------------------------------------------------
+IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- DT 0.5 (Hardware prep): The host environment is green. Next step is the physical 
+  board modification (resoldering jumpers).
+
+================================================================================
+END OF 0.4 WRITEUP
+================================================================================

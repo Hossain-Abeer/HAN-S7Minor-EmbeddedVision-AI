@@ -1,0 +1,76 @@
+================================================================================
+DEVTRACKER 0.5 — HARDWARE PREP: JUMPERS + FIRMWARE  (RESULT: PASS)
+================================================================================
+Date: 2026-12-03
+Design ref: DT 0.5
+Log files: log-devtracker-0.5.txt
+
+--------------------------------------------------------------------------------
+TICK STATUS
+--------------------------------------------------------------------------------
+DT 0.5  [x]  verified 2026-12-03
+DevTracker 0.5  [x]
+
+--------------------------------------------------------------------------------
+EVIDENCE
+--------------------------------------------------------------------------------
+Log Snippet (Hardware Modification):
+  "User confirmed: y"  (Jumpers moved, OV7670 seated in J9, J17 plugged in)
+
+Log Snippet (USB Enumeration):
+  Status Class         FriendlyName
+  ------ -----         ------------
+  OK     Ports         USB Serial Device (COM4)
+  OK     USBDevice     BULK interface
+  OK     USB           USB Composite Device
+
+Log Snippet (Photo Evidence):
+  "User confirmed photo: y"
+
+--------------------------------------------------------------------------------
+DECISIONS LOCKED
+--------------------------------------------------------------------------------
+1. Physical Jumper Config: The 3 bridge jumpers were successfully moved to 
+   route the camera signals to the J9 connector.
+2. Debugger Firmware: Kept default DAPLink/MCU-Link firmware. Upgrading to 
+   J-Link is marked as optional. Since Windows successfully enumerated the 
+   board as a USB Serial Device on COM4, the existing debugger firmware is 
+   fully functional for flashing and VCOM serial output.
+
+--------------------------------------------------------------------------------
+ISSUES FOUND + RESOLUTIONS (logbook dead-end record)
+--------------------------------------------------------------------------------
+Issue A — Initial USB search for 'MCU-Link|NXP|DAPLink' returned zero results.
+Fix    — Broadened the PowerShell PnP search. Discovered Windows registered the 
+         board as a generic "USB Serial Device (COM4)" under the Ports class. 
+         This confirms the board is powered and the debugger is communicating 
+         with the host PC.
+
+--------------------------------------------------------------------------------
+AI USE LOG (per study guide §4)
+--------------------------------------------------------------------------------
+This subsection used AI (ChatGPT) for:
+  - Guiding the physical jumper modifications.
+  - Diagnosing the empty USB search (switching from friendly-name to class-based 
+    PnP filtering).
+Kept: The diagnostic PowerShell commands for hardware enumeration.
+Rejected: Assuming the board was dead just because the first USB search failed.
+
+--------------------------------------------------------------------------------
+LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-03 | 0.5 Hardware prep | PASS | 3 Jumpers moved for OV7670 J9 seating. 
+Board powered via J17. PC enumerated debugger as USB Serial Device on COM4. 
+Dated photo of modified board saved to logbook. | AI: Used to diagnose USB 
+enumeration names.
+
+--------------------------------------------------------------------------------
+IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- DT 0.6 (Target Build: Hello Webcam): Hardware is ready. The MCU-Link (COM4) 
+  is available for serial output. Next step is configuring the VS Code MCUXpresso 
+  extension to build and flash the project.
+
+================================================================================
+END OF 0.5 WRITEUP
+================================================================================

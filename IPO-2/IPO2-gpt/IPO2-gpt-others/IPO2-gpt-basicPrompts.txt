@@ -109,3 +109,16 @@ it's the last-end extract of the log file, for token efficiency. now if valid, s
 
 the "D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\Files" is were I extracted the gitlab repo to, "D:\User\Hossain Abeer\OneDrive - HAN\HAN\Semester 7 Minor\IPO-2\gpt" is where .txt converted files live, access to both of my machines. it the gitlab repo was extract to OneDrive storage for cloud access to keep in sync; required for report writing. once the project is finished, they will be stored to "D:\HAN\Semester 7 Minor\IPO-2".
 the github repo is actually "D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IPO-2", where all of IPO-2's existing GPT writeups made so far live.
+
+
+
+
+
+
+
+brief about it (helping me learn). provide a step-by-step walkthrough (code, CLI commands, etc whatever is suitable) to get it done. wait for me to upload results then validate results. to help me upload results, make sure to 'tee' the terminal outputs to "log-devtracker-[subsec].txt"
+
+
+
+
+if valid, sufficient discussion. do the txt writeup of all that's being discussed about & related to the subsection, including what you taught and snippets from log to justify the conclusion. if not valid, prompt for data

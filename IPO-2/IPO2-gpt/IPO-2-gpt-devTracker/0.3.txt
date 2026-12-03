@@ -1,0 +1,84 @@
+================================================================================
+DEVTRACKER 0.3 — REPO CLONE + LAYOUT  (RESULT: PASS)
+================================================================================
+Date: 2026-12-03
+Design ref: DT 0.2, DT 0.3
+Log files: log-devtracker-0.3.txt
+
+--------------------------------------------------------------------------------
+TICK STATUS
+--------------------------------------------------------------------------------
+DT 0.2  [x]  verified 2026-12-03
+DT 0.3  [x]  verified 2026-12-03
+DevTracker 0.3  [x]
+
+--------------------------------------------------------------------------------
+EVIDENCE
+--------------------------------------------------------------------------------
+Target Workspace: D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IPO-2
+Remotes:
+  origin   : github.com/Hossain-Abeer/HAN-S7Minor-EmbeddedVision-AI.git
+  upstream : gitlab.han.nl/aea/ese/evml/evd1-evdk-2627.git
+
+Migrated Folders & File Counts:
+  evdk_images/            (18 files)
+  evdk_operators/         (28 files)
+  evdk_workspace_apps/    (50 files)
+  evdk_workspace_targets/ (55 files)
+
+Local Commit Hash: e272e54
+
+--------------------------------------------------------------------------------
+DECISIONS LOCKED
+--------------------------------------------------------------------------------
+1. Workspace Relocation: Abandoned OneDrive for the active build environment 
+   due to Git file-lock conflicts (`index.lock`). Copied the required EVDK 
+   folders directly into the GitHub portfolio local repo.
+2. Portfolio Integration: The GitHub repo is now the primary workspace. 
+   Deliverables will be committed here and later mirrored to the external HDD 
+   and final archive.
+3. Folder Pruning: Omitted `evdk_sheets/` from the GitHub repo since it only 
+   contains assignment PDFs, which add unnecessary clutter to a code portfolio.
+4. Custom .gitignore: Updated at the `IPO-2` level to block CMake cache, build 
+   binaries (.elf, .bin), IDE folders (.vscode), and the embedded SDK repo 
+   (`__repo__`).
+
+--------------------------------------------------------------------------------
+ISSUES FOUND + RESOLUTIONS (logbook dead-end record)
+--------------------------------------------------------------------------------
+Issue A — `git fetch upstream` failed due to missing GitLab OAuth configuration.
+Fix    — Deferred hash retrieval. The remote URL is set, and the commit hash 
+         will be fetched during the next authenticated `git pull`.
+
+Issue B — `git add IPO-2` threw a fatal pathspec error because the terminal was 
+         already inside the IPO-2 directory.
+Fix    — Switched to VS Code Source Control GUI to stage and commit the 155 
+         changes, avoiding terminal path confusion.
+
+--------------------------------------------------------------------------------
+AI USE LOG (per study guide §4)
+--------------------------------------------------------------------------------
+This subsection used AI (ChatGPT) for:
+  - Proposing the workspace migration (Cloud -> Local Repo).
+  - Drafting the custom .gitignore for C/CMake projects.
+  - Diagnosing the GitLab OAuth fetch failure.
+Kept: The 4-folder migration strategy and .gitignore rules.
+Rejected: Keeping the active Git repo on OneDrive.
+
+--------------------------------------------------------------------------------
+LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-03 | 0.3 Repo clone + layout | PASS | Migrated 4 EVDK folders 
+(images, operators, apps, targets) to local GitHub repo. Configured custom 
+.gitignore. Committed as e272e54. Linked GitLab as upstream. | AI: Used for 
+layout migration strategy and .gitignore generation.
+
+--------------------------------------------------------------------------------
+IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- DT 0.4 (Host unit-test baseline): The workspace structure now matches exactly. 
+  Open `evdk_workspace_apps.code-workspace` to run the tests.
+
+================================================================================
+END OF 0.3 WRITEUP
+================================================================================
