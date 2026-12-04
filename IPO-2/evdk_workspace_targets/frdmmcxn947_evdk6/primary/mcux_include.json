@@ -12,7 +12,7 @@
         "ARMGCC_DIR": "",
         "SdkRootDirPath": "",
         "MCUX_VENV_PATH": "",
-        "PATH": "",
+        "PATH": "$env{MCUX_VENV_PATH}${pathListSep}$penv{PATH}",
         "POSTPROCESS_UTILITY": "",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       },
