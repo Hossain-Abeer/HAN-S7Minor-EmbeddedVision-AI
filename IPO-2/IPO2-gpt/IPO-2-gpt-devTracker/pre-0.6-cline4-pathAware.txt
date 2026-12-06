@@ -1,0 +1,15 @@
+Aware. Here's what's where for IPO-2:
+
+**C:\ (space-free dev env):**
+- `C:\msys64\ucrt64\bin\` — gcc/g++ 16.2.0, cmake 4.4.3, ninja 1.13.2
+- `C:\dev\opencv-build\opencv-install\x64\mingw\` — OpenCV 4.12.0 install (canonical `OpenCV_DIR`)
+- `C:\dev\sdks\mcuxsdk\` — MCUXpresso SDK v26.09.00 (frdmmcxn947)
+- `C:\dev\toolchains\armgcc-14.2.rel1\` — ARM GCC 14.2.Rel1
+- `C:\dev\python311\Scripts\west.exe` — west v1.5.0, Python 3.11.9
+- Env vars: `ARMGCC_DIR`, `MCUXSDK_ROOT` (User level); PATH includes msys64 + OpenCV DLLs
+
+**D:\ (repo, has spaces):**
+- `D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IPO-2\Files\` — local repo workspace (commit e272e54), contains `evdk_images/`, `evdk_operators/`, `evdk_workspace_apps/`, `evdk_workspace_targets/`
+- `.../evdk_workspace_targets\frdmmcxn947_evdk6\primary\` — target build (CMakeLists.txt, MCXN947_cm33_core0_flash.ld, etc.)
+
+**Status:** DT 0.1–0.4 all PASS. Host unit-test baseline builds clean (14 expected stub FAILs). Toolchain + SDK ready. The only blocker for DT 0.6 (target build) is the linker failing on spaces in the D:\ repo path.

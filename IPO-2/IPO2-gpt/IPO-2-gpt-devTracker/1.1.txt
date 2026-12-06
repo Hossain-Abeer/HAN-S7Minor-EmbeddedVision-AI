@@ -1,0 +1,160 @@
+================================================================================
+DEVTRACKER 1.1 — CONVERT UYVY TO UINT8  (RESULT: PASS)
+================================================================================
+Date: 2026-12-06
+Design ref: DT 1.1
+Depends on: 0.8 (host and target build environments confirmed)
+Logs:
+  - log-devtracker-1.1-inspect.txt               (stub and struct discovery)
+  - log-devtracker-1.1-test.txt                  (host unit test output)
+  - log-devtracker-1.1-target-build.txt          (cross-compile output)
+  - log-devtracker-1.1-target-flash.txt          (JLink flash output)
+  - Hardware verification: Windows Camera > EVDK 5.0 > grayscale confirmed.
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 1.1 tests and why
+--------------------------------------------------------------------------------
+
+The camera outputs UYVY (packed YUV 4:2:2). Each 32-bit chunk contains two
+pixels: [Y0][U][Y1][V]. The CV pipeline requires a 1-byte-per-pixel grayscale
+(uint8) format.
+
+`convertUyvyToUint8` is the bridge. It extracts only the Y (luma) bytes and
+discards U/V (chroma).
+  - Memory reduction: 2 bytes/pixel down to 1 byte/pixel.
+  - CPU efficiency: avoids the multiplications required for YUV-to-RGB.
+  - Test fixture: 0x4080 -> 64 (0x40) and 0xC080 -> 192 (0xC0). This proves
+    we must shift the 16-bit word right by 8 bits to grab the high byte.
+
+This step completes the Uint8 path. Previously (0.7), this path resulted in a
+black screen because the function was a stub returning zeros. With this
+implemented, the grayscale viewfinder must light up.
+
+--------------------------------------------------------------------------------
+2. CODEBLOCK — Image Fundamentals Modification
+--------------------------------------------------------------------------------
+
+File: D:\HAN\IPO-2\evdk_operators\image_fundamentals.c (Lines ~1206)
+Label applied: [DEVTRACKER 1.1] START / END (as requested for tracking).
+
+Find:
+    // $$ convertUyvyToUint8 >
+    // Remove this block when implementation starts
+    // TODO: convertUyvyToUint8
+    // < convertUyvyToUint8 $$
+
+Replace with:
+    // $$ convertUyvyToUint8 >
+    // [DEVTRACKER 1.1] START - stub1: Extract Y channel from UYVY
+    uint32_t i = src->rows * src->cols;
+    uyvy_pixel_t *uyvy_pixel = (uyvy_pixel_t *)src->data;
+    uint8_pixel_t *uint8_pixel = (uint8_pixel_t *)dst->data;
+
+    while(i-- > 0)
+    {
+        *uint8_pixel++ = (*uyvy_pixel++ >> 8) & 0xFF;
+    }
+    // [DEVTRACKER 1.1] END
+    // < convertUyvyToUint8 $$
+
+--------------------------------------------------------------------------------
+3. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+3.1 — Host Unit Test (Executed in 1.1 test step)
+    cd "D:\HAN\IPO-2\evdk_workspace_apps\evdk_unit_test\build"
+    cmake --build . 2>&1 | Tee-Object -FilePath $log -Append
+    .\evdk_unit_test.exe 2>&1 | Tee-Object -FilePath $log -Append
+
+3.2 — Target Build (cross-compile)
+    cd "D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6"
+    cmake --build debug 2>&1 | Tee-Object -FilePath "...\log-devtracker-1.1-target-build.txt"
+
+3.3 — Target Flash
+    & "C:\dev\SEGGER\JLink_V1010\JLink.exe" -autoconnect 1 -device MCXN947 `
+      -if swd -speed 10000 -commandfile "D:\HAN\IPO-2\flash.jlink" 2>&1 `
+      | Tee-Object -FilePath "...\log-devtracker-1.1-target-flash.txt"
+
+--------------------------------------------------------------------------------
+4. LOG SNIPPETS — interpretation of key evidence
+--------------------------------------------------------------------------------
+
+4.1 — Host unit test success (log-devtracker-1.1-test.txt)
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:86:test_convertUyvyToUint8:PASS
+    Interpretation: The bitwise shifting is correct according to the test
+    fixtures. The remaining 13 FAILs are the other stubs not yet written.
+
+4.2 — Target build success (log-devtracker-1.1-target-build.txt)
+    [1/3] Building C object CMakeFiles/.../image_fundamentals.c.obj
+    [3/3] Linking C executable frdmmcxn947_evdk6_primary_cm33_core0.elf
+    Memory region         Used Size  Region Size  %age Used
+              m_text:       64256 B       767 KB      8.18%
+    Interpretation: Cross-compilation succeeded. The m_text size increased
+    (compared to the 0.7 stub build) indicating the new machine code is present.
+
+4.3 — Target flash success (log-devtracker-1.1-target-flash.txt)
+    J-Link: Flash download: Bank 0 @ 0x00000000: 1 range affected (73728 bytes)
+    O.K.
+    Interpretation: The new ELF was flashed to the MCU. The previous "Skipped"
+    issue (from 0.8) did not occur, proving the build was fresh.
+
+4.4 — Hardware visual confirmation
+    User: "Windows Camera -> EVDK 5.0 -> greyscale."
+    Interpretation: The camera pipeline is active, and the viewfinder is now
+    populated with live Y-channel data, confirming correct on-target endianness
+    and execution.
+
+--------------------------------------------------------------------------------
+5. TEACHING — concepts used in this subsection
+--------------------------------------------------------------------------------
+
+5.1 — The Bitwise Extraction
+  The raw buffer (cam->data) is a sequence of 16-bit words (uyvy_pixel_t).
+  A word might look like this in memory (little-endian):
+    Word: 0x4080
+    Byte 0: 0x80 (Y0)
+    Byte 1: 0x40 (U)
+  Wait, if the test says 0x4080 -> 64 (0x40), then the struct treats the word
+  as 0x4080. To get 0x40, we shift right by 8 bits: `0x4080 >> 8 = 0x40`.
+  The `& 0xFF` acts as a safety mask to ensure the result is strictly 8-bit
+  (though for a 16-bit shift by 8, it is mathematically guaranteed).
+
+5.2 — Pointer Arithmetic (The Loop)
+  `uyvy_pixel_t` is 16-bit (2 bytes). `uint8_pixel_t` is 8-bit (1 byte).
+  - `*uyvy_pixel++` reads 2 bytes, then advances the source pointer by 2.
+  - `*uint8_pixel++` writes 1 byte, then advances the destination pointer by 1.
+  This perfectly matches the 2:1 size ratio of UYVY to Uint8.
+
+--------------------------------------------------------------------------------
+6. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  Host unit test passes                    | log-devtracker-1.1-test.txt      | PASS
+  Target cross-compiles without error      | log-devtracker-1.1-target-build  | PASS
+  Target flashes successfully              | log-devtracker-1.1-target-flash  | PASS
+  Live grayscale image on target           | Windows Camera confirmation      | PASS
+
+Verdict: PASS. The Uint8 conversion path is fully operational.
+
+--------------------------------------------------------------------------------
+7. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-06 | 1.1 convertUyvyToUint8 | PASS | Implemented stub in
+image_fundamentals.c using pointer arithmetic and a bit-shift (`>> 8`) to
+extract the Y channel from UYVY words. Host test passed (0x4080->64).
+Cross-compiled, flashed (1 range affected), and visually verified: Windows
+Camera shows live grayscale feed on EVDK 5.0. | AI: Used for code
+formulation, bitwise logic validation, and logbook drafting.
+
+--------------------------------------------------------------------------------
+8. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- 1.2 (contrast): Next sequential step. The pipeline is now ready to accept
+  the remaining image processing stubs.
+
+================================================================================
+END OF 1.1 WRITEUP
+================================================================================

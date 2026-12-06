@@ -86,6 +86,11 @@ upon validating a subsec of devTracker, it's corresponding one of designTracker 
 designTracker always starts with its "PHASE - 0" as the re-clarification/listing out of the objectives of the project in focus.
 devTracker always starts with its "PHASE - 0" as the environment setup & validation of existing data/repo phase. in this project, we have hardware so we need to test it in this phase as well.
 
+reminder to you, we proceed through the devtracker in sequential order, not jumping off. of course, there could be subsecs that become obsolete or redundant, but this could only be concluded off at that particular subsec, preserve the sequential approach.
+
+
+
+
 note, for IPO-2, since it requires logbook, so the devtracker will serve as our logbook (logging steps to development instead of timeline). and we need to decide on the unique operator in the designTracker, of course, the module teacher Arends will confirm the proposal. 
 
 If understood, express and I validate. if not understood, ask
@@ -116,9 +121,25 @@ the github repo is actually "D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-
 
 
 
-brief about it (helping me learn). provide a step-by-step walkthrough (code, CLI commands, etc whatever is suitable) to get it done. wait for me to upload results then validate results. to help me upload results, make sure to 'tee' the terminal outputs to "log-devtracker-[subsec].txt"
+brief about it (helping me learn). provide a step-by-step walkthrough (code, CLI commands, etc whatever is suitable) to get it done. wait for me to upload results then validate results. to help me upload results, make sure to 'tee' the terminal outputs to "log-devtracker-[subsec].txt". also, i don't understand it. and for you need to interpret the output & teach me about it, so you'd need streams of log data out, and then teach based on the output log. make it part of the src file so it could be toggled/commented in/out
 
 
 
 
-if valid, sufficient discussion. do the txt writeup of all that's being discussed about & related to the subsection, including what you taught and snippets from log to justify the conclusion. if not valid, prompt for data
+[0.7]
+if valid, sufficient discussion. do the txt writeup of all that's being discussed about & related to the subsection, including whichever or all is appropriate - briefing about the subsec and prerequisits, CLI commands executed/used, relevant codeblocks, tiny snippets from log to justify the conclusion, interpretation of output that earned validation, everything you taught. if not valid, prompt for data.
+
+
+
+
+
+
+
+
+
+conlcude [0.6], do a detailed .txt writeup, include:
+1. the series of issues/backlashes faced, and in the correct order of sequence, as much as you traced them. 
+2. solutions to them. 
+3. relevant files, paths, environments, downloads, configuration mods, 
+
+purpose of it should to give context & data to GPTs, while also serve a human as a guide through which one could expect issues and then replicated solutions.  and also, for my particular case, i mentioned (maybe) that I have two machines expected to be in sync, so I could manuall copy-paste stuff & keep stuff C:\ & D:\ in sync; therefore only need a guide to configure the paths via VS Code right

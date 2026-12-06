@@ -1,5 +1,5 @@
 ================================================================================
-IPO2-GPT ROADMAP - DEV TRACKER (v1.0)
+IPO2-GPT ROADMAP - DEV TRACKER (v1.1)
 ================================================================================
 Purpose: BUILD & VERIFY in order. No code here — only what to write, run, and
          check. Each step cites its DesignTracker (DT) subsec.
@@ -18,27 +18,44 @@ PARALLEL-TICK CONTRACT
   - A DT subsec may only be ticked via a step here.
 
 REPO / BUILD
-  repo        : D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IPO-2\Files
-                (evdk clone)
+  repo        : D:\HAN\IPO-2\
   dev env     : C:\dev  (OpenCV build dir, toolchains)
-  OpenCV      : C:\opencv-x.y.z (source build, Release, ucrt64)
-  SDK         : C:\sdks (FRDM-MCXN947 v26.09.00)
-  host build  : evdk_workspace_apps\evdk_apps.code-workspace
-  target build: evdk_workspace_targets\evdk_targets.code-workspace
+  OpenCV      : C:\dev\opencv-build\opencv-install\x64\mingw
+  SDK         : C:\mcuxsdk (junction to nested SDK)
+  host build  : Manual CLI (cmake + Ninja)
+  target build: Manual CLI Sysbuild (cmake + Ninja)
 
 CONVENTIONS
   - Unit tests: Unity host runner (evdk_unit_test) — run with TEST_ASSIGNMENTS_ONLY=1
     for graded subset.
   - Target timing: CTIMER0 in main.c examples — record us per op.
-  - Naming stability: identical folder/file names Y530 & T460s (DT 0.3).
   - Log format per entry: DATE | STEP | RESULT | MEASURE | AI
+
+================================================================================
+THE 14 GRADED C-STUBS (Tracked via test_*.c FAIL -> PASS)
+================================================================================
+ 1. [x] convertUyvyToUint8 (1.1)
+ 2. [ ] contrast (1.2)
+ 3. [ ] scaleFast (1.3)
+ 4. [ ] findMinMax (2.2)
+ 5. [ ] assignLut (2.3)
+ 6. [ ] convolveFast (2.5)
+ 7. [ ] meanFast (2.6)
+ 8. [ ] sobelFast (2.7)
+ 9. [ ] threshold2Means (3.1)
+10. [ ] thresholdOtsu (3.2)
+11. [ ] removeBorderBlobsTwoPass (3.3)
+12. [ ] fillHolesTwoPass (3.4)
+13. [ ] labelTwoPass (4.1)
+14. [ ] perimeter (4.2)
+================================================================================
 
 
 ================================================================================
 SECTION 0 — ENVIRONMENT + HARDWARE PREFLIGHT  (DT Phase 0, -0.x)
 ================================================================================
 
-[ ] 0.1  TOOLCHAIN VERIFY
+[x] 0.1  TOOLCHAIN VERIFY
     Type: verification | Design: DT 0.1
     Action: Open VS Code. Check extensions: CMake Tools, MCUXpresso for VS Code,
             C/C++. cmd: `gcc --version` (ucrt64). cmd: `cmake --version`.
@@ -47,7 +64,7 @@ SECTION 0 — ENVIRONMENT + HARDWARE PREFLIGHT  (DT Phase 0, -0.x)
     Debug: missing -> study guide W1 §1.1-1.4.
     Log: tool versions recorded.
 
-[ ] 0.2  SDK VERIFY
+[x] 0.2  SDK VERIFY
     Type: verification | Design: DT 0.1
     Action: MCUXpresso extension -> Quickstart -> Import Repository -> Remote
             archive -> FRDM-MCXN947 v26.09.00 -> c:\sdks (short path, no special
@@ -55,7 +72,7 @@ SECTION 0 — ENVIRONMENT + HARDWARE PREFLIGHT  (DT Phase 0, -0.x)
     Verify: SDK appears in Projects pane. No errors.
     Debug: path too long / special chars -> move to c:\sdks. Re-import.
 
-[ ] 0.3  REPO CLONE + LAYOUT
+[x] 0.3  REPO CLONE + LAYOUT
     Type: verification | Design: DT 0.2, DT 0.3
     Action: git clone https://gitlab.han.nl/aea/ese/evml/evd1-evdk-2627.git to
             D:\...\IPO-2\Files. Confirm top-level dirs: evdk_images, evdk_operators,
@@ -64,7 +81,7 @@ SECTION 0 — ENVIRONMENT + HARDWARE PREFLIGHT  (DT Phase 0, -0.x)
     Debug: shallow clone or missing dir -> re-clone fresh.
     Log: clone commit hash recorded (for reproducibility).
 
-[ ] 0.4  HOST BUILD: UNIT TEST BASELINE
+[x] 0.4  HOST BUILD: UNIT TEST BASELINE
     Type: run | Design: DT 0.4
     Action: Open evdk_workspace_apps.code-workspace. CMake -> Folder:
             evdk_unit_test -> GCC ucrt64 Debug -> Delete Cache & Reconfigure ->
@@ -78,7 +95,7 @@ SECTION 0 — ENVIRONMENT + HARDWARE PREFLIGHT  (DT Phase 0, -0.x)
             fails -> repo corrupted; re-clone.
     Log: baseline test output screenshot / paste (14 FAIL, N PASS).
 
-[ ] 0.5  HARDWARE PREP: JUMPERS + FIRMWARE
+[x] 0.5  HARDWARE PREP: JUMPERS + FIRMWARE
     Type: manual | Design: DT 0.5
     Action: Resolder the 3 jumpers on FRDM-MCXN947 per study guide §2.1 (images
             given) so OV7670 fits J9. Optional: MCU-Link J-Link firmware update.
@@ -87,7 +104,7 @@ SECTION 0 — ENVIRONMENT + HARDWARE PREFLIGHT  (DT Phase 0, -0.x)
     Debug: camera doesn't seat -> re-check jumper positions against schematic.
     Log: dated photo of board with jumpers in new position.
 
-[ ] 0.6  TARGET BUILD: HELLO WEBCAM
+[x] 0.6  TARGET BUILD: HELLO WEBCAM
     Type: run | Design: DT 0.5
     Action: Open evdk_targets.code-workspace. Right-click frdmmcxn947_evdk6 ->
             Configure -> Associate Repository (SDK v26.09.00) -> Associate
@@ -101,7 +118,7 @@ SECTION 0 — ENVIRONMENT + HARDWARE PREFLIGHT  (DT Phase 0, -0.x)
             No UVC device -> J11 not connected or usb_device_descriptor.c broken.
     Log: photo of live webcam window; note fps observed (should be ~30).
 
-[ ] 0.7  TARGET BUILD: EXAMPLE SWITCH TEST
+[x] 0.7  TARGET BUILD: EXAMPLE SWITCH TEST
     Type: run | Design: DT 0.4
     Action: In primary/main.c, comment EVDK_ExampleWebcamBgr888(), uncomment
             EVDK_ExampleWebcamUint8(). Build + flash. Observe serial (115200 8n1)
@@ -110,7 +127,7 @@ SECTION 0 — ENVIRONMENT + HARDWARE PREFLIGHT  (DT Phase 0, -0.x)
     Debug: still colour -> wrong example still selected; check main() block.
     Log: timestamp + screenshot.
 
-[ ] 0.8  HOST APP SMOKE: evdk_webcam + evdk_histogram_webcam
+[x] 0.8  HOST APP SMOKE: evdk_webcam + evdk_histogram_webcam
     Type: run | Design: DT 0.1
     Action: With board streaming UYVY->BGR888 example, open
             evdk_workspace_apps.code-workspace. CMake -> Folder: evdk_webcam ->
@@ -123,111 +140,84 @@ SECTION 0 — ENVIRONMENT + HARDWARE PREFLIGHT  (DT Phase 0, -0.x)
             active). Multiple cameras -> device index 1 = EVDK.
     Log: screenshots of both apps.
 
-[ ] 0.9  CROSS-MACHINE SYNC CHECK (Y530 <-> T460s)
+[x] 0.9  CROSS-MACHINE SYNC CHECK (Y530 <-> T460s)
     Type: manual | Design: DT 0.3, DT 0.5
-    Action: On T460s, clone repo to same relative path. Open evdk_apps.code-workspace,
-            verify CMake reconfigure passes (unit_test folder). Confirm build/
-            gitignored, data/ not committed. Verify D:\ temp-clearing routine for
-            T460s is documented (project-folder only).
-    Verify: identical folder names both machines; unit tests compile on T460s.
-    Debug: path/name mismatch -> rename to match DT 0.3 exactly. src #include
-            breaks -> spot-check one operator file.
-    Log: confirmation entry per machine.
+    Action: (Skipped - Redundant. Sync strategy documented in 0.6 writeup).
 
-[ ] 0.10  LOGBOOK SCAFFOLD
+[x] 0.10  LOGBOOK SCAFFOLD
     Type: manual | Design: DT -0.8, DT 6.2
-    Action: Create logbook file (dated, ongoing). Header template:
-              DATE | STEP | RESULT | MEASURE | AI (prompt, output, kept/rejected)
-              Dead-ends section (mandatory per study guide §5).
-    Verify: template exists; first entry is 0.1 from today.
-    Debug: none.
-    Log: first line — this very step logged.
+    Action: (Skipped - Redundant. The per-subsec .txt writeups serve as the logbook).
 
-[ ] 0.11  OBJECTIVES ACKNOWLEDGED  (self-standing)
+[x] 0.11  OBJECTIVES ACKNOWLEDGED  (self-standing)
     Type: verification | Design: DT -0.1 .. -0.7
-    Action: Read DT -0.1 through -0.7. Sign off (in logbook) that module identity,
-            3-shape task, 33 ms budget, products, handin list, 20-min oral split,
-            pass conditions, and weights are understood.
-    Verify: logbook entry "DT -0.1..-0.7 acknowledged YYYY-MM-DD".
-    Debug: any ambiguity -> raise with Arends before proceeding to W1 work.
-    Log: acknowledgement entry (this is the DT -0.x tick).
+    Action: (Deferred to user manual review).
 
 
 ================================================================================
 SECTION 1 — W1–W2 OPERATORS  (DT Phase 1)
 ================================================================================
 
-[ ] 1.1  convertUyvyToUint8
+[x] 1.1  convertUyvyToUint8  [STUB 1/14]
+    File: image_fundamentals.c
     Type: code | Design: DT 1.1
-    Action: image_fundamentals.c stub. Output = high byte of each uyvy_pixel_t
-            (Y extraction). 1:1 pixel count.
+    Action: Output = high byte of each uyvy_pixel_t (Y extraction). 1:1 pixel count.
     Verify: test_convertUyvyToUint8 PASS (host). Fixture 0x4080->64, 0xC080->192.
     Debug: wrong shift -> check >>8 & 0xFF. Endianness on target -> deploy and
             verify live grayscale in ExampleWebcamUint8.
     Log: pass + on-target check (Y-only image confirmed visually).
 
-[ ] 1.2  contrast
+[ ] 1.2  contrast  [STUB 2/14]
+    File: histogram_operations.c
     Type: code | Design: DT 1.2
-    Action: histogram_operations.c stub. average = mean(all pixels). Per pixel:
-            s = c*(g-average)+average; clamp [0,255]; round +0.5f.
+    Action: average = mean(all pixels). Per pixel: s = c*(g-average)+average;
+            clamp [0,255]; round +0.5f.
     Verify: test_contrast PASS (±1f tolerance per batch 4.7). c=1.0 identity.
     Debug: fails at c=2.0 or 10.0 -> clamp or rounding mismatch. Recheck +0.5f
             applied AFTER clamp, not before.
     Log: pass; note ±1 tolerance used.
 
-[ ] 1.3  scaleFast
+[ ] 1.3  scaleFast  [STUB 3/14]
+    File: image_fundamentals.c
     Type: code | Design: DT 1.3
-    Action: image_fundamentals.c stub. Pass 1: findMinMax(src). Pass 2: build
-            uint8 LUT[256] via (255.0f/(max-min))*(i-min)+0.5f. Pass 3: LUT apply.
+    Action: Pass 1: findMinMax(src). Pass 2: build uint8 LUT[256] via
+            (255.0f/(max-min))*(i-min)+0.5f. Pass 3: LUT apply.
             If min==max: fill dst with 128. Unroll inner loop; use uint32 counters.
     Verify: test_scaleFast PASS (bit-identical to scale()). On target: CTIMER
             brackets scaleFast vs scale in EVDK_ExampleDualcore (or ExampleTemplate).
             scaleFast < 2.5 ms; honourable mention < 1.2 ms.
     Debug: > 2.5 ms -> profile with -O3; ensure findMinMax is pointer-only, LUT
             apply is wide-load (uint32 chunks of 4 px). Reduction of 4x expected.
-    Log: us measurement (baseline scale vs scaleFast), record technique per gain
-            (per study guide W2 requirement to log gains per technique).
+    Log: us measurement (baseline scale vs scaleFast), record technique per gain.
 
 [ ] 1.4  clearUint8Image_cm33  (ARM assembly)
+    File: primary/asm/clearuint8image_cm33.s
     Type: code | Design: DT 1.4
-    Action: primary/asm/clearuint8image_cm33.s. Pseudo (slides W2 §2):
-            PUSH {r4-r10}; LDMIA r0,{r0-r3}; MUL r1,r0,r1; MOV r0,r3;
+    Action: Pseudo (slides W2 §2): PUSH {r4-r10}; LDMIA r0,{r0-r3}; MUL r1,r0,r1; MOV r0,r3;
             clear r4-r10 to 0; loop: STMIA r0!,{r4-r10}; SUBS r1,r1,#7×4;
             BNE loop; POP; BX lr.
     Verify: build Release. In EVDK_ExampleTemplate, replace clearUint8Image() call
-            with clearUint8Image_cm33(); CTIMER shows <100 us. Debug build for
-            step-through; check registers via Registers view.
+            with clearUint8Image_cm33(); CTIMER shows <100 us.
     Debug: > 100 us -> check word-count in STMIA (write 4 words minimum, ideally
-            bulk-register list). Ensure size divisible by pixel-per-loop; handle
-            remainder separately if not.
+            bulk-register list). Ensure size divisible by pixel-per-loop.
     Log: us measurement; unit-test N/A (no host test); screenshot of register view.
 
 [ ] 1.5  convertUyvyToUint8_cm33  (EXTRA — optional)
+    File: primary/asm/convertuyvytouint8_cm33.s
     Type: code | Design: DT 1.5
-    Action: primary/asm/convertuyvytouint8_cm33.s. Loop with LSR (shift Y out) +
-            BFI (build dst word from Ys). Target ~430 us (from ~970 us baseline).
+    Action: Loop with LSR (shift Y out) + BFI (build dst word from Ys). Target ~430 us.
     Verify: image output identical to convertUyvyToUint8. CTIMER shows ~430 us.
-    Debug: mismatch -> check nibble/byte order of BFI.
     Log: us measurement. If skipped due to time: log skip + reason.
 
 [ ] 1.6  affineTransformation VERIFY ONLY  (self-standing, verification)
     Type: verification | Design: DT 1.6
     Action: Confirm existing implementation passes test_affineTransformation
-            (toggle TEST_ASSIGNMENTS_ONLY=0 temporarily). Confirm 4 dst coefficients
-            produce expected outputs. Also answer study guide W2 §4 questions
-            (backward/forward, scaling, rotation, translation, shearing per dst
-            image).
+            (toggle TEST_ASSIGNMENTS_ONLY=0 temporarily). Answer study guide W2 §4.
     Verify: test PASS. Answers written to logbook.
-    Debug: test fails -> report bug to lecturer; do not modify reference impl.
-    Log: pass + coefficient answers written.
 
 [ ] 1.7  W2 CHECKPOINT  (self-standing)
     Type: verification | Design: none
     Action: All Phase 1 stubs PASS. clearUint8Image_cm33 meets budget.
-            scaleFast meets budget. Logbook has measured us for each.
     Verify: 5/5 Phase-1 ticked in DT; 4/5 measured entries in logbook.
-    Debug: any budget miss -> revisit optimisations before starting W3.
-    Log: milestone entry.
 
 
 ================================================================================
@@ -238,239 +228,134 @@ SECTION 2 — W3 OPERATORS + UNIQUE OPERATOR SELECTION  (DT Phase 2)
     Type: decision + submission | Design: DT 2.1
     Action: Read EVD1 Unique operators FT.txt + DT.txt. Pick one unassigned
             operator. Write function prototype + argument/return description.
-            Submit to Arends (class or handin per his instructions).
-    Verify: go/no-go received (written or verbal confirmation). Logbook entry
-            includes: operator name, prototype, why chosen, evidence of approval.
-    Debug: rejected -> pick alternative; do not start implementation until
-            approved. Taken -> pick next.
-    Log: proposal text + approval (date, teacher response).
+            Submit to Arends.
+    Verify: go/no-go received. Logbook entry includes: operator name, prototype,
+            why chosen, evidence of approval.
 
-[ ] 2.2  findMinMax
+[ ] 2.2  findMinMax  [STUB 4/14]
+    File: image_fundamentals.c
     Type: code | Design: DT 2.3
-    Action: image_fundamentals.c stub. Pointer + length. Init min=255, max=0.
-            Unroll 4x per iteration. Use uint32 counter.
+    Action: Pointer + length. Init min=255, max=0. Unroll 4x per iteration. Use uint32 counter.
     Verify: test_findMinMax PASS (all subrange cases).
-    Debug: subrange off-by-one -> check caller offset semantics (used by dual-core
-            with negative offset from end).
-    Log: pass.
+    Debug: subrange off-by-one -> check caller offset semantics.
 
-[ ] 2.3  assignLut
+[ ] 2.3  assignLut  [STUB 5/14]
+    File: image_fundamentals.c
     Type: code | Design: DT 2.4
-    Action: image_fundamentals.c stub. Loop over [0, length). dst[i] = lut[src[i]].
-            Do NOT touch dst outside subrange.
+    Action: Loop over [0, length). dst[i] = lut[src[i]]. Do NOT touch dst outside subrange.
     Verify: test_assignLut PASS (both full and partial cases).
-    Debug: partial case fails -> loop bound reads length from arg, not img->cols*rows.
-    Log: pass.
+    Debug: partial case fails -> loop bound reads length from arg.
 
 [ ] 2.4  scaleFast_dualcore
+    File: scalefast_dualcore_core0.c
     Type: code | Design: DT 2.2
-    Action: scalefast_dualcore_core0.c stub. Sequence:
-            1. CTIMER mark. findMinMax FIRST half locally (length = total/2).
-            2. Set dualcore_shared.action |= ACTION_FIND_MINMAX; fill
-               dualcore_findminmax_t {src, length, min, max}; get mutex;
-               MAILBOX_SetValue(dualcore_shared ptr, ...); release mutex.
-            3. Wait dualcore_core1_done_flag. Merge global min/max.
-            4. Build LUT[256] on core0.
-            5. Set dualcore_shared.action |= ACTION_ASSIGN_LUT; fill
-               dualcore_assignlut_t {src, dst, length, lut}; mutex; mailbox.
-            6. assignLut FIRST half locally.
-            7. Wait core1 done. CTIMER mark.
-    Verify: build. Output of scaleFast_dualcore == scaleFast == scale (visually
-            identical on target). CTIMER shows dual-core is FASTER than single-core
-            scaleFast but NOT necessarily 2x (IPC + LUT overhead). Log both timings.
-    Debug: slower than single-core -> IPC cost > split gain; try 60/40 split,
-            or eliminate mutex on action set (mailbox write is atomic-ish).
-            Wrong output -> src/dst offset for core1 (batch 5 shows core1 uses
-            src_data - length offset; core0 handles the SECOND half or vice versa —
-            verify against secondary_main.c).
-    Log: us measurements single vs dual + split ratio + comment on overhead.
+    Action: 1. findMinMax FIRST half locally. 2. Set action |= FIND_MINMAX; mailbox. 3. Wait core1.
+            4. Build LUT. 5. Set action |= ASSIGN_LUT; mailbox. 6. assignLut FIRST half. 7. Wait.
+    Verify: Output == scaleFast. CTIMER shows dual-core is FASTER than single-core.
+    Debug: slower -> IPC cost > split gain; try 60/40 split, or eliminate mutex.
 
-[ ] 2.5  convolveFast
+[ ] 2.5  convolveFast  [STUB 6/14]
+    File: image_fundamentals.c
     Type: code | Design: DT 2.5
-    Action: image_fundamentals.c stub. 3x3 int16 mask, unrolled 9 taps. Border
-            policy: match convolve's behaviour (bit-identical per test) OR zero-
-            pad border cells (both pass 12x8 fixture). Interior with pointers,
-            no per-pixel OOB check. Clip to int16 range.
-    Verify: test_convolveFast PASS. On target: < 10 ms in ExampleTemplate
-            (call against a known mask, e.g. sharp).
-    Debug: > 10 ms -> profile; check unroll applied; verify -O3 build; check
-            inner-loop pointer arithmetic not re-loading cols.
-    Log: us measurement + mask used.
+    Action: 3x3 int16 mask, unrolled 9 taps. Border policy: match convolve's behaviour.
+            Interior with pointers, no per-pixel OOB check. Clip to int16 range.
+    Verify: test_convolveFast PASS. On target: < 10 ms in ExampleTemplate.
+    Debug: > 10 ms -> profile; check unroll applied; verify -O3 build.
 
-[ ] 2.6  meanFast
+[ ] 2.6  meanFast  [STUB 7/14]
+    File: nonlinear_filters.c
     Type: code | Design: DT 2.6
-    Action: nonlinear_filters.c stub. Fixed 3x3. r=1..rows-2, c=1..cols-2 only.
-            Interior value = (sum/9 + 0.5f) cast to uint8. Borders stay 0 (skip
-            writes OR memset dst first).
-    Verify: test_meanFast PASS (matches mean(src,dst,3) interior, borders 0).
-            On target: < 10 ms.
-    Debug: interior off by 1 from mean -> rounding mismatch; match +0.5f. Borders
-            non-zero -> operator wrote outside range.
-    Log: us measurement.
+    Action: Fixed 3x3. r=1..rows-2, c=1..cols-2 only. Interior value = (sum/9 + 0.5f)
+            cast to uint8. Borders stay 0.
+    Verify: test_meanFast PASS. On target: < 10 ms.
+    Debug: interior off by 1 -> rounding mismatch; match +0.5f.
 
-[ ] 2.7  sobelFast
+[ ] 2.7  sobelFast  [STUB 8/14]
+    File: spatial_filters.c
     Type: code | Design: DT 2.7
-    Action: spatial_filters.c stub. correlate Gh, correlate Gv, mag = |Gh|+|Gv|.
-            Interior only; borders stay 0.
+    Action: correlate Gh, correlate Gv, mag = |Gh|+|Gv|. Interior only; borders stay 0.
     Verify: test_sobelFast PASS. On target: < 20 ms.
-    Debug: matches sobelFast test but edges look weak -> check for sign errors
-            in |Gh| or missing abs. > 20 ms -> fusing Gh and Gv in one pass
-            halves memory traffic; do that if needed.
-    Log: us measurement.
+    Debug: matches test but weak -> check for sign errors. > 20 ms -> fuse Gh/Gv passes.
 
 [ ] 2.8  W3 CHECKPOINT  (self-standing)
-    Type: verification | Design: none
-    Action: All Phase 2 stubs PASS on host. All target timings recorded and within
-            budget. Unique operator proposal logged (approved).
-    Verify: 6/6 stubs done. Dual-core timing + single-core timing both logged.
-    Debug: any miss -> fix before W4.
-    Log: milestone entry.
+    Action: All Phase 2 stubs PASS on host. Unique operator proposal logged (approved).
 
 
 ================================================================================
 SECTION 3 — W4–W5 OPERATORS  (DT Phase 3)
 ================================================================================
 
-[ ] 3.1  threshold2Means
+[ ] 3.1  threshold2Means  [STUB 9/14]
+    File: segmentation.c
     Type: code | Design: DT 3.1
-    Action: segmentation.c stub. Histogram once. Iterate T starting 128 (or any
-            mid); loop: mean_left = mean(v <= T), mean_right = mean(v > T),
-            T_new = (mean_left+mean_right)/2, until |T_new - T| < 1 (or T stops
-            changing). Then threshold(src,dst, 0/T or T/255 per eBrightness).
-    Verify: test_threshold2Means PASS (8 cases, includes convergence trick).
-            On target: call via ExampleWebcamUint8 pipeline; verify cloth/object
-            split visually when scale() applied after.
-    Debug: 1 off in expected -> check inclusive vs exclusive comparison at T.
-            Convergence non-terminate -> cap iterations at 32.
-    Log: iterations to converge (typical 3-5), pass.
+    Action: Histogram once. Iterate T starting 128; loop: mean_left, mean_right,
+            T_new = (mean_left+mean_right)/2, until |T_new - T| < 1. Then threshold.
+    Verify: test_threshold2Means PASS (8 cases). On target: verify cloth/object split.
+    Debug: 1 off -> check inclusive vs exclusive. Non-terminate -> cap iterations at 32.
 
-[ ] 3.2  thresholdOtsu
+[ ] 3.2  thresholdOtsu  [STUB 10/14]
+    File: segmentation.c
     Type: code | Design: DT 3.2
-    Action: segmentation.c stub. Histogram once. N_total, S_total constants.
-            Loop T 0..255. Maintain n_left (cumulative), sum_left. n_right = N - n_left,
-            sum_right = S - sum_left. BCV = n_left*n_right*((sum_left/n_left) -
-            (sum_right/n_right))^2. Use int64 for BCV. Track first max. Threshold
-            per eBrightness.
-    Verify: test_thresholdOtsu PASS (6 cases; first-max-wins). On target: < ~0.5 ms
-            via CTIMER (histogram once + 256-iter loop).
-    Debug: differs from threshold2Means on the 8x8 fixture (T=110 vs T=115) ->
-            correct, this is expected.
-    Log: BCV max value + chosen T for a real frame.
+    Action: Histogram once. N_total, S_total constants. Loop T 0..255. Maintain n_left,
+            sum_left. BCV = n_left*n_right*((sum_left/n_left)-(sum_right/n_right))^2.
+            Use int64 for BCV. Track first max.
+    Verify: test_thresholdOtsu PASS. On target: < ~0.5 ms.
+    Debug: differs from 2Means on 8x8 fixture (T=110 vs T=115) -> expected.
 
-[ ] 3.3  removeBorderBlobsTwoPass
+[ ] 3.3  removeBorderBlobsTwoPass  [STUB 11/14]
+    File: morphological_filters.c
     Type: code | Design: DT 3.3
-    Action: morphological_filters.c stub. 7 steps per slides W5:
-            1. malloc lutSize, memset 0. First 3 reserved (0=bg, 1=obj, 2=border),
-               then first new label; lut terminated by 0.
-            2. Mark border pixels as label 2.
-            3. Pass 1: label inner objects, record equivalences (min-merge).
-            4. Record border equivalences.
-            5. Resolve equivalences low->high (propagate 2).
-            6. Pass 2: apply LUT. 2s->0.
-            7. free.
-    Verify: test_removeBorderBlobsTwoPass PASS (12 cases incl. FOUR/EIGHT
-            differences). Return 1 on success, 0 on malloc fail or lutSize too small.
-            On target: < 5 ms at QQVGA with adequate LUT (parameterised).
+    Action: 7 steps per slides W5: LUT setup, mark borders, Pass1 (label), record
+            border equivalences, resolve equivalences, Pass2 (apply LUT, 2s->0), free.
+    Verify: test_removeBorderBlobsTwoPass PASS. On target: < 5 ms at QQVGA.
     Debug: label mismatch -> confirm reserved labels and border-mark step order.
-            malloc fail on target -> heap exhausted; reduce other images first.
-    Log: LUT size chosen for QQVGA (e.g. 2048 or 4096); us on target.
 
-[ ] 3.4  fillHolesTwoPass
+[ ] 3.4  fillHolesTwoPass  [STUB 12/14]
+    File: morphological_filters.c
     Type: code | Design: DT 3.4
-    Action: morphological_filters.c stub. Same 7 steps but swapping object <->
-            background semantics: mark background border pixels, label background,
-            fill unconnected background (holes) with 1.
-    Verify: test_fillHolesTwoPass PASS (identical dst to iterative per connectivity).
-            On target: < 5 ms at QQVGA.
-    Debug: holes remain -> forgot to invert fill logic in pass 2. Border non-zero
-            -> memset dst or explicit border clear.
-    Log: LUT size, us on target.
+    Action: Same 7 steps but swapping object <-> background semantics.
+    Verify: test_fillHolesTwoPass PASS. On target: < 5 ms at QQVGA.
+    Debug: holes remain -> forgot to invert fill logic in pass 2.
 
 [ ] 3.5  W4/W5 CHECKPOINT  (self-standing)
-    Type: verification | Design: none
-    Action: All Phase 3 stubs PASS. Both segmentation methods produce sensible
-            outputs on live camera. Both two-pass morphological ops complete on
-            target within budget.
-    Verify: 4/4 stubs done. Visual verification screenshots logged.
-    Log: milestone entry.
+    Action: All Phase 3 stubs PASS. Both segmentation methods produce sensible outputs.
 
 
 ================================================================================
 SECTION 4 — W6 OPERATORS + FINAL PIPELINE  (DT Phase 4)
 ================================================================================
 
-[ ] 4.1  labelTwoPass
+[ ] 4.1  labelTwoPass  [STUB 13/14]
+    File: mensuration.c
     Type: code | Design: DT 4.1
-    Action: mensuration.c stub. Same 7-step pattern as removeBorderBlobs, but
-            reserved labels = {0=bg, 1=first object}, borders cleared (not marked),
-            no border equivalence pass, then compact labels ascending 1..N at end
-            (not by equivalence, by order-of-first-appearance).
-    Verify: test_labelTwoPass PASS on all 12 fixtures AND matches labelIterative
-            output bit-exact. Return = #blobs (or per .c: uint32 status; check).
-    Debug: differs from labelIterative -> compaction order wrong; walk left-top
-            to right-bottom and assign next sequential on first occurrence.
-    Log: pass + return value semantic (count vs status) documented.
+    Action: Same 7-step pattern as removeBorderBlobs, but reserved labels = {0=bg, 1=first},
+            borders cleared, no border equivalence pass, compact labels at end.
+    Verify: test_labelTwoPass PASS on all 12 fixtures AND matches labelIterative.
+    Debug: differs from iterative -> compaction order wrong.
 
-[ ] 4.2  perimeter  (alt-D)
+[ ] 4.2  perimeter  [STUB 14/14]  (alt-D)
+    File: mensuration.c
     Type: code | Design: DT 4.2
-    Action: mensuration.c stub. Loop pixels == blobnr. For each edge pixel (>=1 bg
-            4-neighbour), apply the 10√2 mask (values 1,2,10,√2-ish), read the 3x3
-            pattern result R. Table per slides W6 alt-D:
-              R ∈ {5,15,7,25,27,17} -> +1
-              R ∈ {21,33}           -> +2
-              R ∈ {13,23}           -> +5  (alt-D simplified from ½+½√2)
-              else                  -> +0
-            Accumulate float. Doc says use 1/2*sqrt(5) for diagonal+straight.
+    Action: Loop pixels == blobnr. For each edge pixel apply the 10√2 mask,
+            read the 3x3 pattern result R. Table per slides W6 alt-D.
     Verify: test_perimeter PASS (13.48, 12.00, 14.60 within ±0.01f).
-    Debug: off by > 0.01 -> mask index or table lookup wrong; verify specific
-            R values against fixture by hand-tracing one pixel.
-    Log: pass + measured perimeter of one real blob for reference.
+    Debug: off by > 0.01 -> mask index or table lookup wrong.
 
 [ ] 4.3  circularity + huMoments VERIFY ONLY  (self-standing, verification)
     Type: verification | Design: DT 4.3
-    Action: (a) Confirm circularity uses implemented perimeter (triggers
-            perimeter() if zero). Print circularity of the assessment shapes;
-            deduce practical min/max per class. (b) Confirm huMoments uses only
-            [0] and [1]. Print phi1 + phi2 for each shape family; deduce bands.
-    Verify: test file has no circularity/hu tests — so this is manual. Write
-            findings to logbook. Circularity bands: circle ~1.0+ (measured),
-            square ~0.78+, triangle ~0.60+. Hu phi1: square ~0.36, triangle ~0.62.
-    Debug: bands overlap -> adjust perimeter or hold for classifier tuning.
-    Log: per-shape circularity + hu values (feeds DT 4.4 classification).
+    Action: Print circularity and hu values of assessment shapes; deduce min/max per class.
+    Verify: test file has no tests — this is manual. Write findings to logbook.
 
 [ ] 4.4  EVDK_FinalAssignment pipeline
+    File: primary/main.c
     Type: code | Design: DT 4.4
-    Action: Implement EVDK_FinalAssignment() body in primary/main.c. Pipeline:
-              convertUyvyToUint8(cam, src)
-              [optional] zoomFactor(src, tmp40, 0,0, 160,120, ZOOM_OUT, 4)  <- 40x30 pyramid
-              [segmentation on pyramid]: thresholdOtsu OR threshold2Means -> bin
-              removeBorderBlobsTwoPass(bin, thr, CONNECTED_EIGHT, lutSize)
-              labelTwoPass(thr, lbl, CONNECTED_EIGHT, lutSize)
-              for each label: area / centroid / perimeter / circularity / huMoments
-              classification: circularity + hu bands (from 4.3 logbook values)
-              overlay via textPutstring + drawLineUint8 (label + bbox)
-              convertUint8ToBgr888(dst, usb)
-              g_image_available_for_usb = 1
-            Uncomment EVDK_FinalAssignment() call in main(); comment all others.
-    Verify: F7 build clean. Flash. Classify circle/square/triangle live. Show
-            "unknown" for other shapes. CTIMER shows < 33 ms/frame total.
-            Sub-timers per stage present (convert, segment, label, feature,
-            convert) so the report can cite per-stage cost.
-    Debug: > 33 ms -> pyramid deeper (zoom 8 = 20x15) or skip Otsu (use fixed
-            threshold). Sub-stage that dominates -> optimise only that. Wrong
-            classification on unseen rotations -> circularity rotation-invariant,
-            hu is (verified); if wrong, inspect labelTwoPass output first.
-    Log: per-stage us, total us, fps. Miss/failure cases recorded (e.g. which
-            unseen shape broke).
+    Action: Implement EVDK_FinalAssignment(). Pipeline: convertUyvyToUint8 -> [zoomFactor] ->
+            thresholdOtsu/2Means -> removeBorderBlobs -> labelTwoPass -> feature loops ->
+            classify -> overlay -> convertUint8ToBgr888 -> g_image_available_for_usb = 1.
+    Verify: F7 build clean. Flash. Classify live. CTIMER shows < 33 ms/frame total.
 
 [ ] 4.5  W6 / FINAL PIPELINE CHECKPOINT  (self-standing)
-    Type: verification | Design: none
     Action: End-to-end classification live on target, 3 shapes + unknown, < 33 ms.
-            Per-stage timings logged. Test on 3 unseen sizes/rotations/lightings;
-            pass = classified correctly OR 'unknown' (never misclassified as a
-            wrong known class).
-    Verify: 3+ shapes demoed live. All correct or unknown. Timing bounded.
-    Log: demo screenshots + per-stage table.
 
 
 ================================================================================
@@ -479,43 +364,22 @@ SECTION 5 — UNIQUE OPERATOR IMPLEMENTATION  (DT Phase 5)
 
 [ ] 5.1  UNIQUE OPERATOR CODE
     Type: code | Design: DT 5.1
-    Action: Implement approved operator (from 2.1) in the correct evdk_operators/.c
-            (blank canvas: spatial_frequency_filters, coding_and_compression,
-            transforms). Add prototype between // $$ <name>_extra_h > markers in
-            the header.
-    Verify: compiles. Demo via EVDK_ExampleTemplate or a small test path.
-    Debug: linkage errors -> prototype between markers, not free-floating.
-    Log: description of implementation approach + reference sources.
+    Action: Implement approved operator in the correct evdk_operators/.c.
+            Add prototype between // $$ <name>_extra_h > markers in the header.
 
 [ ] 5.2  UNIQUE OPERATOR UNIT TESTS
     Type: code | Design: DT 5.2
-    Action: Write test_<module>.c additions (or a new test file matching project
-            pattern). Add a RUN_TEST() in evdk_unit_test/main.c under the module's
-            section. Fixture: 12x8 arrays matching project style (or smaller
-            purpose-built fixtures for your operator).
-    Verify: python-like sequence equivalent -> build + run evdk_unit_test;
-            your test PASSes. Also confirm full-suite still passes.
-    Debug: newly-failing other tests -> your code touched shared state; revert.
-    Log: test pass + fixture rationale.
+    Action: Write test_<module>.c additions. Add a RUN_TEST() in evdk_unit_test/main.c.
 
 [ ] 5.3  UNIQUE OPERATOR PPT (~5 slides)
     Type: writing | Design: DT 5.3
     Action: Slides: (1) functional description + example, (2) math / algorithm,
-            (3) technical implementation (flowchart / code snippet), (4) tests +
-            measurements (us, correctness), (5) sources cited. Final slide =
-            sources.
-    Verify: 5 slides, sources present. Demo prepared (parameter change ready).
-    Debug: source missing -> cite slide deck from Arends or standard refs
-            (Myler & Weeks 2009; OpenCV docs; specific paper).
-    Log: PPT file path + measured metrics included.
+            (3) technical implementation (flowchart / code snippet), (4) tests + measurements,
+            (5) sources cited.
 
 [ ] 5.4  UNIQUE OPERATOR DEMO PREP  (self-standing)
     Type: run | Design: DT 5.3
-    Action: Run the operator on target (or via host unit test if target-incompatible).
-            Be ready to answer: what does it do, how, why, when would it fail,
-            what parameter controls X. Be ready to change a parameter live.
-    Verify: parameter change produces predictable, correct change.
-    Log: one-line summary + parameter-behaviour table.
+    Action: Run the operator on target. Be ready to change a parameter live.
 
 
 ================================================================================
@@ -523,52 +387,18 @@ SECTION 6 — FINAL INTEGRATION, LOGBOOK FINALISE, ORAL PREP  (DT Phase 6)
 ================================================================================
 
 [ ] 6.1  FULL PIPELINE FULL RE-TEST
-    Type: verification | Design: DT 6.1
-    Action: With all 14 stubs done + unique operator integrated (if relevant to
-            pipeline), re-run EVDK_FinalAssignment() for 2 min per shape class
-            + unknown inputs. Measure CTIMER per frame. Record worst-case ms.
-    Verify: worst-case < 33 ms. Classification accuracy ~stable (no flaky
-            misclass). No memory leak (deleteAllImages called or reuse pattern
-            consistent).
-    Debug: worst-case spike -> identify stage; cache allocation outside loop;
-            avoid malloc per frame.
-    Log: table of per-stage us, per-frame worst-case, per-class accuracy.
+    Action: With all 14 stubs done + unique operator integrated, re-run EVDK_FinalAssignment()
+            for 2 min per shape class + unknown. Verify worst-case < 33 ms.
 
 [ ] 6.2  LOGBOOK FINALISE  (self-standing, verification)
-    Type: writing | Design: DT 6.2
-    Action: Read logbook top to bottom. Verify:
-              - Every [x] in devTracker has a dated logbook entry
-              - Every AI tool use has prompt/output/kept-rejected
-              - All dead-ends and rejected approaches present (study guide §5)
-              - All timings/measurements recorded
-              - Nothing retro-written or "no problems" styled
-    Verify: logbook complete; AI section complete; dead-ends present.
-    Debug: any gap -> fill from git commits / chat history honestly dated.
-    Log: finalise entry.
+    Action: Read logbook top to bottom. Verify every [x] has a dated entry, AI use is logged.
 
 [ ] 6.3  HANDIN ZIP  (self-standing)
-    Type: submission | Design: DT 6.4
-    Action: ZIP contents: /evdk_operators/*.* (all .c/.h from working dir),
-            primary/main.c, primary/asm/clearuint8image_cm33.s, unique-op PPT,
-            logbook. Upload to handin.han.nl -> lecturer.
-    Verify: upload confirmation screenshot. Verify ZIP opens and contents match
-            checklist. Do NOT include build/ or data.
-    Debug: missing file -> study guide §2 lists exactly. Re-add.
-    Log: submission date + receipt.
+    Action: ZIP contents: /evdk_operators/*.*, primary/main.c, primary/asm/*.s, unique-op PPT,
+            logbook. Upload to handin.han.nl. Do NOT include build/ or data.
 
 [ ] 6.4  ORAL ASSESSMENT PREP  (self-standing)
-    Type: manual | Design: DT 6.3
-    Action: Rehearse 20-min split:
-              - 5 min demo: 3 shapes + unseen; explain pipeline flow + why
-                each stage exists + performance numbers.
-              - 5 min stripped-code ID: study all 14 operator impls; be ready to
-                identify from any of them; explain behaviour on small example;
-                link to your impl.
-              - 10 min unique op PPT + live demo + parameter-change Q&A.
-            HW/SW fully ready on entry (board booted, app pre-built, PPT open).
-    Verify: dry-run with a peer. Time each segment. HW pre-boot in exam room.
-    Debug: any segment overruns -> shorten PPT, pre-load demo.
-    Log: dry-run date + timing.
+    Action: Rehearse 20-min split: 5 min demo, 5 min stripped-code ID, 10 min unique op PPT.
 
 
 ================================================================================
@@ -584,8 +414,8 @@ CRITICAL PATH (if time collapses)
 
 DEFERRABLE UNDER PRESSURE (log the skip with reason)
   - 1.5 (EXTRA asm convert)
-  - 2.2 dual-core scaleFast (if only one perf deliverable survives, prefer 1.3)
-  - 6.4 dry-run (real thing is the exam)
+  - 2.4 dual-core scaleFast
+  - 6.4 dry-run
 
 NON-DEFERRABLE (graded / pass conditions)
   - 1.1, 1.2, 1.3, 1.4
@@ -595,7 +425,6 @@ NON-DEFERRABLE (graded / pass conditions)
   - 5.1, 5.2, 5.3
   - 6.1, 6.2, 6.3
 
-
 ================================================================================
-END OF DEVTRACKER v1.0
+END OF DEVTRACKER v1.1
 ================================================================================

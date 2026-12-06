@@ -1206,10 +1206,16 @@ void clearBgr565Image(const image_t *img)
 void convertUyvyToUint8(const image_t *src, const image_t *dst)
 {
     // $$ convertUyvyToUint8 >
-    // Remove this block when implementation starts
+    // [DEVTRACKER 1.1] START - stub1: Extract Y channel from UYVY
+    uint32_t i = src->rows * src->cols;
+    uyvy_pixel_t *uyvy_pixel = (uyvy_pixel_t *)src->data;
+    uint8_pixel_t *uint8_pixel = (uint8_pixel_t *)dst->data;
 
-    // TODO: convertUyvyToUint8
-
+    while(i-- > 0)
+    {
+        *uint8_pixel++ = (*uyvy_pixel++ >> 8) & 0xFF;
+    }
+    // [DEVTRACKER 1.1] END
     // < convertUyvyToUint8 $$
 }
 

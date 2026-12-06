@@ -521,9 +521,10 @@ int main(void)
     // Select one example
     // -------------------------------------------------------------------------
 
-    EVDK_ExampleWebcamBgr888();
+    // [DEVTRACKER 1.1] Switch to Uint8 for on-target verification
+    // EVDK_ExampleWebcamBgr888();
     // EVDK_ExampleWebcamBgr888TestPattern();
-    // EVDK_ExampleWebcamUint8();
+    EVDK_ExampleWebcamUint8();
     // EVDK_ExampleTemplate();
     // EVDK_ExampleDualcore();
     // EVDK_FinalAssignment();

@@ -1,0 +1,360 @@
+================================================================================
+DEVTRACKER 0.6 — TARGET BUILD & FLASH: HELLO WEBCAM  (RESULT: PASS)
+================================================================================
+Date: 2026-12-05
+Design ref: DT 0.5
+Supersedes: 0.6-deepseek-5-handoff.txt (BLOCKED state) and 0.6.txt (premature PASS)
+Logs:
+  - log-devtracker-0.6-inProgress.txt   (device enumeration, PS transcript)
+  - log-devtracker-0.6-debugOut.txt     (JLink flash output, Tee-Object)
+
+VERDICT
+------
+Board runs the newly built firmware. Camera "EVDK 5.0" live in Windows Camera.
+Flash succeeded via JLink.exe CLI (core0). Extension-based flash is broken and
+abandoned. Serial/UART verification deferred to 0.7 per roadmap.
+
+TICK STATUS
+-----------
+DT 0.5   [x]  verified 2026-12-03  (jumpers + firmware prep)
+Dev 0.6  [x]  verified 2026-12-05  (target build + flash + live feed)
+
+--------------------------------------------------------------------------------
+1. ISSUE SEQUENCE (traced, in order of occurrence)
+--------------------------------------------------------------------------------
+
+ISSUE 1 — VS Code CMake Tools hijacked the build
+  Symptom : Target build invoked host compilers (cl.exe) and failed to resolve
+            SDK paths, ignoring settings.json.
+  Cause   : Standard CMake Tools extension caches paths and does not respect
+            MCUXpresso conventions for the FRDM-MCXN947 sysbuild tree.
+  Scope   : Build only (host unit-test build unaffected).
+
+ISSUE 2 — Linker fatal error on whitespace in path
+  Symptom : "cannot open linker script file D:/HAN/Semester: Invalid argument".
+  Cause   : NXP SDK CMake/linker-script invocations do not quote paths that
+            contain spaces. Original repo path was:
+            D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IPO-2\...
+  Scope   : Target build only.
+
+ISSUE 3 — SDK nested one level too deep after `west update`
+  Symptom : SDK landed at C:\dev\sdks\mcuxsdk\mcuxsdk (double nest).
+  Cause   : West manifest layout.
+  Scope   : SDK discovery by CMake.
+
+ISSUE 4 — NXP CMakeLists used leading-slash absolute paths
+  Symptom : CMake interpreted /mcuxsdk/... as D:\mcuxsdk (drive-relative).
+  Cause   : Hardcoded root paths in NXP's sysbuild CMakeLists.
+  Scope   : SDK path resolution.
+
+ISSUE 5 — Flashing: LinkServer could not see the probe
+  Symptom : `LinkServer probes` returned empty table.
+            `pyocd flash` — "No available debug probes are connected".
+            MCUXpresso extension "Flash Selected Target" — "Could not determine
+            the build directory".
+  Cause A : LinkServer.exe not on PATH (installer does not add it).
+  Cause B : J17 enumerated as generic "BULK interface"; Windows did not bind it
+            as a CMSIS-DAP debug probe.
+  Scope   : Flash only (build already succeeded).
+
+ISSUE 6 — Probe actually running SEGGER J-Link firmware, not NXP CMSIS-DAP
+  Symptom : Enumeration showed BULK interface at:
+            USB\VID_1366&PID_1024&MI_02\...   (VID_1366 = SEGGER)
+            USB Serial Device (COM4) at
+            USB\VID_1366&PID_1024&MI_00\...
+            vs. board application (camera) which correctly enumerated at
+            USB\VID_1FC9&PID_009B&MI_00\...   (VID_1FC9 = NXP).
+            MCUXpresso extension > Debug Probes showed:
+            "SEGGER (not installed)".
+  Cause   : J17 debug probe had been switched to SEGGER J-Link firmware (this is
+            a supported alternate mode; the previous session likely flashed it as
+            part of the optional 0.5 step). LinkServer speaks CMSIS-DAP only and
+            therefore can never see a J-Link-firmware probe.
+  Scope   : Flash only.
+
+ISSUE 7 — SEGGER path via system PATH env var did not register
+  Symptom : After installing SEGGER J-Link V10.10 at C:\dev\SEGGER\JLink_V1010
+            and adding it to Machine PATH, the VS Code MCUXpresso Debug Probes
+            pane still reported "SEGGER (not installed)".
+  Cause   : The MCUXpresso VS Code extension does NOT read the OS PATH for
+            probe tool discovery. It reads VS Code settings.
+  Scope   : Tool discovery (SEGGER), same class of bug as was earlier hit for
+            LinkServer.
+
+ISSUE 8 — Extension "Flash" still unusable after probe fixed
+  Symptom : Right-click target > Flash returns
+            "Could not determine the build directory for project
+            frdmmcxn947_evdk6".
+  Cause   : Build was performed via manual terminal Sysbuild; the CMake Tools
+            extension has no record of that build tree and cannot infer it.
+  Scope   : Flash via extension only. CLI workaround is stable and now standard.
+
+--------------------------------------------------------------------------------
+2. SOLUTIONS APPLIED (matched to issue numbers above)
+--------------------------------------------------------------------------------
+
+S1 (for IS1+IS2+IS3+IS4) — Relocate repo + manual Sysbuild, bypass the extension
+  - Repo permanently moved to a short, space-free path:
+        D:\HAN\IPO-2\
+    (Source of truth, still git-cloned from the GitHub mirror.)
+  - Created a Windows Junction so CMake's D:\mcuxsdk-interpretation resolves
+    correctly to the SDK:
+        C:\mcuxsdk  ->  C:\dev\sdks\mcuxsdk\mcuxsdk
+    (Junction points at the INNER folder, undoing the west nesting from IS3.)
+  - Target build performed from a terminal (PowerShell), NOT the extension.
+    Exact command used:
+
+        $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+        $env:MCUXSDK_ROOT = "C:\mcuxsdk"
+        cd "D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6"
+        cmake -DAPP_DIR:PATH="D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6\primary" `
+              -DCMAKE_BUILD_TYPE=debug `
+              -DSdkRootDirPath="C:/mcuxsdk" `
+              -DCONFIG_TOOLCHAIN=armgcc `
+              -DWEST=TRUE `
+              -Dboard=frdmmcxn947 `
+              -Dcore_id=cm33_core0 `
+              -DPrjRootDirPath="D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6" `
+              -DCMAKE_TOOLCHAIN_FILE="C:/mcuxsdk/cmake/toolchain/armgcc.cmake" `
+              -S "C:/mcuxsdk/cmake/extension/sysbuild" `
+              -B "debug" -G Ninja
+        cmake --build debug
+
+  - Result: builds 100% clean (core0 + core1). Artifacts:
+        debug\primary\frdmmcxn947_evdk6_primary_cm33_core0.elf
+        debug\secondary\armgcc\core1_image.bin
+        debug\secondary\frdmmcxn947_evdk6_secondary_cm33_core1.elf
+
+  NOTE: Only the ELF is needed for flashing core0. Core1's binary is normally
+        embedded into core0's image at link time OR flashed separately. For
+        0.6/0.7 (single-core webcam example) core0 alone is sufficient.
+
+S2 (for IS5 cause A) — Invoke LinkServer by full path
+  - LinkServer.exe is not added to PATH by the installer.
+  - Confirmed executables live at:
+        C:\dev\LinkServer_26.9.130\LinkServer.exe
+        C:\dev\LinkServer_26.9.130\dist\LinkServer.exe
+  - Always invoke with full path, quoted.
+
+S3 (for IS6 + IS7) — Recognise J-Link firmware; register SEGGER in VS Code
+  - Diagnosis confirmed by enumerating PnP devices (see
+    log-devtracker-0.6-inProgress.txt):
+        VID_1366&PID_1024&M I_02  ->  "BULK interface"       = SEGGER probe
+        VID_1366&PID_1024&MI_00   ->  "USB Serial Device COM4" = SEGGER VCOM
+        VID_1FC9&PID_009B&MI_00   ->  "EVDK 5.0" camera      = board app
+    The 1FC9 device is the application; the 1366 device is the debug probe.
+  - Decision: rather than re-flash the probe back to NXP CMSIS-DAP, keep SEGGER
+    firmware and use the SEGGER toolchain. Faster, zero hardware risk, and
+    matches the "one path to breakthrough" workflow.
+  - Installed SEGGER J-Link Software and Documentation Pack V10.10 to:
+        C:\dev\SEGGER\JLink_V1010
+  - Register path in VS Code (NOT system PATH — the extension does not read it):
+        Ctrl + ,  ->  search  "mcuxpresso segger path"  ->  paste
+        C:\dev\SEGGER\JLink_V1010  ->  reload window.
+    After this: Debug Probes pane shows "SEGGER" as available.
+  - This is the same fix that was previously applied to enable "LinkServer" in
+    the same pane (also configured via Ctrl + , and NOT via system PATH).
+
+S4 (for IS8) — Flash from CLI (extension flash permanently skipped)
+  - Standard procedure adopted: flash via JLink.exe command file.
+  - Command file (plain text, exact contents) at D:\HAN\IPO-2\flash.jlink:
+
+        reset
+        loadfile D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6\debug\primary\frdmmcxn947_evdk6_primary_cm33_core0.elf
+        exit
+
+  - Flash invocation (PowerShell):
+
+        & "C:\dev\SEGGER\JLink_V1010\JLink.exe" `
+          -autoconnect 1 `
+          -device MCXN947 `
+          -if swd `
+          -speed 10000 `
+          -commandfile "D:\HAN\IPO-2\flash.jlink"
+
+  - Success evidence (from log-devtracker-0.6-debugOut.txt):
+        Firmware: J-Link MCU-Link V1 compiled Sep 24 2024 10:57:33
+        Device "MCXN947_M33_0" selected.
+        Found Cortex-M33 r0p4, Little endian.
+        J-Link: Flash download: Bank 0 @ 0x00000000: 2 ranges affected (81920 bytes)
+        O.K.
+    Re-run confirmed idempotent ("Contents already match"), proving flash
+    contents equal the ELF.
+
+S5 — Capture flash output to logbook
+  - Use Tee-Object so console + file both get the trace:
+
+        & "C:\dev\SEGGER\JLink_V1010\JLink.exe" `
+          -autoconnect 1 -device MCXN947 -if swd -speed 10000 `
+          -commandfile "D:\HAN\IPO-2\flash.jlink" 2>&1 `
+        | Tee-Object -FilePath `
+          "D:\HAN\Semester 7 Minor\billiards-game-clips\IPO-2\logs\log-devtracker\log-devtracker-0.6-debugOut.txt"
+
+  - For broader enumeration / transcripts (Start-Transcript is preferable):
+
+        Start-Transcript -Path "<logfile>" -Append
+        ...commands...
+        Stop-Transcript
+
+--------------------------------------------------------------------------------
+3. FILES, PATHS, ENVIRONMENT, CONFIGS (for hand-off to another machine)
+--------------------------------------------------------------------------------
+
+HOST ENV (this machine, "ABEERS_LEGION")
+  - ARM Compiler      : C:\dev\toolchains\armgcc-14.2.rel1  (GCC 14.2.1)
+  - SDK (nested)      : C:\dev\sdks\mcuxsdk\mcuxsdk
+  - SDK junction      : C:\mcuxsdk  ->  C:\dev\sdks\mcuxsdk\mcuxsdk
+                        (Windows junction; create with:
+                         cmd.exe /c mklink /J C:\mcuxsdk C:\dev\sdks\mcuxsdk\mcuxsdk )
+  - Build tools       : C:\msys64\ucrt64\bin  (CMake 4.4.3, Ninja 1.13.2)
+  - Python/West       : C:\dev\python311\python.exe  (West v1.5.0)
+  - LinkServer        : C:\dev\LinkServer_26.9.130
+  - SEGGER J-Link     : C:\dev\SEGGER\JLink_V1010      (V10.10)
+  - LPCScrypt         : C:\dev\LPCScrypt_2.1.4_101
+  - MCU-Link installer: C:\dev\MCU-LINK_installer_3.174
+  - OpenCV build      : C:\dev\opencv-build\opencv-install\x64\mingw (4.12.0)
+
+ENV VARS (User level)
+  - ARMGCC_DIR        = C:\dev\toolchains\armgcc-14.2.rel1
+  - MCUXSDK_ROOT      = C:\mcuxsdk
+  - PATH additions    = C:\msys64\ucrt64\bin ; OpenCV DLL dir ; C:\dev\python311 ;
+                        C:\dev\SEGGER\JLink_V1010 (harmless but NOT sufficient —
+                        see IS7/S3).
+
+VS CODE (user settings.json)
+  - mcuxpresso tool paths (added by hand; extension does NOT read OS PATH):
+        "mcuxpresso.tools.linkserver.path" : "C:\\dev\\LinkServer_26.9.130"
+        "mcuxpresso.tools.segger.path"     : "C:\\dev\\SEGGER\\JLink_V1010"
+  - After editing settings.json: full VS Code reload required.
+  - The MCUXpresso extension's "Flash Selected Target" is NOT used in this
+    workflow — it cannot infer the manually-built tree (IS8).
+
+REPO / WORKSPACES
+  - Active repo (short path, builds here):
+        D:\HAN\IPO-2\
+        (originally cloned at D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI
+         but BUILDING there fails on spaces — keep the short path authoritative.)
+  - Target build dir  : D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6
+  - Build output dir  : ...\debug\
+  - Primary ELF       : ...\debug\primary\frdmmcxn947_evdk6_primary_cm33_core0.elf
+  - Secondary BIN/ELF : ...\debug\secondary\armgcc\core1_image.bin
+                        ...\debug\secondary\frdmmcxn947_evdk6_secondary_cm33_core1.elf
+  - Flash script      : D:\HAN\IPO-2\flash.jlink
+  - Logs dir          : D:\HAN\Semester 7 Minor\billiards-game-clips\IPO-2\logs\
+                        log-devtracker\
+
+USB PORT MAP (important for two-machine sync, cable discipline)
+  - J11 (HS USB)      : Board power + UVC camera. Enumerates as
+                        USB\VID_1FC9&PID_009B&MI_00 = "EVDK 5.0".
+                        Do NOT confuse this with the debug probe.
+  - J17 (MCU-Link)    : Debug + VCOM. Currently enumerates as
+                        USB\VID_1366&PID_1024 (SEGGER J-Link firmware).
+                        VCOM side = "USB Serial Device (COM4)" at 115200 8N1.
+
+DOWNLOAD REQUIREMENTS (reproduce on second machine)
+  1. Arm GNU Toolchain 14.2.Rel1   -> C:\dev\toolchains\armgcc-14.2.rel1
+  2. MSYS2 (ucrt64)                -> C:\msys64  (CMake + Ninja only)
+  3. Python 3.11 + pip install west-> C:\dev\python311  (west 1.5.0)
+  4. MCUXpresso SDK (via west)     -> C:\dev\sdks\mcuxsdk (then junction to
+                                       C:\mcuxsdk)
+  5. NXP LinkServer 26.9.130       -> C:\dev\LinkServer_26.9.130
+  6. NXP MCU-Link installer 3.174  -> C:\dev\MCU-LINK_installer_3.174
+  7. SEGGER J-Link V10.10          -> C:\dev\SEGGER\JLink_V1010
+  8. (optional) LPCScrypt          -> C:\dev\LPCScrypt_2.1.4_101
+  9. OpenCV 4.12 (mingw build)     -> C:\dev\opencv-build\opencv-install\x64\mingw
+
+--------------------------------------------------------------------------------
+4. TWO-MACHINE SYNC GUIDE (Y530 <-> T460s / this machine)
+--------------------------------------------------------------------------------
+
+The rule: CONTENT is copy-pasteable, INSTALLS are not.
+  - Copy-paste safe  : repo (D:\HAN\IPO-2\...), flash.jlink, VS Code settings.json,
+                       log files, .elf / .bin artifacts.
+  - Must run locally : every installer in §3 above (Arm GCC, MSYS2, Python+west,
+                       SDK via west, LinkServer, SEGGER, OpenCV). These have
+                       registry/file-system side effects and cannot be copied.
+
+RECIPE to bring the second machine up to this 0.6 state:
+
+  STEP 1  Install all §3 downloads at the EXACT SAME PATHS. Path drift will
+          re-open IS2 (whitespace) and IS4 (leading-slash) instantly.
+
+  STEP 2  Create the C:\mcuxsdk junction after the SDK is present:
+            cmd.exe /c mklink /J C:\mcuxsdk C:\dev\sdks\mcuxsdk\mcuxsdk
+
+  STEP 3  Set User env vars ARMGCC_DIR and MCUXSDK_ROOT (§3).
+
+  STEP 4  Clone/copy the repo to D:\HAN\IPO-2\ (NOT the original spaced path).
+
+  STEP 5  Open the SAME VS Code workspace and edit settings.json by hand:
+            Ctrl+Shift+P -> "Preferences: Open User Settings (JSON)"
+          Add:
+            "mcuxpresso.tools.linkserver.path": "C:\\dev\\LinkServer_26.9.130",
+            "mcuxpresso.tools.segger.path"    : "C:\\dev\\SEGGER\\JLink_V1010"
+          Reload VS Code. Check MCUXpresso -> Debug Probes: SEGGER + LinkServer
+          both "installed".
+
+  STEP 6  Build using the §1/S1 terminal command (identical copy on both
+          machines). Do not try to rebuild via the extension.
+
+  STEP 7  Copy or create D:\HAN\IPO-2\flash.jlink (§2/S4) — identical on both
+          machines.
+
+  STEP 8  Flash via the JLink.exe command (§2/S4). Verify "O.K." in output.
+
+  STEP 9  Verify camera by opening Windows Camera -> "EVDK 5.0".
+
+  VS Code configuration summary (the part that must be done per-machine):
+    - "mcuxpresso.tools.linkserver.path"  (VS Code User settings)
+    - "mcuxpresso.tools.segger.path"      (VS Code User settings)
+    - ARMGCC_DIR, MCUXSDK_ROOT            (OS User env vars)
+    - PATH additions                       (OS User env var; harmless for
+                                            extension but needed for CLI cmake)
+  That is the entirety of the per-machine "path configuration" you asked about.
+
+--------------------------------------------------------------------------------
+5. AI USE LOG (per study guide §4)
+--------------------------------------------------------------------------------
+Tools used in this subsection: ChatGPT and DeepSeek (multi-model cross-check).
+  - Diagnosed link error on spaces in path (root cause: unquoted linker script
+    invocation in NXP CMake). Kept: relocation to short path.
+  - Diagnosed BULK interface / VID_1366 / "SEGGER (not installed)" as J-Link
+    firmware on the probe. Kept: keep J-Link firmware, register SEGGER path
+    in VS Code settings.
+  - Drafted PowerShell enumeration script and JLink.exe flash command.
+    Kept both, verbatim in logs.
+  - Rejected: forcing probe back to NXP CMSIS-DAP via DFU (risk, no benefit);
+    fixing the CMake Tools extension (out of scope, CLI already stable);
+    installing PEmicro (not needed — board is MCU-Link).
+
+--------------------------------------------------------------------------------
+6. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-05 | 0.6 Hello Webcam | PASS | Built via manual Sysbuild from space-free
+path D:\HAN\IPO-2. Flashing initially blocked: probe enumerated as SEGGER
+(VID_1366 BULK + COM4), not NXP CMSIS-DAP; LinkServer therefore invisible;
+extension flash returned "Could not determine build directory". Installed
+SEGGER J-Link V10.10 at C:\dev\SEGGER\JLink_V1010, registered path in VS Code
+settings (NOT system PATH — extension ignores PATH). Flashed core0 via
+JLink.exe + command file; "O.K." and flash contents verified. Windows Camera
+detects EVDK 5.0, live feed confirmed. Serial/UART deferred to 0.7. |
+AI: Used for path/linker diagnosis, device-ID forensics, and CLI flash drafting.
+
+--------------------------------------------------------------------------------
+7. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- DT 0.7 (Example Switch Test):
+    Edit primary/main.c in D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6\
+      primary\ to select EVDK_ExampleWebcamUint8() instead of BGR888.
+    Rebuild via the SAME manual Sysbuild command (§1/S1).
+    Flash via the SAME JLink.exe command (§2/S4).
+    Verify: grayscale image in Camera app; per-frame prints on COM4 @115200.
+    Tools for COM4 serial read are already scripted (§0 of this doc / prompt).
+- DT 0.7 also clears the deferred UART verification from 0.6.
+- Note: MCUXpresso extension "Flash Selected Target" remains non-functional
+  and is intentionally not on the workflow. Do not attempt to fix unless
+  later tasks specifically require it.
+
+================================================================================
+END OF 0.6 WRITEUP
+================================================================================

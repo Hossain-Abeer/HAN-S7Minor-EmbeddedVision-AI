@@ -1,0 +1,234 @@
+================================================================================
+DEVTRACKER 0.8 — HOST APP SMOKE: EVDK_WEBCAM + EVDK_HISTOGRAM_WEBCAM (RESULT: PASS)
+================================================================================
+Date: 2026-12-06
+Design ref: DT 0.1
+Depends on: 0.6 / 0.7 (board flashed + verified)
+Logs:
+  - log-devtracker-0.8-build.txt                    (target rebuild after 0.7 revert)
+  - log-devtracker-0.8-flash2.txt                   (target flash)
+  - log-devtracker-0.8-opencvcfg.txt                (OpenCV discovery)
+  - log-devtracker-0.8-cmakelists.txt               (host app CMakeLists)
+  - log-devtracker-0.8-build-evdk_webcam.txt        (host build 1)
+  - log-devtracker-0.8-webcam.bmp                   (saved snapshot)
+  - log-devtracker-0.8-build-evdk_histogram_webcam.txt (host build 2)
+  - Screenshot uploaded showing 5-window layout
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 0.8 tests and why
+--------------------------------------------------------------------------------
+
+Up to this point all verification was on the MCU (target). 0.8 verifies the PC
+side (host). Two OpenCV applications must build and run against the live USB
+UVC stream:
+
+  1. evdk_webcam           : Minimal wrapper. Opens EVDK 5.0, shows live frame,
+                             saves a BMP on 's' key.
+  2. evdk_histogram_webcam : Complex wrapper. Opens EVDK 5.0, links against all
+                             evdk_operators object files, runs a processing
+                             pipeline (contrast/scale), and displays 5 windows
+                             (cam, src, dst, hst_src, hst_dst).
+
+Prerequisites baked into the roadmap:
+  - Board must be streaming UYVY->BGR888 (the color path), not Uint8.
+  - Host must have OpenCV installed and discoverable by CMake.
+  - Host compiler (MinGW/ucrt64) must be capable of compiling the evdk_operators
+    C files (the histogram app links against them).
+
+--------------------------------------------------------------------------------
+2. ISSUE SEQUENCE (this subsection)
+--------------------------------------------------------------------------------
+
+ISSUE 8.1 — Flash skipped after manual main.c edit
+  Symptom : User edited main.c back to Bgr888 but ran flash. JLink reported
+            "Skipped. Contents already match". Camera remained black.
+  Cause   : The edit was saved to disk, but `cmake --build` was not run.
+            The on-disk ELF was still the 0.7 Uint8 build.
+  Resolution: Re-ran cmake --build (log shows main.c.obj compiling), then
+            re-flashed. JLink then wrote the new ELF.
+
+ISSUE 8.2 — Shell wildcard/ellipsis error in log tee
+  Symptom : PowerShell reported "Could not find a part of the path
+            '...\log-devtracker-0.8-build.txt'".
+  Cause   : A previous AI instruction used a literal `...` in the
+            Tee-Object path as a placeholder, which PowerShell interpreted
+            as a directory name.
+  Resolution: Used fully qualified paths in all subsequent Tee-Object calls.
+
+ISSUE 8.3 — OpenCVConfig.cmake path mismatch
+  Symptom : Assumed OpenCVConfig.cmake would be in `lib/cmake/opencv4/`.
+  Cause   : The specific OpenCV build in use placed it directly in `lib/`.
+  Resolution: Set OpenCV_DIR to "...\x64\mingw\lib" (the folder containing
+            OpenCVConfig.cmake). CMake successfully found OpenCV 4.12.0.
+
+ISSUE 8.4 — Start-Transcript missing native tool output
+  Symptom : `Start-Transcript` captured the PowerShell commands but omitted
+            the stdout/stderr from `cmake` and `ninja`.
+  Resolution: Abandoned Start-Transcript for external tools; used `2>&1 |
+            Tee-Object` which correctly captures both streams.
+
+--------------------------------------------------------------------------------
+3. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+3.1 — Rebuild target after reverting to Bgr888
+
+    $main = "D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6\primary\main.c"
+    # (User manually edited file to comment Uint8, uncomment Bgr888)
+    $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+    $env:MCUXSDK_ROOT = "C:\mcuxsdk"
+    cd "D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6"
+    cmake --build debug 2>&1 | Tee-Object -FilePath "...\log-devtracker-0.8-build.txt"
+
+3.2 — Flash target
+
+    & "C:\dev\SEGGER\JLink_V1010\JLink.exe" -autoconnect 1 -device MCXN947 `
+      -if swd -speed 10000 -commandfile "D:\HAN\IPO-2\flash.jlink" 2>&1 `
+      | Tee-Object -FilePath "...\log-devtracker-0.8-flash2.txt"
+
+3.3 — Locate OpenCV config
+
+    Get-ChildItem "C:\dev\opencv-build\opencv-install\x64\mingw" -Recurse -Filter "OpenCVConfig.cmake"
+    # Result: C:\dev\opencv-build\opencv-install\x64\mingw\lib\OpenCVConfig.cmake
+
+3.4 — Build host app 1 (evdk_webcam)
+
+    $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+    $env:OpenCV_DIR = "C:\dev\opencv-build\opencv-install\x64\mingw\lib"
+    cd "D:\HAN\IPO-2\evdk_workspace_apps\evdk_webcam"
+    if (Test-Path build) { Remove-Item build -Recurse -Force }
+    New-Item -ItemType Directory build | Out-Null
+    cd build
+    cmake -G Ninja -DCMAKE_BUILD_TYPE=Release `
+      -DCMAKE_C_COMPILER="C:/msys64/ucrt64/bin/gcc.exe" `
+      -DCMAKE_CXX_COMPILER="C:/msys64/ucrt64/bin/g++.exe" .. 2>&1 | Tee-Object -FilePath "...\log-devtracker-0.8-build-evdk_webcam.txt"
+    cmake --build . 2>&1 | Tee-Object -FilePath "...\log-devtracker-0.8-build-evdk_webcam.txt" -Append
+
+3.5 — Build host app 2 (evdk_histogram_webcam)
+
+    # Same exact sequence, substituting "evdk_histogram_webcam" for the folder/exe name.
+    # This app automatically pulls in the ../evdk_operators C files.
+
+3.6 — Run evdk_histogram_webcam
+
+    $env:PATH = "C:\dev\opencv-build\opencv-install\x64\mingw\bin;C:\msys64\ucrt64\bin;" + $env:PATH
+    cd "D:\HAN\IPO-2\evdk_workspace_apps\evdk_histogram_webcam\build"
+    .\evdk_histogram_webcam.exe
+
+--------------------------------------------------------------------------------
+4. LOG SNIPPETS — interpretation of key evidence
+--------------------------------------------------------------------------------
+
+4.1 — Target build (log-devtracker-0.8-build.txt)
+    [1/2] Building C object CMakeFiles/.../main.c.obj
+    [2/2] Linking C executable frdmmcxn947_evdk6_primary_cm33_core0.elf
+    Interpretation: main.c was actually compiled. The prior ELF was stale.
+
+4.2 — OpenCV discovery (log-devtracker-0.8-build-evdk_webcam.txt)
+    -- Found OpenCV: C:/dev/opencv-build/opencv-install (found version "4.12.0")
+    Interpretation: CMake successfully resolved OpenCV. OpenCV_DIR was correct.
+
+4.3 — Host build success (log-devtracker-0.8-build-evdk_histogram_webcam.txt)
+    [13/15] Building C object .../image_fundamentals.c.obj
+    [14/15] Building CXX object .../main.cpp.obj
+    [15/15] Linking CXX executable evdk_histogram_webcam.exe
+    Interpretation: The MinGW host compiler successfully built the course's
+    C operator files alongside the C++ app. This proves the host environment
+    is ready for testing algorithms before they go to the target.
+
+4.4 — App execution (Screenshot evidence)
+    Windows shown: [cam], [src], [dst], [hst_src], [hst_dst].
+    [cam] is color (proving Bgr888 is active). [src] is grayscale.
+    [dst] shows contrast adjusted (the demo pipeline).
+    [hst_src] and [hst_dst] show graphical histograms with max/min values.
+    Interpretation: The OpenCV GUI is functioning, UVC capture is functioning,
+    and the host application can process and visualize frames in real-time.
+
+--------------------------------------------------------------------------------
+5. CODE BLOCKS
+--------------------------------------------------------------------------------
+
+5.1 — evdk_webcam/CMakeLists.txt (Standard OpenCV CMake integration)
+    cmake_minimum_required(VERSION 3.10)
+    project(evdk_webcam)
+    add_compile_definitions(-D__EVDK_MAJOR__=6)
+    add_compile_definitions(-D__EVDK_MINOR__=0)
+    find_package(OpenCV REQUIRED)
+    include_directories(${OpenCV_INCLUDE_DIRS})
+    add_executable(evdk_webcam main.cpp)
+    target_link_libraries(evdk_webcam ${OpenCV_LIBS})
+
+5.2 — main.c revert (0.7 -> 0.8 prerequisite)
+    // EVDK_ExampleWebcamUint8();
+    EVDK_ExampleWebcamBgr888();  // <- Restored to color path for host testing
+
+--------------------------------------------------------------------------------
+6. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                    | Evidence                        | Verdict
+  ---------------------------------------------|---------------------------------|---------
+  Target re-flashed to Bgr888                  | Build log [1/2], Flash log O.K., Camera color | PASS
+  evdk_webcam builds cleanly                   | Build log [2/2] Linking CXX executable | PASS
+  evdk_webcam runs & captures raw frame        | User confirms BMP saved via 's' | PASS
+  evdk_histogram_webcam builds cleanly         | Build log [15/15] Linking CXX executable | PASS
+  evdk_histogram_webcam runs & populates 5 windows | Screenshot confirms all 5 populated | PASS
+  Host compiles evdk_operators (C files)       | Build log [1/15] through [13/15] building operator files | PASS
+
+Verdict: PASS. The host PC is fully equipped to build and run the course's
+OpenCV applications. The UVC link between the target (Bgr888) and the PC is
+stable. The sandbox for algorithm development is ready.
+
+--------------------------------------------------------------------------------
+7. TEACHING — concepts used in this subsection
+--------------------------------------------------------------------------------
+
+7.1 Host vs Target (what we just built)
+  - Target build : Cross-compiled with ARM GCC (arm-none-eabi). Runs on the
+    Cortex-M33. Links against the MCUXpresso SDK.
+  - Host build   : Native compiled with MinGW GCC (x86_64). Runs on Windows.
+    Links against the pre-built OpenCV library (.dll/.a).
+  Same C code (evdk_operators), but completely different toolchains and
+  targets. The host build proves your algorithm logic on the PC before you
+  deploy it to the 33ms-budget MCU.
+
+7.2 OpenCV_DIR
+  When CMake executes `find_package(OpenCV)`, it searches the system. To speed
+  this up, you set OpenCV_DIR to point exactly to the folder containing
+  OpenCVConfig.cmake. In your setup, the OpenCV build placed this config
+  directly in the `lib` folder, not the usual `lib/cmake/opencv4` subfolder.
+
+7.3 The Histogram App's Windows
+  - `cam`: The raw BGR888 frame as received from USB.
+  - `src`: The Y-channel grayscale extraction (Uint8).
+  - `dst`: The result after processing (in this case, contrast stretching).
+  - `hst_src` / `hst_dst`: 1D histograms (256 bins). They show the
+    distribution of pixel brightness. `dst`'s histogram is flat and spread
+    out (0 to 255), proving the contrast operator stretched the pixel values.
+
+--------------------------------------------------------------------------------
+8. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-06 | 0.8 Host App Smoke | PASS | Reverted board to Bgr888, rebuilt via
+cmake, flashed. Verified live color in Windows Camera. Located OpenCV 4.12.0
+at C:\dev\opencv-build\...\mingw\lib. Built evdk_webcam and
+evdk_histogram_webcam using MinGW GCC 16.2 and CMake. evdk_webcam saved
+log-devtracker-0.8-webcam.bmp. evdk_histogram_webcam populated all 5 windows
+(cam, src, dst, hst_src, hst_dst). Host-side operator compilation verified.
+| AI: Used for diagnosing stale ELF vs manual edit, correcting Tee-Object
+pathing, and structuring CMake CLI invocations.
+
+--------------------------------------------------------------------------------
+9. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- 0.9 (Cross-Machine Sync Check): The host build architecture is now known.
+  The second machine will need OpenCV, MinGW, and CMake installed at the same
+  paths to replicate this.
+- 1.1 (convertUyvyToUint8): Next on the critical path. Once implemented, the
+  host apps can be used to visually verify the operator before deploying to
+  the target.
+
+================================================================================
+END OF 0.8 WRITEUP
+================================================================================

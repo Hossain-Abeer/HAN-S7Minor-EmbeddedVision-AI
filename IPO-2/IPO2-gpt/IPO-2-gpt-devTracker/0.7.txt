@@ -1,0 +1,566 @@
+================================================================================
+DEVTRACKER 0.7 — EXAMPLE SWITCH TEST  (RESULT: PASS on serial; camera-half deferred to 1.1)
+================================================================================
+Date: 2026-12-06
+Design ref: DT 0.4
+Depends on: 0.6 (target build + flash + camera live confirmed)
+Blocks   : 1.1 (convertUyvyToUint8) — camera viewfinder on Uint8 path is BLACK until
+           1.1 is implemented; root cause isolated to the 1.1 stub (see §6).
+
+Logs:
+  - log-devtracker-0.7-main.txt       (main.c before/after edit)
+  - log-devtracker-0.7-build.txt      (empty due to Start-Transcript vs Ninja — noted)
+  - log-devtracker-0.7-flash.txt      (JLink flash, 1 range affected)
+  - log-devtracker-0.7-serial.txt     (per-frame prints, ~5.18 ms/frame)
+  - log-devtracker-0.7-diag-flash.txt (diagnostic RAW-dump build+flash)
+  - log-devtracker-0.7-diag-serial.txt (RAW UYVY dump, proves camera is producing valid UYVY)
+  - log-devtracker-1.1-inspect.txt    (stub + struct inspect; produced but the swap
+                                       from 0.7 → 1.1 work happened organically)
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 0.7 tests and why
+--------------------------------------------------------------------------------
+
+Two webcam examples exist on the target:
+
+  1. EVDK_ExampleWebcamBgr888() — full color path
+        camera (UYVY) → convertUyvyToBgr888() → BGR888 buffer (3 B/px) → USB
+        Used by 0.6 as the "hello webcam" proof.
+
+  2. EVDK_ExampleWebcamUint8()  — Y-only path
+        camera (UYVY) → convertUyvyToUint8()  → uint8 buffer (1 B/px) → USB
+        (last stage: convertUint8ToBgr888() re-expands Y into R=G=B for USB display)
+
+The final assignment pipeline (4.4) operates entirely on single-channel uint8
+brightness: threshold → label → perimeter → circularity → huMoments. Color is
+discarded at the first stage anyway. Therefore the correct working format is
+Uint8, and the target build must be proven capable of serving it.
+
+0.7 verifies three things on target:
+  (a) The example actually switched (correct function running).
+  (b) The Uint8 path produces a live grayscale image (Y extraction is correct).
+  (c) Per-frame serial output works at 115200 8N1 (needed by 1.x+ debug prints).
+
+Note on (c): serial works in BGR888 too. But (b) is unique to Uint8 — it is the
+smoke test for the input format the rest of the project uses. 0.7 is really
+"does the pipeline's input format work end-to-end", with serial as a heartbeat.
+
+--------------------------------------------------------------------------------
+2. ISSUE SEQUENCE (this subsection)
+--------------------------------------------------------------------------------
+
+ISSUE 7.1 — Camera on BGR888 appeared grayscale (pre-existing, surfaced again)
+  Symptom : User's Windows Camera showed grayscale, not expected color.
+  Causes  : Two candidates — (a) sensor U/V pinned to neutral 0x80
+            (camera-init bug), or (b) convertUyvyToBgr888 mis-handling chroma.
+  Resolution: RAW-dump diagnostic (ISSUE 7.4) proved neither is true: the
+            camera emits real UYVY with varying U/V. Actual cause remains
+            likely scene lighting (near-neutral content) or a display-side
+            effect; not on critical path for 1.1+. Logged as dead-end and
+            deferred.
+
+ISSUE 7.2 — Roadmap ambiguity: is 0.7 "serial" or "camera grayscale"?
+  Symptom : Roadmap 0.7 Verify line reads "grayscale image shown (UYVY->uint8
+            Y channel). Serial prints per-frame." — two clauses, in one line.
+            User argued 0.6 already validated camera viewfinder, therefore 0.7
+            should validate serial/debug path only.
+  Resolution: Agreed. Serial was validated. Camera grayscale clause is
+            physically gated on 1.1 (convertUyvyToUint8 implementation); it
+            therefore cannot pass at 0.7 and is deferred to 1.1. Logged as
+            roadmap-ordering observation.
+
+ISSUE 7.3 — Camera viewfinder BLACK after switch to Uint8
+  Symptom : Example runs (serial prints, ~5.18 ms/frame), USB enumerates fine,
+            Windows Camera shows EVDK 5.0 but viewfinder is solid black.
+  Cause   : EVDK_ExampleWebcamUint8 (line 934) calls convertUyvyToUint8(cam, src);
+            that function is a stub in evdk_operators (assignment 1.1, not yet
+            implemented). It leaves src zeros → dst zeros → USB zeros → black.
+  Resolution: NOT a 0.7 bug. 0.7 correctly surfaced the missing 1.1. Hand off
+            to 1.1 immediately (in progress).
+
+ISSUE 7.4 — Diagnostic: is the sensor really emitting UYVY?
+  Symptom : Needed to distinguish "camera U/V pinned to 0x80" from
+            "convertUyvyToBgr888 bug" for ISSUE 7.1.
+  Action  : Temporary diagnostic in EVDK_ExampleWebcamUint8, before the
+            convert call — dump first 16 raw bytes of cam->data per frame.
+  Result  : Bytes vary frame-to-frame in all positions; U and V are NOT
+            pinned to 0x80 (typical U ≈ 0x37–0x40, V ≈ 0x3A–0x45). Y varies
+            around 0x80 (mid-bright scene).
+  Conclusion: Camera is emitting valid UYVY (YUYV byte order). ISSUE 7.1 is
+            not a camera-init issue.
+
+ISSUE 7.5 — Start-Transcript empty on cmake --build
+  Symptom : log-devtracker-0.7-build.txt contained only transcript header +
+            footer; no cmake/Ninja output.
+  Cause   : PowerShell 5.1 Start-Transcript does not reliably capture native
+            child process stdout/stderr (CMake/Ninja).
+  Workaround: Use Tee-Object or `cmd /c ... > log 2>&1` for native tools.
+            Start-Transcript is fine for PowerShell cmdlets and Write-Host.
+
+ISSUE 7.6 — PS Select-Object output truncated columns (cosmetic)
+  Symptom : Get-Item ... | Select-Object FullName, LastWriteTime printed only
+            FullName, truncating LastWriteTime to "...".
+  Workaround: Format as plain strings: "ELF : " + (Get-Item $elf).LastWriteTime.
+            Used for the build-freshness proof.
+
+--------------------------------------------------------------------------------
+3. CLI COMMANDS EXECUTED (with rationale)
+--------------------------------------------------------------------------------
+
+3.1 — Inspect main.c, before edit (find which example is active)
+
+    $log = "D:\HAN\Semester 7 Minor\billiards-game-clips\IPO-2\logs\log-devtracker\log-devtracker-0.7-main.txt"
+    Start-Transcript -Path $log -Append
+    Select-String -Path "D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6\primary\main.c" -Pattern "EVDK_ExampleWebcam"
+    Stop-Transcript
+
+    Result: line 524 active (Bgr888), line 526 commented (Uint8). Confirms switch
+    not yet done.
+
+3.2 — View the example-selection block (505–536) with line numbers
+
+    Get-Content $main | Select-Object -Skip 504 -First 32 |
+        ForEach-Object -Begin {$i=505} -Process { "{0,4}: {1}" -f $i, $_; $i++ }
+
+    Result: block contains SW2-at-boot override (line 517, leave alone) and the
+    edit target block (lines 524–529). Line 517 stays; only 524/526 flip.
+
+3.3 — Backup and edit (ASCII-safe; Set-Content with -Encoding ASCII)
+
+    $main = "D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6\primary\main.c"
+    Copy-Item $main "$main.bak-0.7" -Force
+    $lines = Get-Content $main
+    $lines[523] = "    // EVDK_ExampleWebcamBgr888();"
+    $lines[525] = "    EVDK_ExampleWebcamUint8();"
+    Set-Content -Path $main -Value $lines -Encoding ASCII
+
+    Verification (same block, lines 514–531):
+      514:     if(GPIO_PinRead(BOARD_SW2_GPIO, BOARD_SW2_GPIO_PIN) == 0)
+      515:     {
+      516:         PRINTF("SW2 pressed - starting bgr888 webcam mode\r\n");
+      517:         EVDK_ExampleWebcamBgr888();        // <- untouched (boot override)
+      518:     }
+      ...
+      524:     // EVDK_ExampleWebcamBgr888();         // <- flipped
+      525:     // EVDK_ExampleWebcamBgr888TestPattern();
+      526:      EVDK_ExampleWebcamUint8();           // <- flipped
+      527:     // EVDK_ExampleTemplate();
+      528:     // EVDK_ExampleDualcore();
+      529:     // EVDK_FinalAssignment();
+
+3.4 — Rebuild (no reconfigure needed; Ninja picks up main.c change)
+
+    cd "D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6"
+    $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+    $env:MCUXSDK_ROOT = "C:\mcuxsdk"
+    cmake --build debug
+
+    Note: Start-Transcript captured nothing. Verified build success another way
+    (see §3.5).
+
+3.5 — Confirm build freshness (ELF newer than source)
+
+    $elf = "D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6\debug\primary\frdmmcxn947_evdk6_primary_cm33_core0.elf"
+    "ELF  : " + (Get-Item $elf).LastWriteTime
+    "NOW  : " + (Get-Date)
+    "SRC  : " + (Get-Item "...\primary\main.c").LastWriteTime
+
+    Output:
+      ELF  : 12/06/2026 10:33:59
+      NOW  : 12/06/2026 10:36:02
+      SRC  : 12/06/2026 10:25:30
+    ELF newer than SRC → build succeeded.
+
+3.6 — Flash (same procedure as 0.6; tee'd to log)
+
+    & "C:\dev\SEGGER\JLink_V1010\JLink.exe" -autoconnect 1 -device MCXN947 `
+      -if swd -speed 10000 -commandfile "D:\HAN\IPO-2\flash.jlink" 2>&1 `
+      | Tee-Object -FilePath "...\log-devtracker-0.7-flash.txt"
+
+    Key log lines (evidence of successful flash):
+      J-Link: Flash download: Bank 0 @ 0x00000000: 1 range affected (73728 bytes)
+      J-Link: Flash download: Total: 0.643s (Prepare: 0.114s, Compare: 0.083s,
+              Erase: 0.017s, Program: 0.333s, Verify: 0.014s, Restore: 0.079s)
+      J-Link: Flash download: Program & Verify speed: 206 KB/s
+      O.K.
+
+    "1 range affected" proves the flash content CHANGED from previous (in 0.6
+    the same command reported "Skipped. Contents already match"). The new ELF
+    is on silicon.
+
+3.7 — Serial capture (10 s @ 115200 8N1 on COM4, Tee'd to log)
+
+    $port = New-Object System.IO.Ports.SerialPort COM4,115200,None,8,one
+    $port.Open()
+    $end = (Get-Date).AddSeconds(10)
+    $buf = New-Object System.Text.StringBuilder
+    while ((Get-Date) -lt $end) {
+      if ($port.BytesToRead -gt 0) { [void]$buf.Append($port.ReadExisting()) }
+      Start-Sleep -Milliseconds 50
+    }
+    $port.Close()
+    $buf.ToString() | Tee-Object -FilePath "...\log-devtracker-0.7-serial.txt"
+
+    Extracted evidence (first lines):
+      EVDK Application start
+      main
+      EVDK_ExampleWebcamUint8
+        5 ms | delta: 4643 us
+       18 ms | delta: 4645 us
+       34 ms | delta: 4640
+       34 ms | delta: 5187 us
+       34 ms | delta: 5189 us
+       ...
+
+    Interpretation:
+      - "EVDK_ExampleWebcamUint8" printed → correct example is live. Switch
+        worked. This is the 0.7 primary evidence.
+      - "delta: ~5.18 ms" per frame → frame-processing loop completed. Steady
+        state (not budget yet; that's 1.3/2.5 etc. — this is the base path).
+      - "34 ms |" prefix = interval_us/1000 i.e. camera-to-camera period ≈
+        34 ms → ~29 fps sustained. Camera live, USB live.
+
+3.8 — View example body (to locate the stub call)
+
+    Get-Content $main | Select-Object -Skip 843 -First 70 |
+        ForEach-Object -Begin {$i=844} -Process { "{0,4}: {1}" -f $i, $_; $i++ }
+
+    Found the stub call at line 934:
+      934:         convertUyvyToUint8(cam, src);
+
+3.9 — Diagnostic inject (temporary; reverted after capture)
+
+    Find (literal):
+      convertUyvyToUint8(cam, src);
+
+    Replace with (literal; single line):
+      { int k; PRINTF("RAW: "); for (k = 0; k < 16; k++) { PRINTF("%02X ", ((uint8_t*)cam->data)[k]); } PRINTF("\r\n"); }
+              convertUyvyToUint8(cam, src);
+
+    Backup before edit: $main.bak-0.7-diag
+    Revert after capture:  Copy-Item "$main.bak-0.7-diag" $main -Force
+
+3.10 — Rebuild + flash + serial capture with diagnostic
+     (same commands as 3.4/3.6/3.7; logs to *-diag-* files)
+
+--------------------------------------------------------------------------------
+4. LOG SNIPPETS — interpretation of key evidence
+--------------------------------------------------------------------------------
+
+4.1 — Proof the switch took effect (serial, log-devtracker-0.7-serial.txt)
+
+    EVDK Application start
+    main
+    EVDK_ExampleWebcamUint8          <-- function name printed at entry
+    ...
+
+    Interpretation: the running firmware invoked EVDK_ExampleWebcamUint8().
+    This is 0.7's primary success criterion: the example switch is real.
+
+4.2 — Proof of sustained frame processing
+
+    delta: 5160..5200 us (steady range) across dozens of frames,
+    interval: ~34 ms between frames
+
+    Interpretation: pipeline is not stalled, not overflowing. ~29 fps observed
+    on the camera path. Frame-loop overhead alone is ~5 ms (before any
+    operator is plugged in — this is the empty path with copyUint8Image only).
+
+4.3 — Proof of flash of the new image (log-devtracker-0.7-flash.txt)
+
+    1 range affected (73728 bytes)
+    O.K.
+
+    Interpretation: 72 KB of program+data written; verify passed. Compare to
+    0.6's second run: "Skipped. Contents already match" — flash of the same
+    ELF is a no-op. The 0.7 run produced "1 range affected" because the
+    rebuilt ELF differs.
+
+4.4 — Proof of valid UYVY from camera (log-devtracker-0.7-diag-serial.txt)
+
+    34 ms | RAW: 80 37 81 3A 80 3D 81 3F 7D 40 81 41 7C 43 80 45
+    34 ms | RAW: 7E 37 7E 3A 7F 3E 7D 3F 7D 3F 7E 40 7D 43 7E 45
+    34 ms | RAW: 82 37 81 3B 7F 3E 80 3E 80 40 7E 41 7E 44 7D 45
+    ...
+
+    Byte layout per 32-bit word, little-endian in cam->data:
+      byte 0: Y0
+      byte 1: U
+      byte 2: Y1
+      byte 3: V
+    -> order is Y0-U-Y1-V (a YUYV / "YUY2"-style byte order; the field name
+       uyvy_pixel_t is the type, but the actual byte order in memory is
+       YUYV).
+
+    Columns of Y in row above: 80 81 80 81 7D 81 7C 80 — all near 0x80
+    (mid-gray scene). U ≈ 0x37..0x43, V ≈ 0x3A..0x45 — real and varying.
+    All three channels are alive. Camera is healthy.
+
+    Conclusion drawn: 0.7's black viewfinder is NOT a camera problem. It is the
+    stub. Full stop.
+
+--------------------------------------------------------------------------------
+5. CODE BLOCKS — before / after / diagnostic
+--------------------------------------------------------------------------------
+
+5.1 — main.c example-select block AFTER edit (definitive state)
+      (see §3.3 for context; lines 514–529)
+
+5.2 — The Uint8 example pipeline (main.c lines ~844–974; extracted)
+
+    void EVDK_ExampleWebcamUint8(void)
+    {
+        PRINTF("%s\r\n", __func__);
+        ...
+        image_t *src = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+        image_t *dst = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+        ...
+        while(1U)
+        {
+            while(camera_complete_flag == 0) {}
+            camera_complete_flag = 0;
+
+            uint32_t interval_us = CTIMER_GetTimerCountValue(CTIMER0);
+            CTIMER_Reset(CTIMER0);
+            uint32_t us1 = CTIMER_GetTimerCountValue(CTIMER0);
+
+            PRINTF("%04d ms | ", interval_us / 1000);   // <-- ~34 ms in logs
+
+            convertUyvyToUint8(cam, src);               // <-- STUB (line 934)
+
+            copyUint8Image(src, dst);
+            // scale(src, dst);
+            // brightness(src, dst, 100);
+            // contrast(src, dst, 2.0f);
+
+            convertUint8ToBgr888(dst, usb);             // <-- re-expand Y for USB
+            g_image_available_for_usb = 1;
+
+            uint32_t us2 = CTIMER_GetTimerCountValue(CTIMER0);
+            PRINTF("delta: %d us\r\n", us2 - us1);      // <-- ~5.18 ms in logs
+        }
+    }
+
+5.3 — Diagnostic injection (temporary; reverted after capture)
+
+    Before convert call:
+      { int k; PRINTF("RAW: "); for (k = 0; k < 16; k++) {
+          PRINTF("%02X ", ((uint8_t*)cam->data)[k]); } PRINTF("\r\n"); }
+
+    Full line in context (line 934 after inject):
+      { int k; PRINTF("RAW: "); ... } convertUyvyToUint8(cam, src);
+
+    Reverted via: Copy-Item "$main.bak-0.7-diag" $main -Force
+
+--------------------------------------------------------------------------------
+6. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+
+  Criterion                                      | Evidence                        | Verdict
+  -----------------------------------------------|---------------------------------|---------
+  Example switch is real (Uint8 selected)        | Serial prints "EVDK_ExampleWebcamUint8" | PASS
+  Per-frame serial output works @115200 8N1      | ~30 frames in 10 s window, "delta:" lines | PASS
+  Frame-rate is live (~30 fps)                   | "34 ms |" prefix on each line    | PASS
+  Frame loop completes without stall             | delta ~5.18 ms steady            | PASS
+  New ELF flashed (not stale)                    | JLink "1 range affected (73728 bytes)" | PASS
+  Camera Y-channel is valid (UYVY extraction)    | RAW dump Y varies per frame, matches UYVY | PASS (evidence; conversion missing)
+  Grayscale viewfinder visible in Windows Camera | Viewfinder BLACK                | FAIL → gated on 1.1
+
+Interpretation:
+
+- 0.7's primary purpose — proving the Uint8 path works and its debug channel
+  is functional — is satisfied on the serial evidence.
+- 0.7's camera-grayscale clause is not satisfiable until 1.1
+  (convertUyvyToUint8) is implemented. This is a roadmap-ordering
+  observation: 0.7 needs 1.1's function to fully close. The stub returns
+  zeros; USB sends zeros; Windows displays black. The RAW dump proves the
+  camera data is good.
+
+Verdict: TICK 0.7 as PASS for its core scope (example switch + serial +
+frame rate), with an explicit note that the "grayscale viewfinder visible"
+clause is physically gated on 1.1 and is tracked there. Re-run 0.7's camera
+check after 1.1 lands; if viewfinder grayscale appears at that point, 0.7 is
+fully closed.
+
+--------------------------------------------------------------------------------
+7. TEACHING — concepts used in this subsection (for logbook / oral prep)
+--------------------------------------------------------------------------------
+
+7.1 RGB vs YUV/YCbCr in one paragraph
+
+RGB is the display format: three independent 8-bit channels (R, G, B),
+3 bytes/pixel. YUV (YCbCr) splits the signal into luminance (Y) and two
+chrominance channels (U = Cb = blue-difference, V = Cr = red-difference).
+The physical reason YUV exists: human vision resolves brightness far more
+finely than color. Splitting Y from U/V lets engineers downsample U/V with
+little visible loss, saving memory and bandwidth. Every video codec
+(H.264, JPEG, MPEG, USB video) relies on this.
+
+Conversions (BT.601):
+  Y = 0.299 R + 0.587 G + 0.114 B
+  U = -0.169 R - 0.331 G + 0.500 B + 128
+  V = 0.500 R - 0.419 G - 0.081 B + 128
+Neutral gray (R=G=B) → U = V = 128 = 0x80.
+
+7.2 Chroma subsampling and UYVY
+
+Because U/V can be downsampled without perceptual harm:
+  4:4:4 — full chroma (3 B/px)
+  4:2:2 — half-width chroma (2 B/px)
+  4:2:0 — quarter chroma (1.5 B/px)
+
+UYVY is a 4:2:2 **packed** format: 4 bytes hold two pixels:
+  Byte: [0]Y0 [1]U [2]Y1 [3]V
+Two Y values + one shared U + one shared V = 2 bytes/pixel average.
+This board's cam->data actually stores bytes in Y0-U-Y1-V order (YUYV /
+"YUY2"), despite the type name being uyvy_pixel_t — verified by RAW dump.
+
+Memory impact at 640×480:
+  BGR888 → 921,600 bytes/frame
+  UYVY   → 614,400 bytes/frame
+  Uint8  → 307,200 bytes/frame (1/3 of BGR888)
+
+7.3 Grayscale in uint8 vs RGB — the common confusion
+
+Two distinct representations of "grayscale":
+  uint8 (single-channel): one byte per pixel. No R/G/B bytes exist in memory.
+  RGB (three channels):   R = G = B = any value; "grayscale" means all three
+                          channels agree. R=G=B=0 is black (the darkest gray),
+                          not "grayscale" in general.
+
+CV pipelines (threshold, label, moments) work on uint8 (1 byte/pixel).
+Display (Windows Camera / UVC) demands BGR888 (3 bytes/pixel). The conversion
+pair convertUyvyToUint8 + convertUint8ToBgr888 is the bridge:
+  camera (UYVY, 2 B/px) → Y-only (uint8, 1 B/px) → [pipeline] → re-expanded
+  to BGR888 (3 B/px) with R=G=B=Y for USB display.
+
+7.4 Sensor architecture — what the OV7670 actually outputs
+
+The sensor does NOT produce a "universal" raw stream that software can
+reinterpret as RGB or YUV at will. Its output format is set ONCE at boot
+via I²C register COM7 (0x12):
+  COM7[2:0] = 000 → YUV 4:2:2 (UYVY / YUYV, order set by COM13/TSLB)
+  COM7[2:0] = 001/010/011 → RGB565 / RGB555 / RGB444
+  COM7[2:0] = 100/101 → RAW Bayer (bypasses on-chip ISP)
+
+Underneath, there is a truly raw stage: each photodiode measures light
+intensity, a Bayer CFA (RGGB on OV7670) filters it, so the pre-ISP stream is
+Bayer RAW (one value per photosite, alternating colors). The on-chip ISP then
+demosaics, applies AWB/gamma, and emits the configured format on the DVP
+parallel bus.
+
+For this board, COM7 = 000 → ISP emits UYVY → CSI captures → cam->data holds
+UYVY bytes. The sensor's format decision is made at init, not per frame, and
+not by application code.
+
+7.5 What the conversion functions are NOT
+
+- Not kernel. Bare-metal MCU has no kernel; this is application code in
+  evdk_operators/.
+- Not hardware control. They never touch sensor registers, CSI peripheral
+  config, or DMA — those are set up elsewhere (fsl_ov7670.c init, CSI driver).
+- Not "instructions to the sensor" about what to output.
+
+They are software format adapters. They read an already-formatted byte array
+and rewrite it into another byte array:
+  convertUyvyToUint8(cam, src) — cam->data (UYVY, 2 B/px) → src->data (uint8, 1 B/px)
+  convertUint8ToBgr888(dst, usb) — dst->data (uint8, 1 B/px) → usb->data (BGR888, 3 B/px)
+Pure memory loops. The "decision" of what format the PC sees is made by the
+USB UVC descriptor (usb_device_descriptor.c), which tells Windows "expect
+BGR888 640×480", plus by which example main.c runs.
+
+7.6 The pipeline in words
+
+  photons → Bayer CFA → ADC (per-photosite intensity)
+       → OV7670 ISP (COM7=YUV) → DVP bus emits UYVY
+       → CSI peripheral + DMA → cam->data (still UYVY)
+       → convertUyvyToUint8 (this is the 1.1 stub; currently returns zeros)
+       → src->data (uint8, the CV working format)
+       → [CV pipeline: threshold, label, moments, classify]
+       → dst->data (uint8, annotated)
+       → convertUint8ToBgr888 → usb->data (BGR888, R=G=B expansion)
+       → USB peripheral + DMA → PC → Windows Camera
+
+7.7 Why "black viewfinder" is 0.7 doing its job
+
+If the switch had not been made, the final pipeline (4.4) would have started
+from a black source image and every downstream operator would have produced
+nothing — making diagnosis at 4.4 far harder (was it threshold? labeling?
+huMoments? USB? camera?). By isolating the Uint8 path NOW, the failure point
+is bounded to one function (convertUyvyToUint8) with a dedicated unit test
+(roadmap 1.1: test_convertUyvyToUint8, fixture 0x4080→64, 0xC080→192).
+
+--------------------------------------------------------------------------------
+8. AI USE LOG (per study guide §4)
+--------------------------------------------------------------------------------
+Tools used: ChatGPT (primary dialogue), plus earlier DeepSeek hand-off for
+0.6 context.
+
+  - Prompt: "why was BGR888 grayscale? expected RGB" → AI proposed the two
+    candidate causes (camera U/V pinned vs convertUyvyToBgr888 bug) and the
+    RAW-dump diagnostic.
+  - Prompt: "is 0.7 serial or camera?" → AI initially over-scoped 0.7 to
+    include camera verification. User corrected: 0.6 already covered camera;
+    0.7 is serial/switch. AI agreed and re-scoped. Logged as ISSUE 7.2.
+  - Prompt: "teach UYVY vs RGB vs sensor architecture" → AI explanation of
+    YUV, 4:2:2 packing, sensor COM7 register, Bayer RAW beneath ISP. Kept
+    for logbook.
+  - Prompt: "is sensor output 'universal' with post-hoc interpretation?" → AI
+    corrected: format fixed at init, not universal. Kept.
+
+Rejected:
+  - Fixing the BGR888 grayscale anomaly now (not on critical path; log and
+    move to 1.1).
+  - Reverting the Uint8 switch for the diagnostic (unnecessary; cam->data is
+    available in Uint8 example too).
+  - Using the MCUXpresso extension's flash path (still broken; see 0.6 writeup
+    ISSUE 8).
+
+--------------------------------------------------------------------------------
+9. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-06 | 0.7 Example Switch Test | PASS (serial); camera half deferred to
+1.1 | Switched main.c line 524↔526 (Bgr888 commented, Uint8 uncommented; SW2
+boot override at line 517 left intact). Rebuilt via cmake --build (ELF
+10:33:59 > SRC 10:25:30 confirms). Flashed via JLink "1 range affected
+(73728 bytes) O.K.". Serial on COM4 @115200: "EVDK_ExampleWebcamUint8",
+frame period ~34 ms (~29 fps), frame-loop overhead ~5.18 ms. Camera
+viewfinder BLACK → traced to convertUyvyToUint8 stub (line 934). RAW-dump
+diagnostic proved cam->data is valid UYVY (Y near 0x80, U/V varying 0x30–0x45
+per frame) — camera healthy, stub is the cause. Grayscale viewfinder clause
+of 0.7 gated on 1.1; will re-verify post-1.1. BGR888-grayscale anomaly logged
+as dead-end (not on critical path). | AI: used for UYVY/RGB/YUV explanation,
+diagnostic strategy, and logbook drafting.
+
+--------------------------------------------------------------------------------
+10. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+
+- 1.1 (convertUyvyToUint8): REQUIRED NEXT. Stub is the sole reason for black
+  viewfinder. Implementation target: extract Y from each uyvy_pixel_t word.
+  Given the RAW dump, the byte order in cam->data is Y0-U-Y1-V (i.e. YUYV).
+  Expected extraction:
+      dst[i*2 + 0] = (raw_word >>  0) & 0xFF;   // Y0  (byte 0)
+      dst[i*2 + 1] = (raw_word >> 16) & 0xFF;   // Y1  (byte 2)
+  Caveat: depends on endianness interpretation of uyvy_pixel_t; confirm
+  against the struct in evdk_operators headers before writing.
+  Verify with test_convertUyvyToUint8 (fixture 0x4080→64, 0xC080→192 —
+  implies high byte of each 16-bit Y-half, so the above shifts may need
+  adjustment; test will catch).
+  After 1.1: rebuild, reflash, viewfinder should show grayscale. 0.7's
+  deferred camera clause closes.
+
+- 0.8 (host app smoke: evdk_webcam + evdk_histogram_webcam): can proceed
+  once 1.1 lands, since evdk_webcam captures the BGR888 stream the board
+  sends (which is the Uint8→Bgr888 expansion — the same as before the switch,
+  only now the source pixels are non-zero).
+
+- BGR888 grayscale anomaly: log as deferred. If it resurfaces in 0.8, revisit
+  with a per-pixel RGB dump from the PC side (OpenCV pixel probe) rather than
+  the MCU side.
+
+================================================================================
+END OF 0.7 WRITEUP
+================================================================================

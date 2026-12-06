@@ -1,0 +1,3 @@
+reset
+loadfile D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6\debug\primary\frdmmcxn947_evdk6_primary_cm33_core0.elf
+exit
