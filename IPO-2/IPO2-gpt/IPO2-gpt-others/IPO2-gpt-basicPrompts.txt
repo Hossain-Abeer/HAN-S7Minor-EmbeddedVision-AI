@@ -121,7 +121,9 @@ the github repo is actually "D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-
 
 
 
-brief about it (helping me learn). provide a step-by-step walkthrough (code, CLI commands, etc whatever is suitable) to get it done. wait for me to upload results then validate results. to help me upload results, make sure to 'tee' the terminal outputs to "log-devtracker-[subsec].txt". also, i don't understand it. and for you need to interpret the output & teach me about it, so you'd need streams of log data out, and then teach based on the output log. make it part of the src file so it could be toggled/commented in/out
+brief about it (helping me learn). provide a step-by-step walkthrough (code, CLI commands, etc whatever is suitable) to get it done. wait for me to upload results then validate results. to help me upload results, make sure to 'tee' the terminal outputs to "log-devtracker-[subsec].txt". 
+
+also, i don't understand it. and for you need to interpret the output & teach me about it, so you'd need streams of log data out, and then teach based on the output log. make it part of the src file so it could be toggled/commented in/out
 
 
 
