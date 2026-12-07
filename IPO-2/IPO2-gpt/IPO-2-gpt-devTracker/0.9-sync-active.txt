@@ -235,7 +235,7 @@ WHAT DOES NOT SYNC (Machine-Specific)
 --------------------------------------------------------------------------------
 3. BUILD SCRIPT
 --------------------------------------------------------------------------------
-Save Location: D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IPO-2\build_target.ps1
+Save Location: D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IPO-2\src\build_target.ps1
 Execution: .\build_target.ps1  (Run from VS Code PowerShell terminal)
 
 Script Content:
@@ -268,7 +268,7 @@ if ($LASTEXITCODE -eq 0) {
 --------------------------------------------------------------------------------
 4. FLASH SCRIPT
 --------------------------------------------------------------------------------
-Save Location: D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IPO-2\flash_target.ps1
+Save Location: D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IPO-2\src\flash_target.ps1
 Execution: .\flash_target.ps1 (Run from VS Code PowerShell terminal)
 
 Script Content:
@@ -306,4 +306,35 @@ if ($LASTEXITCODE -eq 0) {
 
 ================================================================================
 END OF APPENDIUM
+================================================================================
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+================================================================================
+APPENDED CONTEXT — DIRECTORY STRUCTURE & SYNC STRATEGY (2026-12-07)
+================================================================================
+To clarify the sync matrix:
+
+1. RAW LOGS (Terminal outputs, screenshots, bmps):
+   Path: D:\HAN\Semester 7 Minor\billiards-game-clips\IPO-2\logs\log-devtracker\
+   Sync: Local only. Synced manually via USB drive when switching machines.
+   
+2. WRITEUPS (The generated .txt summaries in this folder):
+   Path: D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IPO-2\IPO2-gpt\devtracker\
+   Sync: Tracked by Git. `git pull` / `git push` keeps this identical across Y530 and T460s.
+   
+3. CUSTOM SCRIPTS:
+   Path: D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IPO-2\src\
+   Sync: Tracked by Git.
 ================================================================================

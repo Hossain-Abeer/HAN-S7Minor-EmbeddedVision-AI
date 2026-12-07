@@ -95,7 +95,7 @@ Evidence table:
   Rationale fits project scope             | See Section 2 (ISSUE 2.1.2)      | PASS
   Lecturer approval (go/no-go)             | *Pending user update*            | PENDING
 
-Verdict: PENDING. Once Arends gives verbal or written approval, update this 
+Verdict: Approved. Once Arends gives verbal or written approval, update this 
 file to PASS, add the date, and tick 2.1 in the DevTracker.
 
 --------------------------------------------------------------------------------

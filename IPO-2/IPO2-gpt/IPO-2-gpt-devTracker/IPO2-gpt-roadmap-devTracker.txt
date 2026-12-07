@@ -152,6 +152,14 @@ SECTION 0 — ENVIRONMENT + HARDWARE PREFLIGHT  (DT Phase 0, -0.x)
     Type: verification | Design: DT -0.1 .. -0.7
     Action: (Deferred to user manual review).
 
+[x] 0.12  TARGET-SIDE TEST FRAMEWORK (0.12)
+    Type: investigation | Design: DT 0.4
+    Action: Keep the new `frdmmcxn947_evdk6_unit_test` folder in a safe place.
+            DO NOT use it for daily development. Continue using the Host PC
+            tests (`evdk_unit_test`) in Section 1-4.
+            Only build and flash this target test app once all 14 stubs pass on
+            the PC, to verify no 32-bit ARM architecture-specific bugs exist.
+
 
 ================================================================================
 SECTION 1 — W1–W2 OPERATORS  (DT Phase 1)
@@ -349,13 +357,18 @@ SECTION 4 — W6 OPERATORS + FINAL PIPELINE  (DT Phase 4)
 [ ] 4.4  EVDK_FinalAssignment pipeline
     File: primary/main.c
     Type: code | Design: DT 4.4
-    Action: Implement EVDK_FinalAssignment(). Pipeline: convertUyvyToUint8 -> [zoomFactor] ->
-            thresholdOtsu/2Means -> removeBorderBlobs -> labelTwoPass -> feature loops ->
-            classify -> overlay -> convertUint8ToBgr888 -> g_image_available_for_usb = 1.
-    Verify: F7 build clean. Flash. Classify live. CTIMER shows < 33 ms/frame total.
+    Action: [UPDATED] Implement EVDK_FinalAssignment(). 
+            - Pipeline: convertUyvyToUint8 -> [zoomFactor] -> thresholdOtsu/2Means
+              -> removeBorderBlobs -> labelTwoPass -> feature loops -> classify.
+            - OUTPUT: Choose ONE distinct output method (Serial PRINTF is 
+              recommended for ease of capture).
+    Verify: F7 build clean. Flash. Classify live. CTIMER shows < 33 ms/frame
+            (or up to 45 ms if Convex Hull is used, with justification).
 
 [ ] 4.5  W6 / FINAL PIPELINE CHECKPOINT  (self-standing)
-    Action: End-to-end classification live on target, 3 shapes + unknown, < 33 ms.
+    Action: [UPDATED] End-to-end classification live on target, 3 shapes + unknown.
+            Be prepared to defend each stage (Instream, Processing, Upstream)
+            and the trade-offs made between operators.
 
 
 ================================================================================
