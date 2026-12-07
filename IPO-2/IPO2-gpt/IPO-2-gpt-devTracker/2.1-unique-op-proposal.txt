@@ -1,0 +1,113 @@
+================================================================================
+DEVTRACKER 2.1 — UNIQUE OPERATOR PROPOSAL  (RESULT: PENDING APPROVAL)
+================================================================================
+Date: 2026-12-07
+Design ref: DT 2.1
+Depends on: N/A (Can be done in parallel with Section 1)
+Logs:
+  - EVD1 Unique operators - FT (1).txt (provided by lecturer)
+  - PDF to TXT conversion error (verified visual mapping via screenshot)
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 2.1 tests and why
+--------------------------------------------------------------------------------
+
+The course requires students to select one unassigned image processing operator
+from a list provided by the lecturer, implement it in C, write unit tests for
+it, and present it in a 5-slide PPT with a live demo. 
+
+This step (2.1) is the "proposal" phase. The student must pick an operator,
+provide the C prototype, justify why it was chosen (especially regarding the
+33ms frame budget and project relevance), and receive explicit approval
+(go/no-go) from the lecturer (Arends) before writing any code.
+
+--------------------------------------------------------------------------------
+2. SELECTION PROCESS
+--------------------------------------------------------------------------------
+
+ISSUE 2.1.1 — PDF Conversion Column Shift
+  Symptom : The initially uploaded .txt version of the operator list showed
+            student names next to seemingly unassigned operators (e.g., Convex
+            Hull, Fish Eye Correction).
+  Cause   : The PDF-to-TXT conversion misaligned the table columns.
+  Resolution: Verified via the original PDF screenshot that "Convex Hull" and
+              "Fish Eye Correction" were completely unassigned.
+
+ISSUE 2.1.2 — Evaluating operator complexity
+  Candidates considered:
+    - Fish Eye Correction (Suggested by Arends)
+    - Convex Hull
+    - K-means Clustering
+
+  Rejection of Fish Eye: 
+    While conceptually simple, correcting fish-eye distortion requires the 
+    camera's specific lens distortion coefficients (k1, k2). The OV7670 
+    datasheet does not provide these. The student would have to build a full 
+    calibration pipeline (capturing chessboards, calculating camera matrices) 
+    before even starting the correction algorithm. This violates the time 
+    constraints of the module.
+
+  Selection of Convex Hull:
+    Convex Hull aligns perfectly with the final project pipeline (EVDK_FinalAssignment). 
+    The goal is to classify circles, squares, and triangles. Running a Convex 
+    Hull on a segmented blob reduces a triangle to 3 vertices, a square to 4 
+    vertices, and a circle to many. This serves as a highly efficient, 
+    rotation-invariant feature for the classifier. 
+    
+    Furthermore, it uses the Jarvis March algorithm (integer cross-products), 
+    requiring zero floating-point math and no trigonometry. This guarantees 
+    it will fit easily within the 33ms frame budget.
+
+--------------------------------------------------------------------------------
+3. CODEBLOCK — Proposed Prototype
+--------------------------------------------------------------------------------
+
+File: (To be determined, likely transforms.c or graphics_algorithms.c)
+
+void convexHull(const image_t *src, image_t *dst, point_t *hull_points, uint32_t *num_points);
+
+*Arguments:*
+- src: Binary input image (the segmented blob).
+- dst: Output image (optional, for visualizing the hull).
+- hull_points: Array to store the (x,y) coordinates of the hull vertices.
+- num_points: Pointer to store the total number of vertices found.
+
+--------------------------------------------------------------------------------
+4. SUBMISSION TO LECTURER (Arends)
+--------------------------------------------------------------------------------
+
+Proposal text presented to Arends:
+"I would like to choose Convex Hull. It uses simple integer cross-products 
+(Jarvis March) making it very fast for the Cortex-M33. More importantly, it 
+directly feeds my final assignment classifier: a triangle reduces to exactly 
+3 hull points, a square to 4, and a circle to many. Fish Eye was considered, 
+but requires external camera calibration that the OV7670 datasheet does not 
+provide, which would take too much time away from the core assignment."
+
+--------------------------------------------------------------------------------
+5. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  Prototype defined                        | See Section 3                    | PASS
+  Rationale fits project scope             | See Section 2 (ISSUE 2.1.2)      | PASS
+  Lecturer approval (go/no-go)             | *Pending user update*            | PENDING
+
+Verdict: PENDING. Once Arends gives verbal or written approval, update this 
+file to PASS, add the date, and tick 2.1 in the DevTracker.
+
+--------------------------------------------------------------------------------
+6. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-07 | 2.1 Unique Operator | PENDING | Selected Convex Hull over Fish 
+Eye. Rationale: Jarvis March uses integer math (fast for MCU) and vertex count 
+provides a perfect feature for shape classification (3=triangle, 4=square). 
+Fish eye rejected due to lack of OV7670 lens calibration data. Prototype 
+defined. Awaiting Arends approval. | AI: Used to evaluate operator complexity, 
+identify PDF column shift, and draft proposal.
+
+================================================================================
+END OF 2.1 WRITEUP
+================================================================================
