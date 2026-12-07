@@ -1,0 +1,185 @@
+================================================================================
+DEVTRACKER 1.3 — SCALEFAST  (RESULT: PASS on Host; Target Timing Pending)
+================================================================================
+Date: 2026-12-07
+Design ref: DT 1.3
+Depends on: 1.1, 1.2
+Logs:
+  - log-devtracker-1.3-inspect.txt
+  - log-devtracker-1.3-test.txt
+  - log-devtracker-1.3-test2.txt
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 1.3 tests and why
+--------------------------------------------------------------------------------
+
+`scaleFast` is a contrast-stretching operator. It finds the darkest (min) and
+brightest (max) pixels in the image and linearly scales them to 0 and 255,
+maximizing the dynamic range.
+
+Why "Fast"? Doing this with floating-point math for every pixel (like `scale()`
+does) is slow on a 150 MHz MCU. `scaleFast` uses a Look-Up Table (LUT).
+1. Pass 1: Find min/max (one loop over pixels).
+2. Pass 2: Build a 256-byte LUT (one loop over 256 possible values).
+3. Pass 3: Apply the LUT to the image. This is just an array lookup, which is
+   extremely fast and cache-friendly.
+
+Roadmap constraint: We need `findMinMax(src)`. However, `findMinMax` is Stub
+2.2 (Section 2). To avoid jumping ahead in the sequential order, we implemented
+an inline min/max loop inside `scaleFast`. This is perfectly valid and keeps the
+code self-contained.
+
+--------------------------------------------------------------------------------
+2. CODEBLOCK — Image Fundamentals Modification
+--------------------------------------------------------------------------------
+
+File: D:\HAN\IPO-2\evdk_operators\image_fundamentals.c (Line ~2334)
+Label applied: [DEVTRACKER 1.3] START / END.
+
+Find:
+    // $$ scaleFast >
+    // Remove this block when implementation starts
+    // TODO: scaleFast
+    // < scaleFast $$
+
+Replace with:
+    // $$ scaleFast >
+    // [DEVTRACKER 1.3] START - stub3: scaleFast via LUT and unrolled apply
+    uint32_t i = src->rows * src->cols;
+    uint8_pixel_t *src_pixel = (uint8_pixel_t *)src->data;
+    uint8_pixel_t *dst_pixel = (uint8_pixel_t *)dst->data;
+
+    // Pass 1: Inline findMinMax (keeps 1.3 independent of 2.2)
+    uint8_pixel_t min = 255;
+    uint8_pixel_t max = 0;
+    for (uint32_t k = 0; k < i; k++)
+    {
+        if (src_pixel[k] < min) min = src_pixel[k];
+        if (src_pixel[k] > max) max = src_pixel[k];
+    }
+
+    // Edge case: flat image (min == max)
+    if (min == max)
+    {
+        for (uint32_t k = 0; k < i; k++) dst_pixel[k] = 128;
+        return;
+    }
+
+    // Pass 2: Build 256-byte LUT
+    uint8_pixel_t lut[256];
+    float scale = 255.0f / (float)(max - min);
+    for (int v = 0; v < 256; v++)
+    {
+        float val = scale * (v - (float)min) + 0.5f;
+        if (val < 0.0f) val = 0.0f;
+        if (val > 255.0f) val = 255.0f;
+        lut[v] = (uint8_pixel_t)val;
+    }
+
+    // Pass 3: Unrolled LUT apply (4x)
+    uint32_t chunks = i / 4;
+    uint32_t remainder = i % 4;
+    for (uint32_t k = 0; k < chunks; k++)
+    {
+        dst_pixel[0] = lut[src_pixel[0]];
+        dst_pixel[1] = lut[src_pixel[1]];
+        dst_pixel[2] = lut[src_pixel[2]];
+        dst_pixel[3] = lut[src_pixel[3]];
+        src_pixel += 4;
+        dst_pixel += 4;
+    }
+    for (uint32_t k = 0; k < remainder; k++)
+    {
+        *dst_pixel++ = lut[*src_pixel++];
+    }
+    // [DEVTRACKER 1.3] END
+    // < scaleFast $$
+
+--------------------------------------------------------------------------------
+3. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+3.1 — Configure, Build, and Run Host Test (T460s)
+    cd "D:\HAN\IPO-2\evdk_workspace_apps\evdk_unit_test"
+    if (-not (Test-Path build)) { New-Item -ItemType Directory build | Out-Null }
+    cd build
+    cmake -G Ninja -DCMAKE_BUILD_TYPE=Debug `
+      -DCMAKE_C_COMPILER="C:/msys64/ucrt64/bin/gcc.exe" `
+      -DCMAKE_CXX_COMPILER="C:/msys64/ucrt64/bin/g++.exe" .. 2>&1 | Tee-Object -FilePath $log
+    cmake --build . 2>&1 | Tee-Object -FilePath $log -Append
+    .\evdk_unit_test.exe 2>&1 | Tee-Object -FilePath $log -Append
+
+--------------------------------------------------------------------------------
+4. LOG SNIPPETS — interpretation of key evidence
+--------------------------------------------------------------------------------
+
+4.1 — Test success (log-devtracker-1.3-test2.txt)
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:78:test_contrast:PASS
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:86:test_convertUyvyToUint8:PASS
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:87:test_scaleFast:PASS
+
+    Interpretation: The LUT logic is correct. The unrolled loop matches the
+    reference `scale()` function bit-for-bit (as required by the test).
+    Note: `contrast` was fixed on T460s before this test. It was missing due
+    to a Git sync gap between Y530 and T460s.
+
+4.2 — Global test state
+    14 Tests 11 Failures 0 Ignored
+    Interpretation: We are down to 11 failures. Three stubs are complete:
+    1.1, 1.2, and 1.3.
+
+--------------------------------------------------------------------------------
+5. TEACHING — concepts used in this subsection
+--------------------------------------------------------------------------------
+
+5.1 — Look-Up Table (LUT) Optimization
+  In the original `scale()` function, every pixel requires floating-point
+  multiplication and clamping. A LUT trades memory for speed: we allocate
+  256 bytes on the stack and calculate the output for every possible input
+  value (0-255) *once*. The pixel loop then just becomes
+  `dst[i] = lut[src[i]]`, which is a single memory read.
+
+5.2 — Manual Loop Unrolling
+  Modern compilers are smart, but manually unrolling the LUT loop 4x helps
+  the Cortex-M33 pipeline. It reduces the number of branch instructions and
+  allows the CPU to process multiple memory loads/stores per cycle.
+
+5.3 — Inline Min/Max vs. Function Call
+  The roadmap requires `findMinMax` eventually. However, implementing an
+  inline loop here avoids adding a dependency to a function that doesn't
+  exist yet. The cost is a slightly larger `scaleFast` function, but the
+  compiler will likely inline the loop anyway.
+
+--------------------------------------------------------------------------------
+6. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  Host unit test passes                    | log-devtracker-1.3-test2.txt     | PASS
+  Overall stub count reduced (12 -> 11)    | "11 Failures" in log             | PASS
+  On-target timing (scaleFast < 2.5 ms)    | *Not yet measured*               | PENDING
+
+Verdict: PASS on functionality. The host tests confirm the logic is correct.
+The final requirement of 1.3 is to measure the speed on the target hardware.
+
+--------------------------------------------------------------------------------
+7. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-07 | 1.3 scaleFast | PASS (Host) | Implemented LUT-based
+contrast stretch in image_fundamentals.c with inline min/max, 4x unrolled loop,
+and edge-case handling. Test_scaleFast passed on T460s, reducing overall
+failures to 11. | AI: Used for LUT unrolling logic and T460s sync gap diagnosis.
+
+--------------------------------------------------------------------------------
+8. NEXT STEPS (Target Timing)
+--------------------------------------------------------------------------------
+To fully close 1.3, we must measure `scaleFast` on the MCU. Use the
+`build_target.ps1` and `flash_target.ps1` scripts you created. We will need to
+modify `main.c` to use `EVDK_ExampleTemplate`, bracket `scaleFast` with
+CTIMER0, and print the microseconds.
+
+================================================================================
+END OF 1.3 WRITEUP
+================================================================================
