@@ -2334,9 +2334,54 @@ void scaleFloatToUint8(const image_t *src, const image_t *dst)
 void scaleFast(const image_t *src, const image_t *dst)
 {
     // $$ scaleFast >
-    // Remove this block when implementation starts
+    // [DEVTRACKER 1.3] START - stub3: scaleFast via LUT and unrolled apply
+    uint32_t i = src->rows * src->cols;
+    uint8_pixel_t *src_pixel = (uint8_pixel_t *)src->data;
+    uint8_pixel_t *dst_pixel = (uint8_pixel_t *)dst->data;
 
-    // TODO: scaleFast
+    // Pass 1: Inline findMinMax
+    uint8_pixel_t min = 255;
+    uint8_pixel_t max = 0;
+    for (uint32_t k = 0; k < i; k++)
+    {
+        if (src_pixel[k] < min) min = src_pixel[k];
+        if (src_pixel[k] > max) max = src_pixel[k];
+    }
 
+    // Edge case: flat image
+    if (min == max)
+    {
+        for (uint32_t k = 0; k < i; k++) dst_pixel[k] = 128;
+        return;
+    }
+
+    // Pass 2: Build LUT
+    uint8_pixel_t lut[256];
+    float scale = 255.0f / (float)(max - min);
+    for (int v = 0; v < 256; v++)
+    {
+        float val = scale * (v - (float)min) + 0.5f;
+        if (val < 0.0f) val = 0.0f;
+        if (val > 255.0f) val = 255.0f;
+        lut[v] = (uint8_pixel_t)val;
+    }
+
+    // Pass 3: Unrolled LUT apply (4x)
+    uint32_t chunks = i / 4;
+    uint32_t remainder = i % 4;
+    for (uint32_t k = 0; k < chunks; k++)
+    {
+        dst_pixel[0] = lut[src_pixel[0]];
+        dst_pixel[1] = lut[src_pixel[1]];
+        dst_pixel[2] = lut[src_pixel[2]];
+        dst_pixel[3] = lut[src_pixel[3]];
+        src_pixel += 4;
+        dst_pixel += 4;
+    }
+    for (uint32_t k = 0; k < remainder; k++)
+    {
+        *dst_pixel++ = lut[*src_pixel++];
+    }
+    // [DEVTRACKER 1.3] END
     // < scaleFast $$
 }

@@ -150,9 +150,31 @@ void brightness(const image_t *src, const image_t *dst, const int32_t brightness
 void contrast(const image_t *src, const image_t *dst, const float contrast)
 {
     // $$ contrast >
-    // Remove this block when implementation starts
+    // [DEVTRACKER 1.2] START - stub2: contrast stretch
+    uint32_t i = src->rows * src->cols;
+    uint32_t total = i;
+    float sum = 0.0f;
+    uint8_pixel_t *src_pixel = (uint8_pixel_t *)src->data;
+    uint8_pixel_t *dst_pixel = (uint8_pixel_t *)dst->data;
+    
+    // Pass 1: Calculate average brightness
+    for (uint32_t k = 0; k < total; k++) {
+        sum += src_pixel[k];
+    }
+    float average = sum / (float)total;
 
-    // TODO: contrast
-
+    // Pass 2: Apply contrast with clamping and rounding
+    while(i-- > 0)
+    {
+        float val = contrast * (*src_pixel - average) + average;
+        
+        // Clamp to [0, 255]
+        if (val < 0.0f) val = 0.0f;
+        if (val > 255.0f) val = 255.0f;
+        
+        *dst_pixel++ = (uint8_pixel_t)(val + 0.5f);
+        src_pixel++;
+    }
+    // [DEVTRACKER 1.2] END
     // < contrast $$
 }
