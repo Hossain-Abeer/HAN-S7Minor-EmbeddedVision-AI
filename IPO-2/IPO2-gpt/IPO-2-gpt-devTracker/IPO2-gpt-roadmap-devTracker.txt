@@ -1,5 +1,5 @@
 ================================================================================
-IPO2-GPT ROADMAP - DEV TRACKER (v1.1)
+IPO2-GPT ROADMAP - DEV TRACKER (v1.2)
 ================================================================================
 Purpose: BUILD & VERIFY in order. No code here — only what to write, run, and
          check. Each step cites its DesignTracker (DT) subsec.
@@ -174,7 +174,7 @@ SECTION 1 — W1–W2 OPERATORS  (DT Phase 1)
             verify live grayscale in ExampleWebcamUint8.
     Log: pass + on-target check (Y-only image confirmed visually).
 
-[ ] 1.2  contrast  [STUB 2/14]
+[x] 1.2  contrast  [STUB 2/14]
     File: histogram_operations.c
     Type: code | Design: DT 1.2
     Action: average = mean(all pixels). Per pixel: s = c*(g-average)+average;
@@ -184,7 +184,7 @@ SECTION 1 — W1–W2 OPERATORS  (DT Phase 1)
             applied AFTER clamp, not before.
     Log: pass; note ±1 tolerance used.
 
-[ ] 1.3  scaleFast  [STUB 3/14]
+[x] 1.3  scaleFast  [STUB 3/14]
     File: image_fundamentals.c
     Type: code | Design: DT 1.3
     Action: Pass 1: findMinMax(src). Pass 2: build uint8 LUT[256] via
@@ -197,7 +197,7 @@ SECTION 1 — W1–W2 OPERATORS  (DT Phase 1)
             apply is wide-load (uint32 chunks of 4 px). Reduction of 4x expected.
     Log: us measurement (baseline scale vs scaleFast), record technique per gain.
 
-[ ] 1.4  clearUint8Image_cm33  (ARM assembly)
+[x] 1.4  clearUint8Image_cm33  (ARM assembly)
     File: primary/asm/clearuint8image_cm33.s
     Type: code | Design: DT 1.4
     Action: Pseudo (slides W2 §2): PUSH {r4-r10}; LDMIA r0,{r0-r3}; MUL r1,r0,r1; MOV r0,r3;
@@ -209,20 +209,20 @@ SECTION 1 — W1–W2 OPERATORS  (DT Phase 1)
             bulk-register list). Ensure size divisible by pixel-per-loop.
     Log: us measurement; unit-test N/A (no host test); screenshot of register view.
 
-[ ] 1.5  convertUyvyToUint8_cm33  (EXTRA — optional)
+[x] 1.5  convertUyvyToUint8_cm33  (EXTRA — optional)
     File: primary/asm/convertuyvytouint8_cm33.s
     Type: code | Design: DT 1.5
     Action: Loop with LSR (shift Y out) + BFI (build dst word from Ys). Target ~430 us.
     Verify: image output identical to convertUyvyToUint8. CTIMER shows ~430 us.
     Log: us measurement. If skipped due to time: log skip + reason.
 
-[ ] 1.6  affineTransformation VERIFY ONLY  (self-standing, verification)
+[x] 1.6  affineTransformation VERIFY ONLY  (self-standing, verification)
     Type: verification | Design: DT 1.6
     Action: Confirm existing implementation passes test_affineTransformation
             (toggle TEST_ASSIGNMENTS_ONLY=0 temporarily). Answer study guide W2 §4.
     Verify: test PASS. Answers written to logbook.
 
-[ ] 1.7  W2 CHECKPOINT  (self-standing)
+[x] 1.7  W2 CHECKPOINT  (self-standing)
     Type: verification | Design: none
     Action: All Phase 1 stubs PASS. clearUint8Image_cm33 meets budget.
     Verify: 5/5 Phase-1 ticked in DT; 4/5 measured entries in logbook.
@@ -232,7 +232,7 @@ SECTION 1 — W1–W2 OPERATORS  (DT Phase 1)
 SECTION 2 — W3 OPERATORS + UNIQUE OPERATOR SELECTION  (DT Phase 2)
 ================================================================================
 
-[ ] 2.1  UNIQUE OPERATOR PROPOSAL  (W3)
+[x] 2.1  UNIQUE OPERATOR PROPOSAL  (W3)
     Type: decision + submission | Design: DT 2.1
     Action: Read EVD1 Unique operators FT.txt + DT.txt. Pick one unassigned
             operator. Write function prototype + argument/return description.
