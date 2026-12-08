@@ -1,0 +1,122 @@
+================================================================================
+DEVTRACKER 2.3 — ASSIGNLUT  (RESULT: PASS)
+================================================================================
+Date: 2026-12-08
+Design ref: DT 2.4
+Depends on: 2.2 (findMinMax)
+Logs:
+  - log-devtracker-2.3-test.txt (host unit test output)
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 2.3 tests and why
+--------------------------------------------------------------------------------
+
+`assignLut` (Assign Look-Up Table) is a utility function that applies a 256-byte
+mapping table to an array of pixels. For every pixel in the source image, it
+uses the pixel's value (0-255) as an index into the LUT, and writes the
+resulting value to the destination image.
+
+This function is a critical building block for the dual-core optimization (Step
+2.4). Because it accepts a raw pointer (`src_data`) and a `length`, the main
+processor (Core0) can give it the *first half* of the image, and the secondary
+processor (Core1) can give it the *second half*. This is how the workload is
+split.
+
+Prerequisites:
+- [x] 2.2 findMinMax completed (provides the min/max values used to build the LUT).
+- [x] Host test environment ready.
+
+--------------------------------------------------------------------------------
+2. CODEBLOCK — Image Fundamentals Modification
+--------------------------------------------------------------------------------
+
+File: D:\HAN\IPO-2\evdk_operators\image_fundamentals.c (Line ~2112)
+Label applied: [DEVTRACKER 2.3] START / END.
+
+Find:
+    // $$ assignLut >
+    // Remove this block when implementation starts
+    // TODO: assignLut
+    // < assignLut $$
+
+Replace with:
+    // $$ assignLut >
+    // [DEVTRACKER 2.3] START - stub5: assignLut
+    for (uint32_t i = 0; i < length; i++) {
+        dst_data[i] = lut[src_data[i]];
+    }
+    // [DEVTRACKER 2.3] END
+    // < assignLut $$
+
+--------------------------------------------------------------------------------
+3. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+3.1 — Build and Run Host Test
+    $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+    $env:OpenCV_DIR = "C:\dev\opencv-build\opencv-install\x64\mingw\lib"
+    cd "D:\HAN\IPO-2\evdk_workspace_apps\evdk_unit_test\build"
+    cmake --build . 2>&1 | Tee-Object -FilePath $log
+    .\evdk_unit_test.exe 2>&1 | Tee-Object -FilePath $log -Append
+
+--------------------------------------------------------------------------------
+4. LOG SNIPPETS — interpretation of key evidence
+--------------------------------------------------------------------------------
+
+4.1 — Test success (log-devtracker-2.3-test.txt)
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:91:test_assignLut:PASS
+
+    Interpretation: The function correctly applies the LUT to the destination
+    buffer, including both full-image and sub-region test cases.
+
+4.2 — Global test state
+    14 Tests 9 Failures 0 Ignored
+
+    Interpretation: We are down to 9 failures. Five stubs are now complete
+    (1.1, 1.2, 1.3, 2.2, and 2.3).
+
+--------------------------------------------------------------------------------
+5. TEACHING — concepts used in this subsection
+--------------------------------------------------------------------------------
+
+5.1 — The Power of Look-Up Tables (LUTs)
+  A LUT replaces a complex calculation (like floating-point scaling) with a
+  simple array lookup. In a normal `scale()` operation, you would do
+  `dst[i] = (src[i] - min) * scale_factor`. That involves subtraction, float
+  multiplication, and casting. With a LUT, you calculate those 256 possible
+  results *once*, store them in an array, and then just do `dst[i] = lut[src[i]]`.
+  It turns a math problem into a memory-read problem.
+
+5.2 — Raw Pointers vs. Image Structs
+  Notice that `assignLut` doesn't take an `image_t`. It takes
+  `(uint8_t *src_data, uint8_t *dst_data, uint32_t length, uint8_t *lut)`.
+  This is intentional. It makes the function "dumb" about the image dimensions.
+  It just processes `length` bytes. This is what allows Core0 and Core1 to split
+  the work later.
+
+--------------------------------------------------------------------------------
+6. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  Host unit test passes                    | log-devtracker-2.3-test.txt      | PASS
+  Overall stub count reduced (10 -> 9)     | "9 Failures" in log              | PASS
+
+Verdict: PASS. 2.3 is complete.
+
+--------------------------------------------------------------------------------
+7. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-08 | 2.3 assignLut | PASS | Implemented a simple array-based
+Look-Up Table mapper. Host test passed, reducing overall failures from 10 to 9.
+| AI: Used to explain the raw pointer/length approach for future dual-core
+sub-region processing.
+
+--------------------------------------------------------------------------------
+8. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- 2.4 (scaleFast_dualcore): Next step. This will combine `findMinMax` and
+  `assignLut` to split the image processing across two cores.
+- 2.5 (convolveFast): The last big C-stub in the `image_fundamentals.c` file.

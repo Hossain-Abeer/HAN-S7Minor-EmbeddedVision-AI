@@ -1,0 +1,154 @@
+================================================================================
+DEVTRACKER 2.2 — FINDMINMAX  (RESULT: PASS)
+================================================================================
+Date: 2026-12-08
+Design ref: DT 2.3
+Depends on: 1.7 (Phase 1 complete)
+Logs:
+  - log-devtracker-2.2-inspect.txt (stub discovery)
+  - log-devtracker-2.2-test.txt    (host unit test output)
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 2.2 tests and why
+--------------------------------------------------------------------------------
+
+`findMinMax` is a fundamental utility function. It scans an array of bytes to
+find the absolute darkest (minimum) and brightest (maximum) pixel values.
+
+This function is heavily used by `scaleFast` (which we implemented inline in 1.3)
+and is the foundation for `scaleFast_dualcore` (step 2.4), where the workload is
+split between two cores. 
+
+The roadmap specifically requires:
+- Pointer and length as arguments.
+- Initialize min to 255 and max to 0.
+- Unroll the loop 4x per iteration.
+- Use a uint32_t counter.
+
+Prerequisites: Phase 1 complete. Host testing environment operational.
+
+--------------------------------------------------------------------------------
+2. CODEBLOCK — Image Fundamentals Modification
+--------------------------------------------------------------------------------
+
+File: D:\HAN\IPO-2\evdk_operators\image_fundamentals.c (Line ~2102)
+Label applied: [DEVTRACKER 2.2] START / END.
+
+Find:
+    // $$ findMinMax >
+    // Remove this block when implementation starts
+    // TODO: findMinMax
+    // < findMinMax $$
+
+Replace with:
+    // $$ findMinMax >
+    // [DEVTRACKER 2.2] START - stub4: findMinMax with 4x unrolling
+    uint32_t i = 0;
+    uint8_t local_min = 255;
+    uint8_t local_max = 0;
+
+    // Unroll by 4 for performance (requires at least 4 elements)
+    while (i + 3 < length) {
+        if (data[i] < local_min) local_min = data[i];
+        if (data[i] > local_max) local_max = data[i];
+
+        if (data[i+1] < local_min) local_min = data[i+1];
+        if (data[i+1] > local_max) local_max = data[i+1];
+
+        if (data[i+2] < local_min) local_min = data[i+2];
+        if (data[i+2] > local_max) local_max = data[i+2];
+
+        if (data[i+3] < local_min) local_min = data[i+3];
+        if (data[i+3] > local_max) local_max = data[i+3];
+
+        i += 4;
+    }
+
+    // Handle remainder
+    while (i < length) {
+        if (data[i] < local_min) local_min = data[i];
+        if (data[i] > local_max) local_max = data[i];
+        i++;
+    }
+
+    *min = local_min;
+    *max = local_max;
+    // [DEVTRACKER 2.2] END
+    // < findMinMax $$
+
+--------------------------------------------------------------------------------
+3. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+3.1 — Build and Run Host Test
+    $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+    cd "D:\HAN\IPO-2\evdk_workspace_apps\evdk_unit_test\build"
+    cmake --build . 2>&1 | Tee-Object -FilePath $log
+    .\evdk_unit_test.exe 2>&1 | Tee-Object -FilePath $log -Append
+
+--------------------------------------------------------------------------------
+4. LOG SNIPPETS — interpretation of key evidence
+--------------------------------------------------------------------------------
+
+4.1 — Test success (log-devtracker-2.2-test.txt)
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:90:test_findMinMax:PASS
+
+    Interpretation: The function correctly identifies the minimum and maximum
+    values across all test fixtures, including subranges passed by the test suite.
+
+4.2 — Global test state
+    14 Tests 10 Failures 0 Ignored
+
+    Interpretation: We are down to 10 failures. Four stubs are now complete
+    (1.1, 1.2, 1.3, and 2.2).
+
+--------------------------------------------------------------------------------
+5. TEACHING — concepts used in this subsection
+--------------------------------------------------------------------------------
+
+5.1 — Why Unroll the Loop? (Loop Unrolling)
+  Normally, a loop checks the counter (`i < length`) and jumps back to the start
+  for *every single pixel*. Unrolling by 4 means we process 4 pixels, and then
+  check the counter/jump. This cuts the loop overhead (branches, counter
+  increments) by 75%. The ARM Cortex-M33 pipeline can also execute some of
+  those independent `if` statements in parallel.
+
+5.2 — Pointer and Length Arguments
+  Unlike `scaleFast` which took an `image_t` struct, `findMinMax` takes a raw
+  pointer (`const uint8_t *data`) and a `length`. This allows the function to
+  operate on *subregions* of an image. For example, in step 2.4 (dual-core),
+  core0 will pass the first half of the image, and core1 will pass the second
+  half. Both use the exact same function.
+
+5.3 — The Remainder Loop
+  Because `length` might not be a multiple of 4 (e.g., an image might be 160x120
+  = 19,200, which is divisible by 4, but a subregion might not be), the
+  `while (i < length)` loop catches any leftover bytes that the unrolled loop
+  skipped.
+
+--------------------------------------------------------------------------------
+6. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  Host unit test passes                    | log-devtracker-2.2-test.txt      | PASS
+  Overall stub count reduced (11 -> 10)    | "10 Failures" in log             | PASS
+  Follows roadmap constraints              | 4x unroll, uint32_t counter used | PASS
+
+Verdict: PASS. 2.2 is complete.
+
+--------------------------------------------------------------------------------
+7. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-08 | 2.2 findMinMax | PASS | Implemented with 4x loop unrolling
+and raw pointer/length arguments to support future dual-core subregion
+processing. Host test passed, reducing overall failures from 11 to 10.
+| AI: Used for unrolling logic and explanation of pointer-based subregions.
+
+--------------------------------------------------------------------------------
+8. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- 2.3 (assignLut): Next sequential step. This is the second half of the
+  dual-core scaleFast operation (applying a LUT to a memory subregion).

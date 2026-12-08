@@ -2102,20 +2102,49 @@ void correlate(const image_t *src, const image_t *dst, const image_t *msk)
 void findMinMax(const uint8_t *data, uint32_t length, uint8_t *min, uint8_t *max)
 {
     // $$ findMinMax >
-    // Remove this block when implementation starts
+    // [DEVTRACKER 2.2] START - stub4: findMinMax with 4x unrolling
+    uint32_t i = 0;
+    uint8_t local_min = 255;
+    uint8_t local_max = 0;
 
-    // TODO: findMinMax
+    // Unroll by 4 for performance (requires at least 4 elements)
+    while (i + 3 < length) {
+        if (data[i] < local_min) local_min = data[i];
+        if (data[i] > local_max) local_max = data[i];
 
+        if (data[i+1] < local_min) local_min = data[i+1];
+        if (data[i+1] > local_max) local_max = data[i+1];
+
+        if (data[i+2] < local_min) local_min = data[i+2];
+        if (data[i+2] > local_max) local_max = data[i+2];
+
+        if (data[i+3] < local_min) local_min = data[i+3];
+        if (data[i+3] > local_max) local_max = data[i+3];
+
+        i += 4;
+    }
+
+    // Handle remainder
+    while (i < length) {
+        if (data[i] < local_min) local_min = data[i];
+        if (data[i] > local_max) local_max = data[i];
+        i++;
+    }
+
+    *min = local_min;
+    *max = local_max;
+    // [DEVTRACKER 2.2] END
     // < findMinMax $$
 }
 
 void assignLut(uint8_t *src_data, uint8_t *dst_data, uint32_t length, uint8_t *lut)
 {
     // $$ assignLut >
-    // Remove this block when implementation starts
-
-    // TODO: assignLut
-
+    // [DEVTRACKER 2.3] START - stub5: assignLut
+    for (uint32_t i = 0; i < length; i++) {
+        dst_data[i] = lut[src_data[i]];
+    }
+    // [DEVTRACKER 2.3] END
     // < assignLut $$
 }
 

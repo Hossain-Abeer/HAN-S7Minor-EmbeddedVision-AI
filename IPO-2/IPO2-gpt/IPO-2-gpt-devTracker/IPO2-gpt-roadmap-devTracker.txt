@@ -240,14 +240,14 @@ SECTION 2 — W3 OPERATORS + UNIQUE OPERATOR SELECTION  (DT Phase 2)
     Verify: go/no-go received. Logbook entry includes: operator name, prototype,
             why chosen, evidence of approval.
 
-[ ] 2.2  findMinMax  [STUB 4/14]
+[x] 2.2  findMinMax  [STUB 4/14]
     File: image_fundamentals.c
     Type: code | Design: DT 2.3
     Action: Pointer + length. Init min=255, max=0. Unroll 4x per iteration. Use uint32 counter.
     Verify: test_findMinMax PASS (all subrange cases).
     Debug: subrange off-by-one -> check caller offset semantics.
 
-[ ] 2.3  assignLut  [STUB 5/14]
+[x] 2.3  assignLut  [STUB 5/14]
     File: image_fundamentals.c
     Type: code | Design: DT 2.4
     Action: Loop over [0, length). dst[i] = lut[src[i]]. Do NOT touch dst outside subrange.
