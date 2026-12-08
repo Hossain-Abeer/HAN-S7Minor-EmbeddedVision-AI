@@ -120,10 +120,10 @@ the github repo is actually "D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-
 
 
 
+[1.6]
+brief about it (helping me learn). mention preqrequisits. provide a step-by-step walkthrough (code, CLI commands, etc whatever is suitable) to get it done. wait for me to upload results then validate results. to help me upload results, make sure to 'tee' the terminal outputs to "log-devtracker-[subsec].txt". 
 
-brief about it (helping me learn). provide a step-by-step walkthrough (code, CLI commands, etc whatever is suitable) to get it done. wait for me to upload results then validate results. to help me upload results, make sure to 'tee' the terminal outputs to "log-devtracker-[subsec].txt". 
-
-also, i don't understand it. and for you need to interpret the output & teach me about it, so you'd need streams of log data out, and then teach based on the output log. make it part of the src file so it could be toggled/commented in/out
+i don't understand it. and for you need to interpret the output & teach me about it, so you'd need streams of log data out, and then teach based on the output log. make it part of the src file so it could be toggled/commented in/out
 
 
 
@@ -132,6 +132,12 @@ also, i don't understand it. and for you need to interpret the output & teach me
 if valid, sufficient discussion. do the txt writeup of all that's being discussed about & related to the subsection, including whichever or all is appropriate - briefing about the subsec and prerequisits, CLI commands executed/used, relevant codeblocks, tiny snippets from log to justify the conclusion, interpretation of output that earned validation, everything you taught. if not valid, prompt for data.
 
 
+
+
+
+
+
+wait, as you keep on editing the main.c, and other src files and config files, you apparently 'remove' previously worked out codeblocks completely. instead, we keep me in but inactive as comments, and add the codeblocks for the implementation of the subsec in focus. this helps me see progress, keep track & grow in undertanding. 
 
 
 

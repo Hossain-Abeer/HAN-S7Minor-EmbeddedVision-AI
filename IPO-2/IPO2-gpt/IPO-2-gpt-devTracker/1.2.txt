@@ -1,0 +1,140 @@
+================================================================================
+DEVTRACKER 1.2 — CONTRAST  (RESULT: PASS)
+================================================================================
+Date: 2026-12-06
+Design ref: DT 1.2
+Depends on: 1.1 (Uint8 path operational)
+Logs:
+  - log-devtracker-1.2-inspect.txt  (stub discovery)
+  - log-devtracker-1.2-test.txt     (host unit test output)
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 1.2 tests and why
+--------------------------------------------------------------------------------
+
+The `contrast` operator adjusts the spread of pixel intensities around the
+image's mean brightness. The math is: `s = c * (g - average) + average`.
+- If `c > 1.0`, pixels brighter than average get brighter, and darker pixels
+  get darker (increasing contrast).
+- If `c < 1.0`, the image flattens toward gray (decreasing contrast).
+- If `c == 1.0`, it is the identity operation (unchanged image).
+
+The two critical implementation details are:
+1. Clamping: Without clamping to `[0, 255]` before the cast to `uint8`, negative
+   values will wrap around (e.g., `-10` becomes `246`), creating ugly artifacts.
+2. Rounding: C truncates when casting float to int. Adding `+0.5f` *after*
+   clamping ensures standard mathematical rounding (e.g., `128.9` -> `129`).
+
+--------------------------------------------------------------------------------
+2. CODEBLOCK — Histogram Operations Modification
+--------------------------------------------------------------------------------
+
+File: D:\HAN\IPO-2\evdk_operators\histogram_operations.c (Lines ~152)
+Label applied: [DEVTRACKER 1.2] START / END.
+
+Find:
+    // $$ contrast >
+    // Remove this block when implementation starts
+    // TODO: contrast
+    // < contrast $$
+
+Replace with:
+    // $$ contrast >
+    // [DEVTRACKER 1.2] START - stub2: contrast stretch
+    uint32_t i = src->rows * src->cols;
+    uint32_t total = i;
+    float sum = 0.0f;
+    uint8_pixel_t *src_pixel = (uint8_pixel_t *)src->data;
+    uint8_pixel_t *dst_pixel = (uint8_pixel_t *)dst->data;
+
+    // Pass 1: Calculate average brightness
+    for (uint32_t k = 0; k < total; k++) {
+        sum += src_pixel[k];
+    }
+    float average = sum / (float)total;
+
+    // Pass 2: Apply contrast with clamping and rounding
+    while(i-- > 0)
+    {
+        float val = contrast * (*src_pixel - average) + average;
+
+        // Clamp to [0, 255]
+        if (val < 0.0f) val = 0.0f;
+        if (val > 255.0f) val = 255.0f;
+
+        *dst_pixel++ = (uint8_pixel_t)(val + 0.5f);
+        src_pixel++;
+    }
+    // [DEVTRACKER 1.2] END
+    // < contrast $$
+
+--------------------------------------------------------------------------------
+3. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+3.1 — Host Unit Test Build and Run
+    cd "D:\HAN\IPO-2\evdk_workspace_apps\evdk_unit_test\build"
+    cmake --build . 2>&1 | Tee-Object -FilePath "...\log-devtracker-1.2-test.txt"
+    .\evdk_unit_test.exe 2>&1 | Tee-Object -FilePath "...\log-devtracker-1.2-test.txt" -Append
+
+--------------------------------------------------------------------------------
+4. LOG SNIPPETS — interpretation of key evidence
+--------------------------------------------------------------------------------
+
+4.1 — Test success (log-devtracker-1.2-test.txt)
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:78:test_contrast:PASS
+    Interpretation: The function correctly calculates the mean, applies the
+    contrast factor, clamps to the valid uint8 range, and rounds properly.
+
+4.2 — Global test state
+    14 Tests 12 Failures 0 Ignored
+    Interpretation: The failure count dropped from 13 to 12. Two of the 14 stubs
+    are now complete (1.1 and 1.2).
+
+--------------------------------------------------------------------------------
+5. TEACHING — concepts used in this subsection
+--------------------------------------------------------------------------------
+
+5.1 — The Float Casting Trap
+  If you write `*dst = (uint8_t)val;`, the compiler truncates. `val = 128.9`
+  becomes `128`. By adding `0.5f`, you push `128.9` to `129.4`, which truncates
+  back to `129`. This mimics standard rounding.
+
+5.2 — Clamping before Casting
+  If you skip the `if (val < 0)` check and do `(uint8_t)(val + 0.5f)` on a
+  negative number, C's casting rules for unsigned types will perform modular
+  arithmetic. `-1` becomes `255`. The image would show bright white pixels in
+  areas that should be dark black. Always clamp first.
+
+--------------------------------------------------------------------------------
+6. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  Host unit test passes                    | log-devtracker-1.2-test.txt      | PASS
+  Overall stub count reduced               | 12 failures remaining            | PASS
+
+Verdict: PASS. The contrast operator is complete and correct.
+
+--------------------------------------------------------------------------------
+7. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-06 | 1.2 contrast | PASS | Implemented stub in histogram_operations.c
+(calculate mean, apply factor, clamp, add 0.5f for rounding). Host test passed,
+reducing overall failures from 13 to 12. | AI: Used for code formulation and
+clamping/rounding logic review.
+
+--------------------------------------------------------------------------------
+8. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- 1.3 (scaleFast): Next sequential step. We will need to build a 256-entry LUT
+  to optimize the histogram stretch operation.
+- 2.2 (findMinMax): scaleFast depends on this. We may implement findMinMax
+  first (out of sequence) or write an inline version inside scaleFast depending
+  on the test constraints. The DevTracker sequence places 1.3 next.
+
+================================================================================
+END OF 1.2 WRITEUP
+================================================================================

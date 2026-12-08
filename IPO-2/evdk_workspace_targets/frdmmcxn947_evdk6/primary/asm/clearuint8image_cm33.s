@@ -66,10 +66,29 @@ clearUint8Image_cm33:
         // r15   : Program Counter
 
         // $$ clearUint8Image_cm33 >
-        // Remove this block when implementation starts
+        // [DEVTRACKER 1.4] START - stub4: Clear image using STMIA
+        PUSH    {r4-r11}           // Save callee-saved registers
+        LDMIA   r0, {r0-r3}        // Load struct: r0=rows, r1=cols, r2=type, r3=data
+        MUL     r1, r0, r1         // r1 = total number of bytes (rows * cols)
+        MOV     r0, r3             // r0 = data pointer
+        
+        // Clear registers r4-r11 (32 bytes total)
+        EOR     r4, r4, r4
+        EOR     r5, r5, r5
+        EOR     r6, r6, r6
+        EOR     r7, r7, r7
+        EOR     r8, r8, r8
+        EOR     r9, r9, r9
+        EOR     r10, r10, r10
+        EOR     r11, r11, r11
 
-        // Implement this function
+    clear_loop:
+        STMIA   r0!, {r4-r11}      // Store 32 bytes of zeros, increment pointer
+        SUBS    r1, r1, #32        // Subtract 32 from total byte count
+        BNE     clear_loop         // Branch if not zero
 
+        POP     {r4-r11}           // Restore registers
+        // [DEVTRACKER 1.4] END
         // < clearUint8Image_cm33 $$
 
         BX lr

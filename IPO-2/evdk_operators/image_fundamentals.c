@@ -2334,7 +2334,8 @@ void scaleFloatToUint8(const image_t *src, const image_t *dst)
 void scaleFast(const image_t *src, const image_t *dst)
 {
     // $$ scaleFast >
-    // [DEVTRACKER 1.3] START - stub3: scaleFast via LUT and unrolled apply
+    /*
+    // [DEVTRACKER 1.3] START - stub3: scaleFast via LUT and unrolled apply (KEPT FOR LOGBOOK)
     uint32_t i = src->rows * src->cols;
     uint8_pixel_t *src_pixel = (uint8_pixel_t *)src->data;
     uint8_pixel_t *dst_pixel = (uint8_pixel_t *)dst->data;
@@ -2383,5 +2384,53 @@ void scaleFast(const image_t *src, const image_t *dst)
         *dst_pixel++ = lut[*src_pixel++];
     }
     // [DEVTRACKER 1.3] END
+    */
+
+    // [DEVTRACKER 1.7] START - Optimized Wide-Load LUT
+    uint32_t i = src->rows * src->cols;
+    uint8_pixel_t *src_b = (uint8_pixel_t *)src->data;
+    uint8_pixel_t *dst_b = (uint8_pixel_t *)dst->data;
+    
+    // 1. Find min/max
+    uint8_pixel_t min = 255;
+    uint8_pixel_t max = 0;
+    for (uint32_t k = 0; k < i; k++) {
+        if (src_b[k] < min) min = src_b[k];
+        if (src_b[k] > max) max = src_b[k];
+    }
+    
+    if (min == max) { 
+        for(uint32_t k=0; k<i; k++) dst_b[k]=128; 
+        return; 
+    }
+    
+    // 2. Build LUT
+    uint8_pixel_t lut[256];
+    float scale = 255.0f / (float)(max - min);
+    for (int v = 0; v < 256; v++) {
+        float val = scale * (v - (float)min) + 0.5f;
+        if (val < 0.0f) val = 0.0f;
+        if (val > 255.0f) val = 255.0f;
+        lut[v] = (uint8_pixel_t)val;
+    }
+    
+    // 3. Apply LUT (wide-load: 4 bytes at a time using 32-bit words)
+    uint32_t *src_w = (uint32_t *)src_b;
+    uint32_t *dst_w = (uint32_t *)dst_b;
+    uint32_t num_words = i / 4;
+    
+    for (uint32_t k = 0; k < num_words; k++) {
+        uint32_t in = src_w[k];
+        uint32_t out = (lut[(in >> 0) & 0xFF]) |
+                       (lut[(in >> 8) & 0xFF] << 8) |
+                       (lut[(in >> 16) & 0xFF] << 16) |
+                       (lut[(in >> 24) & 0xFF] << 24);
+        dst_w[k] = out;
+    }
+    // Handle remainder (if image size not divisible by 4)
+    for (uint32_t k = num_words * 4; k < i; k++) {
+        dst_b[k] = lut[src_b[k]];
+    }
+    // [DEVTRACKER 1.7] END
     // < scaleFast $$
 }

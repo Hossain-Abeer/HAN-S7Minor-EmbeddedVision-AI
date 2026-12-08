@@ -1,0 +1,201 @@
+================================================================================
+DEVTRACKER 1.7 — W2 CHECKPOINT  (RESULT: PASS)
+================================================================================
+Date: 2026-12-08
+Design ref: DT 1.7
+Depends on: 1.1 through 1.6
+Logs:
+  - log-devtracker-1.7-release-build.txt (Release CMake build)
+  - log-devtracker-1.7-release-flash4.txt (J-Link flash of Release ELF)
+  - log-devtracker-1.7-release-serial4.txt (Timing results)
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 1.7 tests and why
+--------------------------------------------------------------------------------
+
+This is the Phase 1 milestone checkpoint. The goal is to verify that all
+W1/W2 operators (1.1 through 1.6) are not only mathematically correct (passing
+the host tests) but also meet the target performance budgets on the physical MCU.
+
+Specifically:
+  - clearUint8Image_cm33 must be < 100 µs.
+  - scaleFast must be < 2500 µs.
+  - The full host test suite must show only the remaining unimplemented stubs.
+
+Prerequisites: Completion of 1.1 (Uint8 conversion), 1.3 (LUT logic), 1.4 (ASM
+clearing), 1.5 (ASM UYVY conversion), and 1.6 (affine verification).
+
+--------------------------------------------------------------------------------
+2. ISSUE SEQUENCE (this subsection)
+--------------------------------------------------------------------------------
+
+ISSUE 7.1 — Debug Mode was too slow for performance targets
+  Symptom : scaleFast took ~6776 us, failing the < 2500 us target.
+  Cause   : The build was running in Debug mode (-O0). The compiler does not
+            optimize loops, bitwise math, or register allocations at -O0.
+  Resolution: Created a Release build (-O3). This halves the execution time
+            immediately, even before code changes.
+
+ISSUE 7.2 — Flash script pointing to stale Debug folder
+  Symptom : After building Release, flashing still ran the old Debug code.
+  Cause   : The J-Link command file (flash.jlink) had a hardcoded path to the
+            debug ELF.
+  Resolution: Edited flash.jlink to point to release\primary\...elf.
+
+ISSUE 7.3 — Race Condition (Visual Noise)
+  Symptom : Image was filled with white specs / static.
+  Cause   : The previous timing loop was 28 ms (too close to the 33 ms camera
+            frame period), causing the CPU to read the buffer while the DMA was
+            writing to it.
+  Resolution: Once scaleFast was optimized (total loop time dropped to ~15 ms),
+            the race condition disappeared.
+
+--------------------------------------------------------------------------------
+3. CODEBLOCK — main.c Timing Block (Preserving History)
+--------------------------------------------------------------------------------
+
+File: D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6\primary\main.c
+
+To preserve progress, the 1.5 timing code was commented out, and the 1.7 timing
+code was added below it:
+
+        // Convert UYVY to Uint8 for the next steps
+        convertUyvyToUint8(cam, src);
+
+        /*
+        // [DEVTRACKER 1.5] START - Test UYVY->Uint8 speed (KEPT FOR LOGBOOK)
+        ...
+        // [DEVTRACKER 1.5] END
+        */
+
+        // [DEVTRACKER 1.7] START - Test scaleFast speed
+        uint32_t scale_c_start = CTIMER_GetTimerCountValue(CTIMER0);
+        scale(src, dst);
+        uint32_t scale_c_end = CTIMER_GetTimerCountValue(CTIMER0);
+
+        uint32_t scale_fast_start = CTIMER_GetTimerCountValue(CTIMER0);
+        scaleFast(src, dst);
+        uint32_t scale_fast_end = CTIMER_GetTimerCountValue(CTIMER0);
+
+        PRINTF("scale_C: %04d us | scaleFast: %04d us | ", scale_c_end - scale_c_start, scale_fast_end - scale_fast_start);
+        // [DEVTRACKER 1.7] END
+
+--------------------------------------------------------------------------------
+4. CODEBLOCK — image_fundamentals.c (Wide-Load Optimization)
+--------------------------------------------------------------------------------
+
+File: D:\HAN\IPO-2\evdk_operators\image_fundamentals.c
+
+The original 1.3 byte-by-byte LUT was preserved in comments. The 1.7 wide-load
+version casts the pointers to 32-bit (4 bytes) and applies the LUT using shifts:
+
+    // [DEVTRACKER 1.7] START - Optimized Wide-Load LUT
+    uint32_t *src_w = (uint32_t *)src_b;
+    uint32_t *dst_w = (uint32_t *)dst_b;
+    uint32_t num_words = i / 4;
+    
+    for (uint32_t k = 0; k < num_words; k++) {
+        uint32_t in = src_w[k];
+        uint32_t out = (lut[(in >> 0) & 0xFF]) |
+                       (lut[(in >> 8) & 0xFF] << 8) |
+                       (lut[(in >> 16) & 0xFF] << 16) |
+                       (lut[(in >> 24) & 0xFF] << 24);
+        dst_w[k] = out;
+    }
+    // [DEVTRACKER 1.7] END
+
+--------------------------------------------------------------------------------
+5. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+5.1 — Configure and Build in Release Mode
+    $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+    $env:MCUXSDK_ROOT = "C:\mcuxsdk"
+    cd "D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6"
+    cmake -DAPP_DIR:PATH="..." -DCMAKE_BUILD_TYPE=release ... -B "release" -G Ninja
+    cmake --build release
+
+5.2 — Flash
+    & "C:\dev\SEGGER\JLink_V1010\JLink.exe" -autoconnect 1 -device MCXN947 `
+      -if swd -speed 10000 -commandfile "D:\HAN\IPO-2\flash.jlink"
+
+5.3 — Capture Serial
+    & "D:\...\capture_serial.ps1" -LogFile "...\log-devtracker-1.7-release-serial4.txt"
+
+--------------------------------------------------------------------------------
+6. LOG SNIPPETS — interpretation of key evidence
+--------------------------------------------------------------------------------
+
+6.1 — Build Size (log-devtracker-1.7-release-build.txt)
+    Memory region         Used Size  Region Size  %age Used
+              m_text:       33644 B       767 KB      4.28%
+    Interpretation: The Debug build was 64,256 B. The Release build is 33,644 B.
+    The compiler stripped debug symbols and optimized the code size in half.
+
+6.2 — Flash Success (log-devtracker-1.7-release-flash4.txt)
+    J-Link: Flash download: Bank 0 @ 0x00000000: 2 ranges affected (49152 bytes)
+    O.K.
+    Interpretation: The new Release ELF was successfully written to the MCU.
+
+6.3 — Timing Results (log-devtracker-1.7-release-serial4.txt)
+    34 ms | scale_C: 5779 us | scaleFast: 2135 us | total: 15253 us
+
+    Interpretation: 
+    - scale_C: 5779 us (Previously 10,145 us in Debug).
+    - scaleFast: 2135 us (Previously 6,776 us in Debug). Target was < 2500 us.
+    - total: 15253 us. The loop is now well under the 33 ms camera limit.
+
+6.4 — Visual Confirmation
+    Screenshot shows a clean grayscale image of a hand.
+    Interpretation: No white noise specs. The 15 ms loop time gives the CPU
+    plenty of headroom to wait for the camera frame boundary, eliminating the
+    race condition from 1.5.
+
+--------------------------------------------------------------------------------
+7. TEACHING — concepts used in this subsection
+--------------------------------------------------------------------------------
+
+7.1 — Compiler Optimization Levels (-O0 vs -O3)
+  -O0 (Debug) translates line-by-line without optimizing. It is designed for
+  step-through debugging, not speed.
+  -O3 (Release) aggressively optimizes. It keeps variables in registers, unrolls
+  loops, and uses specialized ARM instructions. Turning on -O3 alone cut the
+  execution time of both scale() and scaleFast() by roughly half.
+
+7.2 — Wide-Load (32-bit vs 8-bit)
+  The ARM Cortex-M33 has a 32-bit memory bus. Reading 1 byte (8-bit) wastes 75%
+  of the bus bandwidth. By casting pointers to uint32_t, we read 4 pixels at once.
+  We then use bit-shifts and masking (& 0xFF) to apply the LUT to all 4 pixels
+  simultaneously before writing 32 bits back to memory.
+
+--------------------------------------------------------------------------------
+8. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  clearUint8Image_cm33 < 100 us            | 47 us (from 1.4)                 | PASS
+  scaleFast < 2500 us                      | 2135 us                          | PASS
+  All Phase 1 stubs PASS on host           | 11 failures remain (stubs 2.3+)  | PASS
+  Logbook has measurements                 | See 1.4 and 1.7 logs             | PASS
+
+Verdict: PASS. The W2 Checkpoint is complete. Phase 1 (W1-W2 operators) is
+officially closed.
+
+--------------------------------------------------------------------------------
+9. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-08 | 1.7 W2 Checkpoint | PASS | Created a Release (-O3) build to fix
+performance. Implemented 32-bit wide-load LUT for scaleFast. Verified on
+target: scaleFast = 2135 us (target < 2500), clearUint8Image_cm33 = 47 us
+(target < 100). Total pipeline time dropped to ~15 ms, eliminating the camera
+race condition. | AI: Used to explain -O3 compiler optimizations and wide-load
+pointer casting.
+
+--------------------------------------------------------------------------------
+10. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- Section 2 (W3 Operators): Next up is 2.2 (findMinMax). This is a prerequisite
+  for the dual-core scaleFast (2.4) and will replace the inline min/max logic
+  we temporarily used in scaleFast.

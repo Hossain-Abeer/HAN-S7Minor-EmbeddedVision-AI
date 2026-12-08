@@ -1,0 +1,140 @@
+================================================================================
+DEVTRACKER 1.4 — CLEAR UINT8 IMAGE CM33 (ARM ASSEMBLY)  (RESULT: PASS)
+================================================================================
+Date: 2026-12-08
+Design ref: DT 1.4
+Depends on: 1.3
+Logs:
+  - log-devtracker-1.4-inspect3.txt     (stub and struct discovery)
+  - log-devtracker-1.4-target-build2.txt (build with timing code)
+  - log-devtracker-1.4-target-flash3.txt (flash success)
+  - log-devtracker-1.4-target-serial3.txt (timing results)
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 1.4 tests and why
+--------------------------------------------------------------------------------
+
+The `clearUint8Image` function iterates over an image and sets all pixels to 0.
+In C, this is done one byte at a time. The compiler generates a standard `STRB`
+(store byte) loop for this.
+
+This task requires writing an ARM Cortex-M33 assembly routine
+(`clearuint8image_cm33.s`) that uses block store instructions (`STMIA`) to write
+32 bytes at a time. The target is to clear a QQVGA (160x120 = 19,200 bytes)
+image in under 100 µs.
+
+--------------------------------------------------------------------------------
+2. CODEBLOCK — Assembly Implementation
+--------------------------------------------------------------------------------
+
+File: D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6\primary\asm\clearuint8image_cm33.s
+Label applied: [DEVTRACKER 1.4] START / END.
+
+    clearUint8Image_cm33:
+        // [DEVTRACKER 1.4] START - stub4: Clear image using STMIA
+        PUSH    {r4-r11}           // Save callee-saved registers
+        LDMIA   r0, {r0-r3}        // Load struct: r0=rows, r1=cols, r2=type, r3=data
+        MUL     r1, r0, r1         // r1 = total number of bytes (rows * cols)
+        MOV     r0, r3             // r0 = data pointer
+        
+        // Clear registers r4-r11 (32 bytes total)
+        EOR     r4, r4, r4
+        EOR     r5, r5, r5
+        EOR     r6, r6, r6
+        EOR     r7, r7, r7
+        EOR     r8, r8, r8
+        EOR     r9, r9, r9
+        EOR     r10, r10, r10
+        EOR     r11, r11, r11
+
+    clear_loop:
+        STMIA   r0!, {r4-r11}      // Store 32 bytes of zeros, increment pointer
+        SUBS    r1, r1, #32        // Subtract 32 from total byte count
+        BNE     clear_loop         // Branch if not zero
+
+        POP     {r4-r11}           // Restore registers
+        // [DEVTRACKER 1.4] END
+        // < clearUint8Image_cm33 $$
+        BX lr
+
+--------------------------------------------------------------------------------
+3. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+3.1 — Build and Flash via custom scripts
+    cd "D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IPO-2\src"
+    .\build_target.ps1
+    .\flash_target.ps1
+
+3.2 — Serial capture
+    $port = New-Object System.IO.Ports.SerialPort COM4,115200,None,8,one
+    $port.Open()
+    # ... capture for 3 seconds ...
+
+--------------------------------------------------------------------------------
+4. LOG SNIPPETS — interpretation of key evidence
+--------------------------------------------------------------------------------
+
+4.1 — Timing results (log-devtracker-1.4-target-serial3.txt)
+    34 ms | clear_C: 1332 us | clear_ASM:   47 us | total: 13466 us
+    34 ms | clear_C: 1316 us | clear_ASM:   63 us | total: 13488 us
+    34 ms | clear_C: 1332 us | clear_ASM:   47 us | total: 13463 us
+
+    Interpretation: The C implementation takes ~1.3 milliseconds. The Assembly
+    implementation takes just 47–63 microseconds. This is a ~25x speedup,
+    massively exceeding the < 100 µs target.
+
+4.2 — Camera black screen
+    Observation: The Windows Camera viewfinder went black.
+    Cause: The test code replaced `scale(src, dst)` with `clearUint8Image(dst)`.
+    Since `dst` is now entirely 0, the USB frame sent to Windows is black. This
+    is expected behavior for this specific timing test.
+
+--------------------------------------------------------------------------------
+5. TEACHING — concepts used in this subsection
+--------------------------------------------------------------------------------
+
+5.1 — Bulk Register Stores (STMIA)
+  `STMIA r0!, {r4-r11}` stands for Store Multiple, Increment After. It takes
+  the values inside 8 registers (32 bytes) and writes them to memory in a single
+  instruction (or a small number of clock cycles, depending on the bus). It
+  then automatically increments the memory pointer (`r0`) by 32. This drastically
+  reduces the number of fetch/decode cycles compared to a byte-by-byte loop.
+
+5.2 — Callee-Saved Registers
+  The ARM ABI requires that registers `r4-r11` are preserved across function
+  calls. Because we are using them to hold our zeros, we must `PUSH {r4-r11}` at
+  the start and `POP {r4-r11}` at the end to avoid crashing the caller.
+
+5.3 — The EOR Trick
+  `EOR r4, r4, r4` (Exclusive OR) is the fastest way to set a register to 0 on
+  ARM. It uses 1 cycle and doesn't require fetching a literal 0 from memory.
+
+--------------------------------------------------------------------------------
+6. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  Build compiles assembly successfully     | log-devtracker-1.4-target-build  | PASS
+  Flash successful                         | log-devtracker-1.4-target-flash3 | PASS
+  Performance < 100 us                     | clear_ASM: 47-63 us              | PASS
+
+Verdict: PASS. 1.4 is complete. 
+
+--------------------------------------------------------------------------------
+7. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-08 | 1.4 clearUint8Image_cm33 | PASS | Implemented ARM assembly using
+STMIA to clear 32 bytes per iteration. Saved callee registers, used EOR for
+zeroing, and measured on-target timing. C version took ~1332 us, Assembly took
+~47 us (25x speedup, well under 100 us target). | AI: Used for assembly
+instruction selection and timing logic in main.c.
+
+--------------------------------------------------------------------------------
+8. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- 1.5 (convertUyvyToUint8_cm33): Optional.
+- 1.6 (affineTransformation): Verify only.
+- 1.7 (W2 Checkpoint): Wrap up Phase 1.

@@ -1,0 +1,129 @@
+================================================================================
+DEVTRACKER 1.6 — AFFINETRANSFORMATION (VERIFY ONLY)  (RESULT: PASS)
+================================================================================
+Date: 2026-12-08
+Design ref: DT 1.6
+Depends on: 1.5
+Logs:
+  - log-devtracker-1.6-test.txt
+  - log-devtracker-1.6-inspect.txt
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 1.6 tests and why
+--------------------------------------------------------------------------------
+
+This is a verification-only step. The student does not write code. The goal is
+to confirm that the provided `affineTransformation` implementation functions
+correctly, and to understand the underlying math for the oral exam.
+
+An affine transformation uses a 3x3 matrix to apply translation, scaling,
+rotation, and shearing to an image while preserving parallel lines.
+
+--------------------------------------------------------------------------------
+2. CODE INSPECTION — How it works
+--------------------------------------------------------------------------------
+
+File: D:\HAN\IPO-2\evdk_operators\graphics_algorithms.c (Line ~514)
+
+    int32_t xs = (x * m[0][0]) + (y * m[0][1]) + (m[0][2]);
+    int32_t ys = (x * m[1][0]) + (y * m[1][1]) + (m[1][2]);
+
+    if((xs >= 0) && (ys >= 0) && (xs < src->cols) && (ys < src->rows)) {
+        // Copy pixel
+    }
+
+Interpretation: The code uses BACKWARD mapping. It iterates through the
+destination image (`dst`), calculates the source coordinates (`xs`, `ys`) using
+the inverse matrix, and checks if they are in bounds before copying. This
+prevents "holes" from appearing in the output image.
+
+--------------------------------------------------------------------------------
+3. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+3.1 — Disable TEST_ASSIGNMENTS_ONLY
+    Modified `evdk_unit_test/main.c`: `#define TEST_ASSIGNMENTS_ONLY (0)`
+
+3.2 — Build and Run Host Test
+    cd "D:\HAN\IPO-2\evdk_workspace_apps\evdk_unit_test\build"
+    cmake --build . 2>&1 | Tee-Object -FilePath $log
+    .\evdk_unit_test.exe 2>&1 | Tee-Object -FilePath $log -Append
+
+3.3 — Inspect implementation
+    Get-ChildItem "D:\HAN\IPO-2\evdk_operators" -Recurse -Include *.c |
+    Select-String -Pattern "void affineTransformation" -Context 0,35
+
+3.4 — Re-enable TEST_ASSIGNMENTS_ONLY
+    Modified `evdk_unit_test/main.c`: `#define TEST_ASSIGNMENTS_ONLY (1)`
+
+--------------------------------------------------------------------------------
+4. LOG SNIPPETS — interpretation of key evidence
+--------------------------------------------------------------------------------
+
+4.1 — Test success (log-devtracker-1.6-test.txt)
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:70:test_affineTransformation:PASS
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:71:test_warpPerspective:PASS
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:72:test_warpPerspectiveFast:PASS
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:73:test_zoom:PASS
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:74:test_zoomFactor:PASS
+
+    Interpretation: The existing implementation is mathematically correct.
+    The output shows "45 Tests, 11 Failures" because the flag was temporarily
+    set to 0, running all 31 reference tests plus the 14 graded tests. The 11
+    failures are exactly the stubs we have not implemented yet.
+
+--------------------------------------------------------------------------------
+5. TEACHING — W2 §4 Theory Questions & Test Clarification
+--------------------------------------------------------------------------------
+
+5.1 — The 14 vs 45 Tests (TEST_ASSIGNMENTS_ONLY)
+  The course provides 45 total tests. 
+  - TEST_ASSIGNMENTS_ONLY (1): Only runs the 14 graded stub tests.
+  - TEST_ASSIGNMENTS_ONLY (0): Runs all 45 tests (14 stubs + 31 reference 
+    functions). We used (0) here because affineTransformation is a reference
+    function. (IMPORTANT: Flag was reverted to 1 after this test).
+
+5.2 — Forward vs. Backward mapping
+  - Forward: Take pixel from source, calculate where it goes in dst. 
+    Problem: Floating point rounding leaves "holes" (unwritten pixels).
+  - Backward: Loop over every pixel in dst, calculate where it came from in src.
+    Benefit: Every dst pixel gets exactly one value. No holes. The course uses
+    Backward mapping.
+
+5.3 — The 3x3 Matrix
+  The matrix `m` is structured as:
+     [ScaleX  ShearX  TranslateX]
+     [ShearY  ScaleY  TranslateY]
+     [   0       0        1     ]
+  - Scaling: m[0][0] and m[1][1].
+  - Rotation: m[0][0]=cos, m[1][1]=cos, m[0][1]=-sin, m[1][0]=sin.
+  - Translation: m[0][2] (X) and m[1][2] (Y).
+  - Shearing: m[0][1] and m[1][0].
+
+--------------------------------------------------------------------------------
+6. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  test_affineTransformation passes         | log-devtracker-1.6-test.txt      | PASS
+  W2 §4 theory questions answered          | Logbook Section 5                | PASS
+  TEST_ASSIGNMENTS_ONLY reverted           | Manual file check                | PASS
+
+Verdict: PASS. 1.6 is complete.
+
+--------------------------------------------------------------------------------
+7. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-08 | 1.6 affineTransformation | PASS | Verified pre-existing
+implementation by disabling TEST_ASSIGNMENTS_ONLY (ran 45 tests, confirmed 11
+failures are remaining stubs). Inspected code to understand Backward mapping
+and 3x3 matrix translation/scaling/rotation. Re-enabled the test flag.
+| AI: Used to explain backward mapping, matrix layout, and the 14 vs 45 test
+flag behavior.
+
+--------------------------------------------------------------------------------
+8. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- 1.7 (W2 CHECKPOINT): Wrap up Phase 1. We have completed 1.1 - 1.6.

@@ -524,8 +524,8 @@ int main(void)
     // [DEVTRACKER 1.1] Switch to Uint8 for on-target verification
     // EVDK_ExampleWebcamBgr888();
     // EVDK_ExampleWebcamBgr888TestPattern();
-    EVDK_ExampleWebcamUint8();
-    // EVDK_ExampleTemplate();
+    // EVDK_ExampleWebcamUint8();
+     EVDK_ExampleTemplate();
     // EVDK_ExampleDualcore();
     // EVDK_FinalAssignment();
 
@@ -1065,20 +1065,35 @@ void EVDK_ExampleTemplate(void)
         // ---------------------------------------------------------------------
         // Image processing pipeline
         // ---------------------------------------------------------------------
-        // Convert uyvy_pixel_t camera image to uint8_pixel_t image
+        // Convert UYVY to Uint8 for the next steps
         convertUyvyToUint8(cam, src);
 
-        uint32_t us3 = CTIMER_GetTimerCountValue(CTIMER0);
+        /*
+        // [DEVTRACKER 1.5] START - Test UYVY->Uint8 speed (KEPT FOR LOGBOOK)
+        extern void convertUyvyToUint8_cm33(const image_t *src, const image_t *dst);
+        uint32_t c_start = CTIMER_GetTimerCountValue(CTIMER0);
+        convertUyvyToUint8(cam, src);
+        uint32_t c_end = CTIMER_GetTimerCountValue(CTIMER0);
+        uint32_t asm_start = CTIMER_GetTimerCountValue(CTIMER0);
+        convertUyvyToUint8_cm33(cam, dst);
+        uint32_t asm_end = CTIMER_GetTimerCountValue(CTIMER0);
+        PRINTF("uyvy_C: %04d us | uyvy_ASM: %04d us | ", c_end - c_start, asm_end - asm_start);
+        // [DEVTRACKER 1.5] END
+        */
 
-        // \todo
-        // Use this as a playground for testing image processing functions. As
-        // an example, the following function scales the image for better
-        // visualization.
+        // [DEVTRACKER 1.7] START - Test scaleFast speed
+        // 1. Time standard C scale()
+        uint32_t scale_c_start = CTIMER_GetTimerCountValue(CTIMER0);
         scale(src, dst);
+        uint32_t scale_c_end = CTIMER_GetTimerCountValue(CTIMER0);
 
-        uint32_t us4 = CTIMER_GetTimerCountValue(CTIMER0);
+        // 2. Time our scaleFast()
+        uint32_t scale_fast_start = CTIMER_GetTimerCountValue(CTIMER0);
+        scaleFast(src, dst);
+        uint32_t scale_fast_end = CTIMER_GetTimerCountValue(CTIMER0);
 
-        PRINTF("scale: %04d us | ", us4-us3);
+        PRINTF("scale_C: %04d us | scaleFast: %04d us | ", scale_c_end - scale_c_start, scale_fast_end - scale_fast_start);
+        // [DEVTRACKER 1.7] END
 
         convertUint8ToBgr888(dst, usb);
 

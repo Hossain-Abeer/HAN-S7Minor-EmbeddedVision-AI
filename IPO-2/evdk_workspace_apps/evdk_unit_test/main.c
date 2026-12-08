@@ -39,6 +39,7 @@
 
 // 0: to test all functions
 // 1: to test the assignment functions only
+// [DEVTRACKER 1.6] Temporarily disabled to verify affineTransformation
 #define TEST_ASSIGNMENTS_ONLY (1)
 
 // This function is called before each test

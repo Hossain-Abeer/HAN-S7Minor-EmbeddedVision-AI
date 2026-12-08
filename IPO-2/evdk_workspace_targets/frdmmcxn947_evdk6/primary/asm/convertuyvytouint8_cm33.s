@@ -66,10 +66,33 @@ convertUyvyToUint8_cm33:
         // r15   : Program Counter
 
         // $$ convertUyvyToUint8_cm33 >
-        // Remove this block when implementation starts
+        // [DEVTRACKER 1.5] START - stub5: UYVY to Uint8 extraction (LSR + BFI)
+        PUSH    {r4-r9}                // Save callee-saved registers we use
+        MOV     r12, r1                // r12 = dst image_t pointer (caller-saved)
+        LDMIA   r0, {r0-r3}            // r0=rows, r1=cols, r2=type, r3=src->data
+        MUL     r1, r0, r1             // r1 = total number of pixels
+        LDR     r4, [r12, #12]         // r4 = dst->data pointer
 
-        // Implement this function
+    convert_loop:
+        LDR     r5, [r3], #4           // Load 32 bits (pixels 0-1)
+        LDR     r6, [r3], #4           // Load 32 bits (pixels 2-3)
 
+        LSR     r7, r5, #8             // r7 bits 0-7 = high byte of word 0 (Y0)
+        LSR     r8, r5, #24            // r8 bits 0-7 = high byte of word 1 (Y1)
+        BFI     r7, r8, #8, #8         // r7 bits 0-15 = [Y1][Y0]
+
+        LSR     r8, r6, #8             // r8 bits 0-7 = high byte of word 2 (Y2)
+        LSR     r9, r6, #24            // r9 bits 0-7 = high byte of word 3 (Y3)
+        BFI     r8, r9, #8, #8         // r8 bits 0-15 = [Y3][Y2]
+
+        ORR     r7, r7, r8, LSL #16    // r7 = [Y3][Y2][Y1][Y0] (4 bytes)
+        STR     r7, [r4], #4           // Store 4 Y bytes, advance dst
+
+        SUBS    r1, r1, #4             // Decrement pixel count by 4
+        BNE     convert_loop
+
+        POP     {r4-r9}
+        // [DEVTRACKER 1.5] END
         // < convertUyvyToUint8_cm33 $$
 
         BX lr
