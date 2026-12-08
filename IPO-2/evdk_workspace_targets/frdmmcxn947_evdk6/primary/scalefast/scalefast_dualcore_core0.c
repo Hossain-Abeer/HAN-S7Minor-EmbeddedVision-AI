@@ -129,10 +129,75 @@ void MAILBOX_IRQHandler()
  */
 void scaleFast_dualcore(const image_t *src, image_t *dst)
 {
-    // $$ scaleFast_dualcore >
-    // Remove this block when implementation starts
+        // $$ scaleFast_dualcore >
+    // [DEVTRACKER 2.4] START - dualcore scaleFast
+    uint32_t total_pixels = src->cols * src->rows;
+    uint32_t half_length = total_pixels / 2;
+    uint8_t min = 255, max = 0;
 
-    // TODO: scaleFast_dualcore
+    // --- 1. FIND MINMAX ---
+    // Core0 processes first half
+    findMinMax((const uint8_t*)src->data, half_length, &min, &max);
 
+    // Prepare shared struct for Core1 (second half)
+    // MUST be static to avoid dangling pointer error
+    static dualcore_findminmax_t dfm;
+    dfm.src = (image_t *)src; // Cast to drop const qualifier
+    dfm.length = half_length;
+    dfm.min = 255;
+    dfm.max = 0;
+
+    // Trigger Core1
+    dualcore_shared.action = ACTION_FIND_MINMAX;
+    dualcore_shared.data = (void *)&dfm;
+    MAILBOX_SetMutex(MAILBOX);
+
+    // Wait for Core1 to finish
+    while (!dualcore_core1_done_flag) {}
+    dualcore_core1_done_flag = false;
+
+    // Merge results
+    if (dfm.min < min) min = dfm.min;
+    if (dfm.max > max) max = dfm.max;
+
+    // --- 2. BUILD LUT ---
+    static uint8_t lut[256]; // Must be static for Core1 to access it safely
+    if (min == max)
+    {
+        for (int i = 0; i < 256; i++) lut[i] = 128;
+    }
+    else
+    {
+        float scale_factor = 255.0f / (float)(max - min);
+        for (int v = 0; v < 256; v++)
+        {
+            float val = scale_factor * (v - (float)min) + 0.5f;
+            if (val < 0.0f) val = 0.0f;
+            if (val > 255.0f) val = 255.0f;
+            lut[v] = (uint8_t)val;
+        }
+    }
+
+    // --- 3. ASSIGN LUT ---
+    // Core0 processes first half
+    assignLut((uint8_t*)src->data, (uint8_t*)dst->data, half_length, lut);
+
+    // Prepare shared struct for Core1 (second half)
+    // MUST be static to avoid dangling pointer error
+    static dualcore_assignlut_t dal;
+    dal.src = (image_t *)src; // Cast to drop const qualifier
+    dal.dst = dst;
+    dal.length = half_length;
+    dal.lut = lut;
+
+    // Trigger Core1
+    dualcore_shared.action = ACTION_ASSIGN_LUT;
+    dualcore_shared.data = (void *)&dal;
+    MAILBOX_SetMutex(MAILBOX);
+
+    // Wait for Core1 to finish
+    while (!dualcore_core1_done_flag) {}
+    dualcore_core1_done_flag = false;
+    // [DEVTRACKER 2.4] END
     // < scaleFast_dualcore $$
 }

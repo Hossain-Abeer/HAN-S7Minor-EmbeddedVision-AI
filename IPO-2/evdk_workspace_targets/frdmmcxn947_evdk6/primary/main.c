@@ -525,8 +525,8 @@ int main(void)
     // EVDK_ExampleWebcamBgr888();
     // EVDK_ExampleWebcamBgr888TestPattern();
     // EVDK_ExampleWebcamUint8();
-     EVDK_ExampleTemplate();
-    // EVDK_ExampleDualcore();
+    // EVDK_ExampleTemplate();
+     EVDK_ExampleDualcore();
     // EVDK_FinalAssignment();
 
     // $$ main_extra_function_calls >

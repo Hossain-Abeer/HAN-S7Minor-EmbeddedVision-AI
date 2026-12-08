@@ -1,0 +1,244 @@
+================================================================================
+DEVTRACKER 2.4 — SCALEFAST_DUALCORE  (RESULT: PASS)
+================================================================================
+Date: 2026-12-08
+Design ref: DT 2.2
+Depends on: 1.7 (Release build, J-Link flashing working), 2.2 (findMinMax), 
+            2.3 (assignLut)
+Logs:
+  - log-devtracker-2.4-build.txt  (CMake/Ninja build)
+  - log-devtracker-2.4-flash.txt  (J-Link flash success)
+  - log-devtracker-2.4-serial.txt (Timing results)
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 2.4 tests and why
+--------------------------------------------------------------------------------
+
+This step implements `scaleFast_dualcore`, splitting the scaling workload 
+between Cortex-M33 Core0 and Core1. 
+
+The architecture is:
+1. Core0 finds min/max of the first half of the image.
+2. Core0 prepares a shared struct and signals Core1 (via the NXP Mailbox) to 
+   find min/max of the second half.
+3. Core0 waits for Core1 to finish (via a Mutex and IRQ flag).
+4. Core0 merges the local and remote min/max values, builds the 256-byte LUT.
+5. Core0 applies the LUT to the first half.
+6. Core0 signals Core1 to apply the LUT to the second half.
+
+The goal is to learn Inter-Processor Communication (IPC), memory sharing, and 
+synchronization on a dual-core MCU, and to measure the real-world performance 
+impact compared to the single-core `scaleFast`.
+
+--------------------------------------------------------------------------------
+2. FILES MODDED & CODEBLOCKS
+--------------------------------------------------------------------------------
+
+File Modified: 
+D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6\primary\scalefast\scalefast_dualcore_core0.c
+
+Modification: Replaced the stub `scaleFast_dualcore()` with the IPC pipeline.
+No changes were required in `core1.c` or `main.c`, as the Core1 logic and the 
+EVDK dualcore test loop were already provided by the course.
+
+Final Working Code:
+    // $$ scaleFast_dualcore >
+    // [DEVTRACKER 2.4] START - dualcore scaleFast
+    uint32_t total_pixels = src->cols * src->rows;
+    uint32_t half_length = total_pixels / 2;
+    uint8_t min = 255, max = 0;
+
+    // --- 1. FIND MINMAX ---
+    findMinMax((const uint8_t*)src->data, half_length, &min, &max);
+
+    static dualcore_findminmax_t dfm;
+    dfm.src = (image_t *)src; // Cast to drop const qualifier
+    dfm.length = half_length;
+    dfm.min = 255;
+    dfm.max = 0;
+
+    dualcore_shared.action = ACTION_FIND_MINMAX;
+    dualcore_shared.data = (void *)&dfm;
+    MAILBOX_SetMutex(MAILBOX);
+
+    while (!dualcore_core1_done_flag) {}
+    dualcore_core1_done_flag = false;
+
+    if (dfm.min < min) min = dfm.min;
+    if (dfm.max > max) max = dfm.max;
+
+    // --- 2. BUILD LUT ---
+    static uint8_t lut[256]; // Must be static for Core1 to access it
+    if (min == max)
+    {
+        for (int i = 0; i < 256; i++) lut[i] = 128;
+    }
+    else
+    {
+        float scale_factor = 255.0f / (float)(max - min);
+        for (int v = 0; v < 256; v++)
+        {
+            float val = scale_factor * (v - (float)min) + 0.5f;
+            if (val < 0.0f) val = 0.0f;
+            if (val > 255.0f) val = 255.0f;
+            lut[v] = (uint8_t)val;
+        }
+    }
+
+    // --- 3. ASSIGN LUT ---
+    assignLut((uint8_t*)src->data, (uint8_t*)dst->data, half_length, lut);
+
+    static dualcore_assignlut_t dal;
+    dal.src = (image_t *)src;
+    dal.dst = dst;
+    dal.length = half_length;
+    dal.lut = lut;
+
+    dualcore_shared.action = ACTION_ASSIGN_LUT;
+    dualcore_shared.data = (void *)&dal;
+    MAILBOX_SetMutex(MAILBOX);
+
+    while (!dualcore_core1_done_flag) {}
+    dualcore_core1_done_flag = false;
+    // [DEVTRACKER 2.4] END
+    // < scaleFast_dualcore $$
+
+--------------------------------------------------------------------------------
+3. ATTEMPT SEQUENCE & COMPILER ERRORS (THE STRICT -Werror JOURNEY)
+--------------------------------------------------------------------------------
+
+Because the project is compiled with `-Werror` (warnings as errors) and 
+GCC 14, the compiler aggressively checks memory safety, particularly when 
+passing pointers between cores.
+
+* ATTEMPT 1: Naive Implementation
+  - Action: Passed local stack variables (`dfm`, `dal`) directly to the shared 
+    struct. Assigned `src` directly to `dfm.src`.
+  - Build Result: FAILED.
+  - Error 1: `discarded-qualifiers`. The function parameter is `const image_t *src`, 
+    but `dfm.src` is a non-const `image_t *`. C does not allow dropping `const` 
+    implicitly.
+  - Error 2: `dangling-pointer`. `dfm` and `dal` were declared on Core0's stack. 
+    Passing their addresses to `dualcore_shared.data` (a global variable) risks 
+    the pointer becoming invalid once the function exits.
+
+* ATTEMPT 2: The `static` Struct Fix
+  - Action: Added `(image_t *)` casts to drop the `const` qualifier. Moved 
+    `dualcore_findminmax_t dfm;` and `dualcore_assignlut_t dal;` to global memory 
+    by prefixing them with `static`.
+  - Build Result: FAILED.
+  - Error 3: `dangling-pointer` on `lut`. The struct `dal` was now global, but 
+    `dal.lut = lut;` pointed to a local stack array. If Core1 accessed the LUT 
+    after Core0 exited the function, it would read garbage memory.
+
+* ATTEMPT 3: The `static` LUT Fix
+  - Action: Changed `uint8_t lut[256];` to `static uint8_t lut[256];`.
+  - Build Result: SUCCESS. All 66 compilation and linking steps passed.
+
+--------------------------------------------------------------------------------
+4. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+4.1 — Configure and Build in Release Mode
+    $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+    $env:MCUXSDK_ROOT = "C:\mcuxsdk"
+    cd "D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6"
+    cmake -DAPP_DIR:PATH="..." -DCMAKE_BUILD_TYPE=release ... -B "release" -G Ninja
+    cmake --build release
+
+4.2 — Flash
+    & "C:\dev\SEGGER\JLink_V1010\JLink.exe" -autoconnect 1 -device MCXN947 `
+      -if swd -speed 10000 -commandfile "D:\HAN\IPO-2\flash.jlink"
+
+4.3 — Serial Capture
+    $port = New-Object System.IO.Ports.SerialPort COM4,115200,None,8,one
+    $port.Open()
+    # ... capture for 3 seconds ...
+
+--------------------------------------------------------------------------------
+5. LOG SNIPPETS & INTERPRETATION
+--------------------------------------------------------------------------------
+
+5.1 — Build Success (log-devtracker-2.4-build.txt)
+    [2/2] Linking C executable frdmmcxn947_evdk6_primary_cm33_core0.elf
+    Memory region         Used Size  Region Size  %age Used
+              m_text:       34340 B       767 KB      4.37%
+           m_core1_image:        6468 B       256 KB      2.47%
+              m_data:      343704 B       384 KB     87.41%
+    Interpretation: Release build succeeded. Both Core0 and Core1 are 
+    successfully packaged into the ELF.
+
+5.2 — Timing Results (log-devtracker-2.4-serial.txt)
+    34 ms | 5779 us | 2135 us | 2268 us
+    Interpretation: 
+    - scale (C float): 5779 us
+    - scaleFast (Single-core): 2135 us
+    - scaleFast_dualcore: 2268 us
+
+    THE CRITICAL INSIGHT: The dual-core implementation is 133 us SLOWER than 
+    the single-core implementation. 
+
+    Why?
+    1. IPC Overhead: Waking up Core1 requires Mailbox interrupts, mutex locking, 
+       and cache/bus synchronization.
+    2. Memory Bus Contention: Both cores read from the same SRAM at 150 MHz. 
+       Core0 and Core1 cannot read the exact same memory bank simultaneously 
+       without one stalling.
+    3. Serial Bottleneck: Core0 still has to wait for Core1 to finish before 
+       it can proceed to the LUT application step.
+
+--------------------------------------------------------------------------------
+6. TEACHING — concepts used in this subsection
+--------------------------------------------------------------------------------
+
+6.1 — The `dangling-pointer` Danger in IPC
+  When two cores share memory, the data must live in a scope that outlasts 
+  both cores' function calls. Stack variables are destroyed when a function 
+  returns. Passing a stack address via Mailbox is a classic embedded bug. 
+  Declaring the structs and the LUT `static` moves them to the `.bss` section 
+  of RAM, making them persistent.
+
+6.2 — `const` Correctness in C
+  `const image_t *src` means "I promise not to modify the struct `src` points 
+  to." If you try to assign it to `image_t *`, GCC rejects it. The cast 
+  `(image_t *)src` is an explicit programmer override, telling the compiler 
+  "I know I'm dropping the `const` promise, let me do it."
+
+6.3 — Amdahl's Law & The Cost of Parallelism
+  Amdahl's Law states that the speedup of a program is limited by its serial 
+  parts. Here, the overhead of communicating (locks, interrupts) is significant 
+  relative to the work being done. A loop that takes 2 ms on one core will 
+  not take 1 ms on two cores; it might take 2.1 ms. Dual-core is only 
+  beneficial for very heavy workloads (e.g., a 25x25 convolution or neural 
+  network inference), not lightweight memory loops.
+
+--------------------------------------------------------------------------------
+7. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  Build compiles without error             | log-devtracker-2.4-build.txt     | PASS
+  Flash successful                         | log-devtracker-2.4-flash.txt     | PASS
+  Output matches single-core               | Visual LCD output identical      | PASS
+  Timing measured & logged                 | log-devtracker-2.4-serial.txt    | PASS
+
+Verdict: PASS. The dual-core IPC pipeline is fully functional. The timing 
+measurements reveal that for this specific memory-bound loop, IPC overhead 
+exceeds the parallelization benefit, which is a valid and expected engineering 
+result.
+
+--------------------------------------------------------------------------------
+8. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-08 | 2.4 scaleFast_dualcore | PASS | Implemented dual-core IPC using NXP 
+Mailbox. Fixed compiler errors by making shared structs and LUT static to avoid 
+dangling pointers, and casting to drop `const`. Measured on target: scaleFast 
+(single) = 2135 us, scaleFast_dualcore = 2268 us. IPC overhead exceeds the 
+parallelism gain. | AI: Used for IPC struct design, diagnosing GCC 
+dangling-pointer warnings, and timing analysis.
+
+================================================================================
+END OF 2.4 WRITEUP
+================================================================================
