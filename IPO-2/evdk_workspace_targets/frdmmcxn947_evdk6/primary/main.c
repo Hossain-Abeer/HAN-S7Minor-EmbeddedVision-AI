@@ -1123,6 +1123,17 @@ void EVDK_ExampleTemplate(void)
         deleteInt16Image(msk);
         // [DEVTRACKER 2.5] END
 
+
+
+        // [DEVTRACKER 2.6] START - Test meanFast speed
+        uint32_t mean_start = CTIMER_GetTimerCountValue(CTIMER0);
+        meanFast(src, dst);
+        uint32_t mean_end = CTIMER_GetTimerCountValue(CTIMER0);
+
+        PRINTF("meanFast: %04d us | ", mean_end - mean_start);
+        // [DEVTRACKER 2.6] END
+        
+
         // Convert uint8_pixel_t image to bgr888_pixel_t image for USB
         convertUint8ToBgr888(dst, usb);
 

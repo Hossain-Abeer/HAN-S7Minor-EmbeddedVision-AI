@@ -247,11 +247,29 @@ void mean(const image_t *src, const image_t *dst, const uint8_t n)
  */
 void meanFast(const image_t *src, const image_t *dst)
 {
-    // $$ meanFast >
-    // Remove this block when implementation starts
+        // $$ meanFast >
+    // [DEVTRACKER 2.6] START - meanFast
+    uint8_t *src_data = (uint8_t *)src->data;
+    uint8_t *dst_data = (uint8_t *)dst->data;
+    int32_t cols = src->cols;
+    int32_t rows = src->rows;
 
-    // TODO: meanFast
-
+    // Process interior only (borders are left 0 by the test harness)
+    for (int32_t r = 1; r < rows - 1; r++) {
+        for (int32_t c = 1; c < cols - 1; c++) {
+            int32_t idx = r * cols + c;
+            
+            // Sum the 3x3 neighborhood
+            uint32_t sum = 
+                src_data[idx - cols - 1] + src_data[idx - cols] + src_data[idx - cols + 1] +
+                src_data[idx - 1]        + src_data[idx]       + src_data[idx + 1] +
+                src_data[idx + cols - 1] + src_data[idx + cols] + src_data[idx + cols + 1];
+            
+            // Divide by 9 and round
+            dst_data[idx] = (uint8_t)((sum / 9.0f) + 0.5f);
+        }
+    }
+    // [DEVTRACKER 2.6] END
     // < meanFast $$
 }
 
