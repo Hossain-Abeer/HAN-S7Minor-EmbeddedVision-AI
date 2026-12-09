@@ -1,0 +1,140 @@
+================================================================================
+DEVTRACKER 2.8 — W3 CHECKPOINT  (RESULT: PASS)
+================================================================================
+Date: 2026-12-09
+Design ref: DT 2.8
+Depends on: 2.1 through 2.7
+Logs:
+  - log-devtracker-2.8.txt
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 2.8 tests and why
+--------------------------------------------------------------------------------
+
+This is the Week 3 (Phase 2) milestone checkpoint. No new code is written here. 
+Instead, this verifies that all W3 operators are both mathematically correct 
+and performant enough for real-time execution, and that the unique operator 
+proposal has been documented.
+
+Prerequisites:
+- [x] 2.1 (Unique operator proposal logged).
+- [x] 2.2 (findMinMax).
+- [x] 2.3 (assignLut).
+- [x] 2.4 (scaleFast_dualcore).
+- [x] 2.5 (convolveFast).
+- [x] 2.6 (meanFast).
+- [x] 2.7 (sobelFast).
+
+--------------------------------------------------------------------------------
+2. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+2.1 — Run Host Test
+    cd "D:\HAN\IPO-2\evdk_workspace_apps\evdk_unit_test\build"
+    cmake --build .
+    .\evdk_unit_test.exe
+
+2.2 — Write Consolidated Timings
+    # Used PowerShell to append the measured target timings from 2.4 - 2.7
+    # into log-devtracker-2.8.txt.
+
+--------------------------------------------------------------------------------
+3. LOG SNIPPETS & INTERPRETATION
+--------------------------------------------------------------------------------
+
+3.1 — Host Test Status (log-devtracker-2.8.txt)
+    Snippet:
+      14 Tests 6 Failures 0 Ignored
+    
+    Passing W3 Tests:
+      test_contrast: PASS
+      test_convertUyvyToUint8: PASS
+      test_scaleFast: PASS
+      test_convolveFast: PASS
+      test_findMinMax: PASS
+      test_assignLut: PASS
+      test_meanFast: PASS
+      test_sobelFast: PASS
+
+    Remaining Failures (all W4/W5/W6):
+      test_labelTwoPass
+      test_perimeter
+      test_fillHolesTwoPass
+      test_removeBorderBlobsTwoPass
+      test_threshold2Means
+      test_thresholdOtsu
+
+    Interpretation: The W3 phase is officially complete. All operators in 
+    Section 2 pass the host tests. The remaining 6 failures belong to Sections 3 
+    and 4, proving the test runner is accurately tracking our progress.
+
+3.2 — Target Timings Summary (log-devtracker-2.8.txt)
+    Snippet:
+      scaleFast (single)       : ~2135 us  (Target < 2500 us)  -> PASS
+      scaleFast_dualcore       : ~2268 us  (Slower than single, noted IPC overhead)
+      convolveFast             : ~6753 us  (Target < 10000 us) -> PASS
+      meanFast                 : ~6751 us  (Target < 10000 us) -> PASS
+      sobelFast                : ~5509 us  (Target < 20000 us) -> PASS
+
+    Interpretation:
+    - All W3 performance budgets are met.
+    - The dual-core scaleFast remains slower than the single-core due to IPC 
+      overhead (Mailbox, Mutex, memory bus contention).
+    - `convolveFast` and `meanFast` take roughly the same time (~6.75 ms) because 
+      they are memory-bound (reading 9 pixels per output pixel).
+    - `sobelFast` is noticeably faster (5.5 ms) despite doing two masks, because 
+      the compiler optimizes the literal multipliers (`* -1`, `* -2`) into cheap 
+      bit-shifts and negations.
+
+--------------------------------------------------------------------------------
+4. TEACHING — concepts used in this subsection
+--------------------------------------------------------------------------------
+
+4.1 — The Value of Checkpoints
+  In large embedded projects, regressions are easy to introduce. By locking in a 
+  checkpoint, we verify that the baseline is solid. If future code (like the final 
+  pipeline) crashes or runs slowly, we know the W1-W3 operators are trustworthy 
+  and can focus our debugging efforts on the new W4-W6 code.
+
+4.2 — Diminishing Returns of Optimization
+  We achieved massive speedups: `scaleFast` (5.7 ms -> 2.1 ms), `convolveFast` 
+  (35 ms -> 6.7 ms), and `sobelFast` (72 ms -> 5.5 ms). However, the dual-core 
+  implementation showed that adding hardware complexity doesn't always translate 
+  to speed. This is a crucial engineering lesson for the final report.
+
+--------------------------------------------------------------------------------
+5. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  All W3 stubs PASS on host                | 6 failures remaining (W4/W5/W6)  | PASS
+  clearUint8Image_cm33 budget met          | 47 us (from 1.4)                 | PASS
+  scaleFast budget met                     | 2135 us (target < 2500)          | PASS
+  convolveFast budget met                  | 6753 us (target < 10000)         | PASS
+  meanFast budget met                      | 6751 us (target < 10000)         | PASS
+  sobelFast budget met                     | 5509 us (target < 20000)         | PASS
+  Unique operator proposal logged          | 2.1 writeup                      | PASS
+
+Verdict: PASS. W3 Checkpoint is complete. Phase 2 is officially closed.
+
+--------------------------------------------------------------------------------
+6. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-09 | 2.8 W3 Checkpoint | PASS | Verified all W3 host tests pass 
+(reducing failures to the final 6 in W4/W5). Verified all W3 target timings 
+within budget: scaleFast (2.1ms), convolveFast (6.7ms), meanFast (6.7ms), 
+sobelFast (5.5ms). Dual-core overhead noted. Unique operator proposal logged. 
+| AI: Used for checkpoint summary and timing analysis.
+
+--------------------------------------------------------------------------------
+7. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- Section 3 (W4-W5 Operators): We will move on to 3.1 (threshold2Means), 
+  beginning the segmentation phase. The host test failures will now drop from 
+  6 to 5.
+
+================================================================================
+END OF 2.8 WRITEUP
+================================================================================

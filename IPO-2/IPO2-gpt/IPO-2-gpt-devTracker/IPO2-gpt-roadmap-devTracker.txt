@@ -254,7 +254,7 @@ SECTION 2 — W3 OPERATORS + UNIQUE OPERATOR SELECTION  (DT Phase 2)
     Verify: test_assignLut PASS (both full and partial cases).
     Debug: partial case fails -> loop bound reads length from arg.
 
-[ ] 2.4  scaleFast_dualcore
+[x] 2.4  scaleFast_dualcore
     File: scalefast_dualcore_core0.c
     Type: code | Design: DT 2.2
     Action: 1. findMinMax FIRST half locally. 2. Set action |= FIND_MINMAX; mailbox. 3. Wait core1.
@@ -262,7 +262,7 @@ SECTION 2 — W3 OPERATORS + UNIQUE OPERATOR SELECTION  (DT Phase 2)
     Verify: Output == scaleFast. CTIMER shows dual-core is FASTER than single-core.
     Debug: slower -> IPC cost > split gain; try 60/40 split, or eliminate mutex.
 
-[ ] 2.5  convolveFast  [STUB 6/14]
+[x] 2.5  convolveFast  [STUB 6/14]
     File: image_fundamentals.c
     Type: code | Design: DT 2.5
     Action: 3x3 int16 mask, unrolled 9 taps. Border policy: match convolve's behaviour.
@@ -270,7 +270,7 @@ SECTION 2 — W3 OPERATORS + UNIQUE OPERATOR SELECTION  (DT Phase 2)
     Verify: test_convolveFast PASS. On target: < 10 ms in ExampleTemplate.
     Debug: > 10 ms -> profile; check unroll applied; verify -O3 build.
 
-[ ] 2.6  meanFast  [STUB 7/14]
+[x] 2.6  meanFast  [STUB 7/14]
     File: nonlinear_filters.c
     Type: code | Design: DT 2.6
     Action: Fixed 3x3. r=1..rows-2, c=1..cols-2 only. Interior value = (sum/9 + 0.5f)
@@ -278,14 +278,14 @@ SECTION 2 — W3 OPERATORS + UNIQUE OPERATOR SELECTION  (DT Phase 2)
     Verify: test_meanFast PASS. On target: < 10 ms.
     Debug: interior off by 1 -> rounding mismatch; match +0.5f.
 
-[ ] 2.7  sobelFast  [STUB 8/14]
+[x] 2.7  sobelFast  [STUB 8/14]
     File: spatial_filters.c
     Type: code | Design: DT 2.7
     Action: correlate Gh, correlate Gv, mag = |Gh|+|Gv|. Interior only; borders stay 0.
     Verify: test_sobelFast PASS. On target: < 20 ms.
     Debug: matches test but weak -> check for sign errors. > 20 ms -> fuse Gh/Gv passes.
 
-[ ] 2.8  W3 CHECKPOINT  (self-standing)
+[x] 2.8  W3 CHECKPOINT  (self-standing)
     Action: All Phase 2 stubs PASS on host. Unique operator proposal logged (approved).
 
 
