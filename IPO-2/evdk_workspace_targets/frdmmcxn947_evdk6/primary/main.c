@@ -525,8 +525,8 @@ int main(void)
     // EVDK_ExampleWebcamBgr888();
     // EVDK_ExampleWebcamBgr888TestPattern();
     // EVDK_ExampleWebcamUint8();
-    // EVDK_ExampleTemplate();
-     EVDK_ExampleDualcore();
+     EVDK_ExampleTemplate();
+    // EVDK_ExampleDualcore();
     // EVDK_FinalAssignment();
 
     // $$ main_extra_function_calls >
@@ -1080,7 +1080,7 @@ void EVDK_ExampleTemplate(void)
         PRINTF("uyvy_C: %04d us | uyvy_ASM: %04d us | ", c_end - c_start, asm_end - asm_start);
         // [DEVTRACKER 1.5] END
         */
-
+       /*
         // [DEVTRACKER 1.7] START - Test scaleFast speed
         // 1. Time standard C scale()
         uint32_t scale_c_start = CTIMER_GetTimerCountValue(CTIMER0);
@@ -1094,7 +1094,36 @@ void EVDK_ExampleTemplate(void)
 
         PRINTF("scale_C: %04d us | scaleFast: %04d us | ", scale_c_end - scale_c_start, scale_fast_end - scale_fast_start);
         // [DEVTRACKER 1.7] END
+        */
 
+        // [DEVTRACKER 2.5] START - Test convolveFast speed
+        image_t *src_int16 = newInt16Image(EVDK_WIDTH, EVDK_HEIGHT);
+        image_t *dst_int16 = newInt16Image(EVDK_WIDTH, EVDK_HEIGHT);
+        image_t *msk = newInt16Image(3, 3);
+
+        // 3x3 Laplacian edge-detection mask
+        setInt16Pixel(msk, 0, 0, 0);  setInt16Pixel(msk, 1, 0, -1); setInt16Pixel(msk, 2, 0, 0);
+        setInt16Pixel(msk, 0, 1, -1); setInt16Pixel(msk, 1, 1, 4);  setInt16Pixel(msk, 2, 1, -1);
+        setInt16Pixel(msk, 0, 2, 0);  setInt16Pixel(msk, 1, 2, -1); setInt16Pixel(msk, 2, 2, 0);
+
+        convertUyvyToInt16(cam, src_int16);
+
+        uint32_t us3 = CTIMER_GetTimerCountValue(CTIMER0);
+        convolveFast(src_int16, dst_int16, msk);
+        uint32_t us4 = CTIMER_GetTimerCountValue(CTIMER0);
+
+        PRINTF("convolveFast: %04d us | ", us4-us3);
+
+        // Scale the Int16 result back to Uint8 so we can see the edges on the LCD/USB
+        scaleInt16ToUint8(dst_int16, dst);
+
+        // Free the temporary images to prevent heap exhaustion
+        deleteInt16Image(src_int16);
+        deleteInt16Image(dst_int16);
+        deleteInt16Image(msk);
+        // [DEVTRACKER 2.5] END
+
+        // Convert uint8_pixel_t image to bgr888_pixel_t image for USB
         convertUint8ToBgr888(dst, usb);
 
         // ---------------------------------------------------------------------

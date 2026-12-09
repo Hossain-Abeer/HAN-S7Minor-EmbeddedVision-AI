@@ -1970,11 +1970,38 @@ void convolve(const image_t *src, const image_t *dst, const image_t *msk)
  */
 void convolveFast(const image_t *src, const image_t *dst, const image_t *msk)
 {
-    // $$ convolveFast >
-    // Remove this block when implementation starts
+        // $$ convolveFast >
+    // [DEVTRACKER 2.5] START - convolveFast
+    int16_t *src_data = (int16_t *)src->data;
+    int16_t *dst_data = (int16_t *)dst->data;
+    int16_t *msk_data = (int16_t *)msk->data; // 3x3 mask
+    int32_t cols = src->cols;
+    int32_t rows = src->rows;
 
-    // TODO: convolveFast
+    // Process Interior only (No bounds checks, fully unrolled)
+    // Note: Border pixels are ignored per the function contract
+    for (int32_t r = 1; r < rows - 1; r++) {
+        for (int32_t c = 1; c < cols - 1; c++) {
+            int32_t idx = r * cols + c;
+            int32_t sum = 0;
+            
+            // Mask is flipped (8 -> 0) for true convolution
+            sum += src_data[idx - cols - 1] * msk_data[8]; 
+            sum += src_data[idx - cols]     * msk_data[7];
+            sum += src_data[idx - cols + 1] * msk_data[6];
+            sum += src_data[idx - 1]        * msk_data[5];
+            sum += src_data[idx]            * msk_data[4];
+            sum += src_data[idx + 1]        * msk_data[3];
+            sum += src_data[idx + cols - 1] * msk_data[2];
+            sum += src_data[idx + cols]     * msk_data[1];
+            sum += src_data[idx + cols + 1] * msk_data[0];
 
+            if (sum > 32767) sum = 32767;
+            if (sum < -32768) sum = -32768;
+            dst_data[idx] = (int16_t)sum;
+        }
+    }
+    // [DEVTRACKER 2.5] END
     // < convolveFast $$
 }
 
