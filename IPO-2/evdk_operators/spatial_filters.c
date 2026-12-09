@@ -362,10 +362,44 @@ void sobel(const image_t *src, const image_t *mag, const image_t *dir)
  */
 void sobelFast(const image_t *src, const image_t *mag)
 {
-    // $$ sobelFast >
-    // Remove this block when implementation starts
+        // $$ sobelFast >
+    // [DEVTRACKER 2.7] START - sobelFast
+    int16_t *src_data = (int16_t *)src->data;
+    int16_t *mag_data = (int16_t *)mag->data;
+    int32_t cols = src->cols;
+    int32_t rows = src->rows;
 
-    // TODO: sobelFast
+    // Process interior only (borders remain 0)
+    for (int32_t r = 1; r < rows - 1; r++) {
+        for (int32_t c = 1; c < cols - 1; c++) {
+            int32_t idx = r * cols + c;
+            int32_t gh = 0, gv = 0;
 
+            // Gh mask: [-1 -2 -1; 0 0 0; 1 2 1] (Correlation, no flip)
+            gh += src_data[idx - cols - 1] * -1;
+            gh += src_data[idx - cols]     * -2;
+            gh += src_data[idx - cols + 1] * -1;
+            gh += src_data[idx + cols - 1] *  1;
+            gh += src_data[idx + cols]     *  2;
+            gh += src_data[idx + cols + 1] *  1;
+
+            // Gv mask: [-1 0 1; -2 0 2; -1 0 1] (Correlation, no flip)
+            gv += src_data[idx - cols - 1] * -1;
+            gv += src_data[idx - cols + 1] *  1;
+            gv += src_data[idx - 1]        * -2;
+            gv += src_data[idx + 1]        *  2;
+            gv += src_data[idx + cols - 1] * -1;
+            gv += src_data[idx + cols + 1] *  1;
+
+            // Magnitude = |Gh| + |Gv|
+            if (gh < 0) gh = -gh;
+            if (gv < 0) gv = -gv;
+            int32_t sum = gh + gv;
+
+            if (sum > 32767) sum = 32767;
+            mag_data[idx] = (int16_t)sum;
+        }
+    }
+    // [DEVTRACKER 2.7] END
     // < sobelFast $$
 }

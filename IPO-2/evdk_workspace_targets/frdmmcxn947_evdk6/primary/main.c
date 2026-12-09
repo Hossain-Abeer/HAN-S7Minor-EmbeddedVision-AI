@@ -1096,6 +1096,7 @@ void EVDK_ExampleTemplate(void)
         // [DEVTRACKER 1.7] END
         */
 
+        /*
         // [DEVTRACKER 2.5] START - Test convolveFast speed
         image_t *src_int16 = newInt16Image(EVDK_WIDTH, EVDK_HEIGHT);
         image_t *dst_int16 = newInt16Image(EVDK_WIDTH, EVDK_HEIGHT);
@@ -1122,9 +1123,10 @@ void EVDK_ExampleTemplate(void)
         deleteInt16Image(dst_int16);
         deleteInt16Image(msk);
         // [DEVTRACKER 2.5] END
+        */
 
 
-
+        /*
         // [DEVTRACKER 2.6] START - Test meanFast speed
         uint32_t mean_start = CTIMER_GetTimerCountValue(CTIMER0);
         meanFast(src, dst);
@@ -1132,7 +1134,28 @@ void EVDK_ExampleTemplate(void)
 
         PRINTF("meanFast: %04d us | ", mean_end - mean_start);
         // [DEVTRACKER 2.6] END
+        */
+
+        // [DEVTRACKER 2.7] START - Test sobelFast speed
+        // Allocate int16 images for Sobel (src is already converted to int16 in previous steps)
+        image_t *src_int16 = newInt16Image(EVDK_WIDTH, EVDK_HEIGHT);
+        image_t *mag_int16 = newInt16Image(EVDK_WIDTH, EVDK_HEIGHT);
         
+        convertUyvyToInt16(cam, src_int16);
+
+        uint32_t sobel_start = CTIMER_GetTimerCountValue(CTIMER0);
+        sobelFast(src_int16, mag_int16);
+        uint32_t sobel_end = CTIMER_GetTimerCountValue(CTIMER0);
+
+        PRINTF("sobelFast: %04d us | ", sobel_end - sobel_start);
+
+        // Visualize the edges
+        scaleInt16ToUint8(mag_int16, dst);
+
+        deleteInt16Image(src_int16);
+        deleteInt16Image(mag_int16);
+        // [DEVTRACKER 2.7] END
+
 
         // Convert uint8_pixel_t image to bgr888_pixel_t image for USB
         convertUint8ToBgr888(dst, usb);

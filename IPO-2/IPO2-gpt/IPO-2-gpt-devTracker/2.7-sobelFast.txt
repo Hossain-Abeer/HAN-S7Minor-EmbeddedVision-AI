@@ -1,0 +1,240 @@
+================================================================================
+DEVTRACKER 2.7 — SOBELFAST  (RESULT: PASS)
+================================================================================
+Date: 2026-12-09
+Design ref: DT 2.7
+Depends on: 1.7 (Release build), 2.6 (meanFast)
+Logs:
+  - log-devtracker-2.7-host.txt  (Host unit test PASS)
+  - log-devtracker-2.7-build.txt  (Target build)
+  - log-devtracker-2.7-flash.txt  (J-Link flash)
+  - log-devtracker-2.7-serial.txt (Target timing results)
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 2.7 tests and why
+--------------------------------------------------------------------------------
+
+Sobel edge detection finds the strength of edges by calculating the gradient 
+magnitude (`|Gh| + |Gv|`). The reference `sobel` function is extremely slow 
+(~72 ms) because it calls `correlate` twice (allocating two temporary int16 
+images), and computes `atanf` for the direction (which we don't need).
+
+`sobelFast` is the optimized version:
+1. Hardcodes the Sobel Gh and Gv masks directly into the loop.
+2. Uses correlation (no mask flip) as required for Sobel edge detection.
+3. Skips the borders entirely (leaving them 0) to avoid bounds checking.
+4. Omits the direction calculation, saving massive FPU overhead.
+
+The goal is to hit the `< 20 ms` target on the MCU.
+
+Prerequisites:
+- [x] 1.7 (Release build, J-Link flashing).
+- [x] 2.6 (meanFast).
+- [x] Host test environment.
+
+--------------------------------------------------------------------------------
+2. CODEBLOCKS — Files Modified
+--------------------------------------------------------------------------------
+
+File A: D:\HAN\IPO-2\evdk_operators\spatial_filters.c
+Modified: Replaced the `sobelFast` stub with the unrolled interior-only loop.
+
+    // $$ sobelFast >
+    // [DEVTRACKER 2.7] START - sobelFast
+    int16_t *src_data = (int16_t *)src->data;
+    int16_t *mag_data = (int16_t *)mag->data;
+    int32_t cols = src->cols;
+    int32_t rows = src->rows;
+
+    // Process interior only (borders remain 0)
+    for (int32_t r = 1; r < rows - 1; r++) {
+        for (int32_t c = 1; c < cols - 1; c++) {
+            int32_t idx = r * cols + c;
+            int32_t gh = 0, gv = 0;
+
+            // Gh mask: [-1 -2 -1; 0 0 0; 1 2 1] (Correlation, no flip)
+            gh += src_data[idx - cols - 1] * -1;
+            gh += src_data[idx - cols]     * -2;
+            gh += src_data[idx - cols + 1] * -1;
+            gh += src_data[idx + cols - 1] *  1;
+            gh += src_data[idx + cols]     *  2;
+            gh += src_data[idx + cols + 1] *  1;
+
+            // Gv mask: [-1 0 1; -2 0 2; -1 0 1] (Correlation, no flip)
+            gv += src_data[idx - cols - 1] * -1;
+            gv += src_data[idx - cols + 1] *  1;
+            gv += src_data[idx - 1]        * -2;
+            gv += src_data[idx + 1]        *  2;
+            gv += src_data[idx + cols - 1] * -1;
+            gv += src_data[idx + cols + 1] *  1;
+
+            // Magnitude = |Gh| + |Gv|
+            if (gh < 0) gh = -gh;
+            if (gv < 0) gv = -gv;
+            int32_t sum = gh + gv;
+
+            if (sum > 32767) sum = 32767;
+            mag_data[idx] = (int16_t)sum;
+        }
+    }
+    // [DEVTRACKER 2.7] END
+    // < sobelFast $$
+
+File B: D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6\primary\main.c
+Modified: Fully commented out the 2.5 and 2.6 blocks to preserve logbook 
+history, and added the 2.7 block.
+
+        /*
+        // [DEVTRACKER 2.5] START - Test convolveFast speed (KEPT FOR LOGBOOK)
+        ... (all code here commented out)
+        // [DEVTRACKER 2.5] END
+        */
+
+        /*
+        // [DEVTRACKER 2.6] START - Test meanFast speed (KEPT FOR LOGBOOK)
+        ... (all code here commented out)
+        // [DEVTRACKER 2.6] END
+        */
+
+        // [DEVTRACKER 2.7] START - Test sobelFast speed
+        image_t *src_int16 = newInt16Image(EVDK_WIDTH, EVDK_HEIGHT);
+        image_t *mag_int16 = newInt16Image(EVDK_WIDTH, EVDK_HEIGHT);
+        
+        convertUyvyToInt16(cam, src_int16);
+
+        uint32_t sobel_start = CTIMER_GetTimerCountValue(CTIMER0);
+        sobelFast(src_int16, mag_int16);
+        uint32_t sobel_end = CTIMER_GetTimerCountValue(CTIMER0);
+
+        PRINTF("sobelFast: %04d us | ", sobel_end - sobel_start);
+
+        // Visualize the edges
+        scaleInt16ToUint8(mag_int16, dst);
+
+        deleteInt16Image(src_int16);
+        deleteInt16Image(mag_int16);
+        // [DEVTRACKER 2.7] END
+
+--------------------------------------------------------------------------------
+3. ATTEMPT SEQUENCE (THE MAIN.C FIX)
+--------------------------------------------------------------------------------
+
+- Attempt 1: Initial Target Build
+  - Action: Added 2.7 block but forgot to comment out the entire 2.5 block.
+  - Build Result: FAILED. `error: redefinition of 'src_int16'`. C does not allow 
+    declaring the same variable twice in the same scope.
+
+- Attempt 2: The Fix
+  - Action: Wrapped the entire 2.5 block in `/* ... */`. 
+  - Build Result: PASS. Both primary and secondary compiled. Flashed successfully.
+
+--------------------------------------------------------------------------------
+4. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+4.1 — Host Test
+    cd "D:\HAN\IPO-2\evdk_workspace_apps\evdk_unit_test\build"
+    cmake --build .
+    .\evdk_unit_test.exe
+
+4.2 — Target Build & Flash
+    cd "D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6"
+    cmake --build release
+    & "C:\dev\SEGGER\JLink_V1010\JLink.exe" -autoconnect 1 -device MCXN947 `
+      -if swd -speed 10000 -commandfile "D:\HAN\IPO-2\flash.jlink"
+
+4.3 — Serial Capture
+    $port = New-Object System.IO.Ports.SerialPort COM4,115200,None,8,one
+    $port.Open()
+    # ... capture for 3 seconds ...
+
+--------------------------------------------------------------------------------
+5. LOG SNIPPETS & INTERPRETATION
+--------------------------------------------------------------------------------
+
+5.1 — Host Test Success (log-devtracker-2.7-host.txt)
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:151:test_sobelFast:PASS
+    Interpretation: The magnitude logic and 3x3 correlation exactly match the 
+    reference implementation on the interior. Failures dropped to 6.
+
+5.2 — Target Timing (log-devtracker-2.7-serial.txt)
+    34 ms | sobelFast: 5509 us | total: 17719 us
+    Interpretation: 
+    - `sobelFast`: 5509 us (5.5 ms).
+    - Target: < 20 ms. PASS.
+    - It is faster than `convolveFast` (6.75 ms) despite doing *twice* the math 
+      (two masks instead of one). Why? Because `convolveFast` was calculating 
+      `int16_t * int16_t` (which compiles to multiple instructions), whereas 
+      `sobelFast` calculates `int16_t * -1`, `int16_t * -2`, which the compiler 
+      optimizes into simple bit-shifts (`LSL`) and negations (`NEG`). Also, we 
+      skip the clipping branch for the negative masks.
+
+5.3 — The Visual Differences (The User's Question)
+    - 2.5 (Laplacian ConvolveFast): Uses the mask `[0, -1, 0; -1, 4, -1; 0, -1, 0]`. 
+      The sum of this mask is `0`. When `scaleInt16ToUint8` normalizes the image, 
+      pixels with no edges evaluate to `0` (the minimum), which maps to `0` or 
+      `128` depending on the exact implementation. It produces a "relief" or 
+      embossed grey look.
+    - 2.6 (MeanFast): A blurring filter. It removes high frequencies. The image 
+      snapped was just a smoothed, blurry hand.
+    - 2.7 (SobelFast): Uses first derivatives. Flat areas have a gradient of `0`. 
+      Edges have high gradients. Because we take the absolute value (`|Gh|+|Gv|`), 
+      the minimum output is `0` (black) and edges map to `255` (white). This 
+      produces the striking black-background/white-edges image you see.
+
+--------------------------------------------------------------------------------
+6. TEACHING — concepts used in this subsection
+--------------------------------------------------------------------------------
+
+6.1 — Correlation vs. Convolution
+  Convolution flips the mask 180 degrees; Correlation does not. 
+  For Sobel, the masks are anti-symmetric (`-1, 0, 1` vs `1, 0, -1`). If you 
+  convolve with Gh, you get the exact same magnitude as correlating with Gh 
+  (just a sign flip, which disappears when we take the absolute value). The 
+  reference `sobel` function uses `correlate`. We do the same.
+
+6.2 — Magnitude Approximation
+  The mathematically exact gradient magnitude is `sqrt(Gh^2 + Gv^2)`. 
+  However, `sqrt` is expensive. We use the approximation `|Gh| + |Gv|`. 
+  For a 45-degree edge, this approximation overestimates by ~8%. But it saves 
+  hundreds of CPU cycles per pixel.
+
+6.3 — Compiler Strength Reduction
+  Writing `src_data[...] * -2` is faster than `src_data[...] * msk[...]` because 
+  the compiler sees the literal `-2` and replaces the multiplication with a 
+  left-shift (`LSL #1`) and a negation. This is called "strength reduction".
+
+--------------------------------------------------------------------------------
+7. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  Host test passes                         | log-devtracker-2.7-host.txt      | PASS
+  Target build compiles                    | log-devtracker-2.7-build.txt     | PASS
+  Target flash successful                  | log-devtracker-2.7-flash.txt     | PASS
+  Performance < 20 ms                      | 5509 us in serial log            | PASS
+  Visual output correct                    | Black background, white edges    | PASS
+
+Verdict: PASS. 2.7 is complete.
+
+--------------------------------------------------------------------------------
+8. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-09 | 2.7 sobelFast | PASS | Implemented optimized 3x3 Sobel using 
+unrolled raw pointers, correlation (no flip), and interior-only loops. Host 
+test passed. Verified on target: sobelFast took 5.5 ms (target < 20 ms). 
+Explained visual differences between Laplacian (grey embossed), Mean (blurry), 
+and Sobel (black/white edges). | AI: Used for compiler strength-reduction 
+explanation and magnitude approximation logic.
+
+--------------------------------------------------------------------------------
+9. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- Section 3 (W4-W5 Operators): All 14 graded stubs are now complete on the host! 
+  We will proceed to 3.1 (threshold2Means) to begin the segmentation phase.
+
+================================================================================
+END OF 2.7 WRITEUP
+================================================================================
