@@ -1158,6 +1158,7 @@ void EVDK_ExampleTemplate(void)
         // [DEVTRACKER 2.7] END
         */
 
+        /*
         // [DEVTRACKER 3.1] START - Test threshold2Means speed & visual
         uint32_t thresh_start = CTIMER_GetTimerCountValue(CTIMER0);
         threshold2Means(src, dst, BRIGHTNESS_DARK);
@@ -1172,6 +1173,21 @@ void EVDK_ExampleTemplate(void)
         scaleFast(thresh_img, dst);
         deleteUint8Image(thresh_img);
         // [DEVTRACKER 3.1] END
+        */
+
+        // [DEVTRACKER 3.2] START - Test thresholdOtsu speed & visual
+        uint32_t otsu_start = CTIMER_GetTimerCountValue(CTIMER0);
+        thresholdOtsu(src, dst, BRIGHTNESS_DARK);
+        uint32_t otsu_end = CTIMER_GetTimerCountValue(CTIMER0);
+        
+        PRINTF("thresholdOtsu: %04d us | ", otsu_end - otsu_start);
+        
+        // Stretch the binary output (0/1) to 0/255 for visualization
+        image_t *otsu_img = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+        copyUint8Image(dst, otsu_img);
+        scaleFast(otsu_img, dst);
+        deleteUint8Image(otsu_img);
+        // [DEVTRACKER 3.2] END
 
 
         // Convert uint8_pixel_t image to bgr888_pixel_t image for USB

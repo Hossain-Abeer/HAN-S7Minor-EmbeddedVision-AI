@@ -276,11 +276,63 @@ void threshold2Means(const image_t *src, const image_t *dst, const eBrightness b
  */
 void thresholdOtsu(const image_t *src, const image_t *dst, const eBrightness b)
 {
-    // $$ thresholdOtsu >
-    // Remove this block when implementation starts
-
-    // TODO: thresholdOtsu
-
+        // $$ thresholdOtsu >
+    // [DEVTRACKER 3.2] START - thresholdOtsu
+    uint32_t hist[256] = {0};
+    histogram(src, hist);
+    
+    uint32_t total_pixels = src->cols * src->rows;
+    uint64_t sum_total = 0;
+    for (int i = 0; i < 256; i++) {
+        sum_total += (uint64_t)i * hist[i];
+    }
+    
+    uint64_t best_bcv = 0;
+    int32_t best_T = 0;
+    
+    uint32_t n_left = 0;
+    uint64_t sum_left = 0;
+    
+    // Loop all possible thresholds from 0 to 255
+    for (int T = 0; T < 256; T++) {
+        n_left += hist[T];
+        sum_left += (uint64_t)T * hist[T];
+        
+        uint32_t n_right = total_pixels - n_left;
+        uint64_t sum_right = sum_total - sum_left;
+        
+        // Skip if a cluster is empty
+        if (n_left == 0 || n_right == 0) continue;
+        
+        // Calculate means using FLOAT (as expected by the reference)
+        double mean_left = (double)sum_left / (double)n_left;
+        double mean_right = (double)sum_right / (double)n_right;
+        
+        // Calculate Between-Class Variance
+        double diff = mean_left - mean_right;
+        uint64_t bcv = (uint64_t)((double)n_left * (double)n_right * diff * diff);
+        
+        // Update if greater or equal (last max wins)
+        if (bcv >= best_bcv) {
+            best_bcv = bcv;
+            best_T = T;
+        }
+    }
+    
+    // Apply the threshold
+    uint8_t *src_data = (uint8_t *)src->data;
+    uint8_t *dst_data = (uint8_t *)dst->data;
+    
+    if ((int)b == (int)BRIGHTNESS_DARK) {
+        for (uint32_t i = 0; i < total_pixels; i++) {
+            dst_data[i] = (src_data[i] <= best_T) ? 1 : 0;
+        }
+    } else {
+        for (uint32_t i = 0; i < total_pixels; i++) {
+            dst_data[i] = (src_data[i] >= best_T) ? 1 : 0;
+        }
+    }
+    // [DEVTRACKER 3.2] END
     // < thresholdOtsu $$
 }
 
