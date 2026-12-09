@@ -1136,6 +1136,7 @@ void EVDK_ExampleTemplate(void)
         // [DEVTRACKER 2.6] END
         */
 
+        /*
         // [DEVTRACKER 2.7] START - Test sobelFast speed
         // Allocate int16 images for Sobel (src is already converted to int16 in previous steps)
         image_t *src_int16 = newInt16Image(EVDK_WIDTH, EVDK_HEIGHT);
@@ -1155,6 +1156,22 @@ void EVDK_ExampleTemplate(void)
         deleteInt16Image(src_int16);
         deleteInt16Image(mag_int16);
         // [DEVTRACKER 2.7] END
+        */
+
+        // [DEVTRACKER 3.1] START - Test threshold2Means speed & visual
+        uint32_t thresh_start = CTIMER_GetTimerCountValue(CTIMER0);
+        threshold2Means(src, dst, BRIGHTNESS_DARK);
+        uint32_t thresh_end = CTIMER_GetTimerCountValue(CTIMER0);
+        
+        PRINTF("threshold2Means: %04d us | ", thresh_end - thresh_start);
+        
+        // The output is binary (0 or 1), which will look almost entirely black on screen.
+        // We apply scaleFast to stretch the binary output to 0/255 for visualization.
+        image_t *thresh_img = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+        copyUint8Image(dst, thresh_img);
+        scaleFast(thresh_img, dst);
+        deleteUint8Image(thresh_img);
+        // [DEVTRACKER 3.1] END
 
 
         // Convert uint8_pixel_t image to bgr888_pixel_t image for USB

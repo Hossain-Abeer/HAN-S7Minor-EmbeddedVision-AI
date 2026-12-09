@@ -182,10 +182,79 @@ void thresholdOptimum(const image_t *src, const image_t *dst, const eBrightness 
 void threshold2Means(const image_t *src, const image_t *dst, const eBrightness b)
 {
     // $$ threshold2Means >
-    // Remove this block when implementation starts
-
-    // TODO: threshold2Means
-
+    // [DEVTRACKER 3.1] START - threshold2Means
+    uint32_t hist[256] = {0};
+    histogram(src, hist); 
+    
+    uint32_t total_pixels = src->cols * src->rows;
+    uint32_t min_val = 255, max_val = 0;
+    
+    // Find image min/max to pick a sensible starting T
+    for (int i = 0; i < 256; i++) {
+        if (hist[i] > 0) {
+            if (min_val == 255) min_val = i;
+            max_val = i;
+        }
+    }
+    
+    int32_t T = (min_val + max_val) / 2; // Start T in the middle of the active data
+    int32_t T_new = T;
+    
+    if (min_val == max_val) {
+        // Flat image edge case
+        uint8_t val = ((int)b == (int)BRIGHTNESS_DARK) ? 1 : 0;
+        for(uint32_t i=0; i<total_pixels; i++) ((uint8_t*)dst->data)[i] = val;
+        return;
+    }
+    
+    // Iterate until convergence
+    while (1) {
+        uint32_t n_left = 0, n_right = 0;
+        uint64_t sum_left = 0, sum_right = 0;
+        
+        // Sum left side (0 to T)
+        for (int i = 0; i <= T; i++) {
+            n_left += hist[i];
+            sum_left += (uint64_t)i * hist[i];
+        }
+        // Sum right side (T+1 to 255)
+        for (int i = T + 1; i < 256; i++) {
+            n_right += hist[i];
+            sum_right += (uint64_t)i * hist[i];
+        }
+        
+        // Calculate means
+        float mean_left = (n_left > 0) ? (float)sum_left / n_left : 0.0f;
+        float mean_right = (n_right > 0) ? (float)sum_right / n_right : 0.0f;
+        
+        // Handle empty clusters
+        if (n_left == 0) mean_left = mean_right;
+        if (n_right == 0) mean_right = mean_left;
+        
+        // Calculate new threshold with ROUNDING (+0.5f)
+        T_new = (int32_t)((mean_left + mean_right) / 2.0f + 0.5f);
+        
+        if (T_new == T) {
+            break; // Converged
+        }
+        T = T_new;
+    }
+    
+    // Apply the threshold based on brightness
+    uint8_t *src_data = (uint8_t *)src->data;
+    uint8_t *dst_data = (uint8_t *)dst->data;
+    
+    if ((int)b == (int)BRIGHTNESS_DARK) {
+        for (uint32_t i = 0; i < total_pixels; i++) {
+            dst_data[i] = (src_data[i] <= T) ? 1 : 0;
+        }
+    } else {
+        for (uint32_t i = 0; i < total_pixels; i++) {
+            // Change > to >=
+            dst_data[i] = (src_data[i] >= T) ? 1 : 0;
+        }
+    }
+    // [DEVTRACKER 3.1] END
     // < threshold2Means $$
 }
 

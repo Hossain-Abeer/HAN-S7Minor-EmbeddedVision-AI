@@ -293,7 +293,7 @@ SECTION 2 — W3 OPERATORS + UNIQUE OPERATOR SELECTION  (DT Phase 2)
 SECTION 3 — W4–W5 OPERATORS  (DT Phase 3)
 ================================================================================
 
-[ ] 3.1  threshold2Means  [STUB 9/14]
+[x] 3.1  threshold2Means  [STUB 9/14]
     File: segmentation.c
     Type: code | Design: DT 3.1
     Action: Histogram once. Iterate T starting 128; loop: mean_left, mean_right,

@@ -129,7 +129,7 @@ i don't understand it. and for you need to interpret the output & teach me about
 
 
 [0.7]
-if valid, sufficient discussion. do the txt writeup of all that's being discussed about & related to the subsection, including whichever or all is appropriate - briefing about the subsec and prerequisits, CLI commands executed/used, relevant codeblocks, tiny snippets from log to justify the conclusion, interpretation of output that earned validation, everything you taught. if not valid, prompt for data.
+if valid, sufficient discussion. do the txt writeup of all that's being discussed about & related to the subsection, including whichever or all is appropriate - briefing about the subsec and prerequisits, CLI commands executed/used, relevant codeblocks, tiny snippets from log to justify the conclusion, interpretation of output that earned validation, everything you taught. also include how this subsec made a difference/contribution to the pipeline, differing it from a few previous subsecs. if not valid, prompt for data.
 
 
 
