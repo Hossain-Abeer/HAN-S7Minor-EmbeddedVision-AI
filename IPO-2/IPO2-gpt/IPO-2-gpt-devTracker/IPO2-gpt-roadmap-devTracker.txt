@@ -301,7 +301,7 @@ SECTION 3 — W4–W5 OPERATORS  (DT Phase 3)
     Verify: test_threshold2Means PASS (8 cases). On target: verify cloth/object split.
     Debug: 1 off -> check inclusive vs exclusive. Non-terminate -> cap iterations at 32.
 
-[ ] 3.2  thresholdOtsu  [STUB 10/14]
+[x] 3.2  thresholdOtsu  [STUB 10/14]
     File: segmentation.c
     Type: code | Design: DT 3.2
     Action: Histogram once. N_total, S_total constants. Loop T 0..255. Maintain n_left,
@@ -310,7 +310,7 @@ SECTION 3 — W4–W5 OPERATORS  (DT Phase 3)
     Verify: test_thresholdOtsu PASS. On target: < ~0.5 ms.
     Debug: differs from 2Means on 8x8 fixture (T=110 vs T=115) -> expected.
 
-[ ] 3.3  removeBorderBlobsTwoPass  [STUB 11/14]
+[x] 3.3  removeBorderBlobsTwoPass  [STUB 11/14]
     File: morphological_filters.c
     Type: code | Design: DT 3.3
     Action: 7 steps per slides W5: LUT setup, mark borders, Pass1 (label), record
@@ -318,14 +318,14 @@ SECTION 3 — W4–W5 OPERATORS  (DT Phase 3)
     Verify: test_removeBorderBlobsTwoPass PASS. On target: < 5 ms at QQVGA.
     Debug: label mismatch -> confirm reserved labels and border-mark step order.
 
-[ ] 3.4  fillHolesTwoPass  [STUB 12/14]
+[x] 3.4  fillHolesTwoPass  [STUB 12/14]
     File: morphological_filters.c
     Type: code | Design: DT 3.4
     Action: Same 7 steps but swapping object <-> background semantics.
     Verify: test_fillHolesTwoPass PASS. On target: < 5 ms at QQVGA.
     Debug: holes remain -> forgot to invert fill logic in pass 2.
 
-[ ] 3.5  W4/W5 CHECKPOINT  (self-standing)
+[x] 3.5  W4/W5 CHECKPOINT  (self-standing)
     Action: All Phase 3 stubs PASS. Both segmentation methods produce sensible outputs.
 
 
