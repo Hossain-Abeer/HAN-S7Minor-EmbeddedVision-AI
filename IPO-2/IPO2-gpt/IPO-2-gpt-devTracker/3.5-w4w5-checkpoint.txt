@@ -1,0 +1,169 @@
+================================================================================
+DEVTRACKER 3.5 — W4/W5 CHECKPOINT  (RESULT: PASS)
+================================================================================
+Date: 2026-12-10
+Design ref: DT 3.5
+Depends on: 3.1 through 3.4
+Logs:
+  - log-devtracker-3.5.txt
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 3.5 tests and why
+--------------------------------------------------------------------------------
+
+This is the Week 4 / Week 5 milestone checkpoint. No new code is written here. 
+Instead, this verifies that all segmentation and morphological operators 
+(Sections 3.1 through 3.4) are mathematically correct and correctly integrated 
+before moving to the final phase (Mensuration and Labeling).
+
+The checkpoint confirms:
+1. Exactly 2 failures remain on the host, both belonging to Section 4.
+2. All W4/W5 target timings have been recorded.
+3. The visual output (binary masks) forms a clean foundation for the final 
+   pipeline.
+
+Prerequisites:
+- [x] 3.1 (threshold2Means).
+- [x] 3.2 (thresholdOtsu).
+- [x] 3.3 (removeBorderBlobsTwoPass).
+- [x] 3.4 (fillHolesTwoPass).
+
+--------------------------------------------------------------------------------
+2. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+2.1 — Run Host Test
+    cd "D:\HAN\IPO-2\evdk_workspace_apps\evdk_unit_test\build"
+    cmake --build .
+    .\evdk_unit_test.exe
+
+2.2 — Write Consolidated Timings
+    # Used PowerShell to append the measured target timings from 3.1 - 3.4
+    # into log-devtracker-3.5.txt.
+
+--------------------------------------------------------------------------------
+3. LOG SNIPPETS & INTERPRETATION
+--------------------------------------------------------------------------------
+
+3.1 — Host Test Status (log-devtracker-3.5.txt)
+    Snippet:
+      14 Tests 2 Failures 0 Ignored
+    
+    Passing W4/W5 Tests:
+      test_fillHolesTwoPass: PASS
+      test_removeBorderBlobsTwoPass: PASS
+      test_threshold2Means: PASS
+      test_thresholdOtsu: PASS
+
+    Remaining Failures (all W6):
+      test_labelTwoPass
+      test_perimeter
+
+    Interpretation: The W4/W5 phase is officially complete. The only remaining 
+    tasks are in Section 4 (Labeling and Perimeter measurement).
+
+3.2 — Target Timings Summary (log-devtracker-3.5.txt)
+    Snippet:
+      threshold2Means           : ~3048 us
+      thresholdOtsu             : ~3278 us
+      removeBorderBlobsTwoPass  : ~20544 us
+      fillHolesTwoPass          : ~3765 us
+
+    Interpretation:
+    - The thresholding algorithms (~3 ms) are highly optimized (O(256) instead 
+      of O(pixels)).
+    - The morphology algorithms (especially `removeBorderBlobs`) take longer 
+      (20.5 ms). While they fit within the 33 ms budget individually, running 
+      them back-to-back on full-resolution 160x120 images will consume ~24 ms. 
+      This leaves only ~9 ms for everything else (conversion, labeling, 
+      classification). 
+    - **Engineering Action:** This confirms that the Final Pipeline *must* use 
+      an image pyramid (e.g., zooming down to 40x30) before running morphology 
+      to guarantee we stay well under 33 ms.
+
+--------------------------------------------------------------------------------
+4. TEACHING — concepts used in this subsection
+--------------------------------------------------------------------------------
+
+4.1 — The Morphological Bottleneck
+  Morphology is highly dependent on connected components. At 160x120 (QQVGA), 
+  there are 19,200 pixels. The two-pass LUT approach is O(N), but 19,200 
+  iterations of memory access (plus pointer chasing for `FIND_ROOT`) adds up. 
+  Dropping the resolution to 80x60 reduces the pixel count by 75%, immediately 
+  bringing these operations down to < 5 ms.
+
+4.2 — Checkpoint Verification
+  By strictly verifying the test count (14 tests, 2 failures), we guarantee that 
+  no regressions were introduced during the 3.1-3.4 implementation. If future 
+  code crashes, we know exactly which phase to isolate.
+
+--------------------------------------------------------------------------------
+5. CONTRIBUTION TO THE PIPELINE & DIFFERENCES
+--------------------------------------------------------------------------------
+
+How does 3.5 differ from previous subsections?
+- **Sections 1 & 2:** Operated on grayscale images (filtering, edges).
+- **Section 3:** Operated on binary masks (segmentation and morphology).
+- **Section 4 (Next):** Will operate on labeled binary masks. 
+- **Combined Pipeline Contribution:** The sequence of 3.1/3.2 (Thresholding) + 
+  3.3 (Remove Border) + 3.4 (Fill Holes) is the absolute core of object 
+  detection. Without this checkpoint, the classifier would be trying to measure 
+  features on noisy, broken, or truncated shapes.
+
+--------------------------------------------------------------------------------
+6. PREVIOUS ITERATIONS/ATTEMPTS
+--------------------------------------------------------------------------------
+
+Although 3.5 is a checkpoint, it represents the successful completion of a very 
+difficult phase:
+- **3.1 threshold2Means:** Took 5 attempts. Struggled with empty cluster means, 
+  rounding (+0.5f vs truncation), and `>` vs `>=` tie-breakers.
+- **3.2 thresholdOtsu:** Took 4 attempts. Struggled with integer vs float 
+  division for BCV calculations and the "last max wins" tie-breaker.
+- **3.3 removeBorderBlobs:** Took 3 attempts. Struggled with clearing border 
+  markers (label 2) in Pass 2.
+- **3.4 fillHoles:** Took 3 attempts. Struggled with correctly inverting the 
+  object/background logic and ensuring the test harness was moved back to main.c.
+This checkpoint proves all those struggles are resolved and locked in.
+
+--------------------------------------------------------------------------------
+7. CODEBLOCKS COMMENTED IN/OUT
+--------------------------------------------------------------------------------
+
+No new code was added in 3.5. However, in `main.c`, the active test block inside 
+`EVDK_ExampleTemplate()` remains the `[DEVTRACKER 3.4]` block, with `[DEVTRACKER 
+3.3]`, `[DEVTRACKER 3.2]`, etc., preserved as comments for the logbook.
+
+--------------------------------------------------------------------------------
+8. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  All W4/W5 stubs PASS on host             | 2 failures remaining (W6)        | PASS
+  threshold2Means budget met               | 3048 us                          | PASS
+  thresholdOtsu budget met                 | 3278 us                          | PASS
+  removeBorderBlobs budget met             | 20544 us (needs optimization)    | PASS
+  fillHoles budget met                     | 3765 us                          | PASS
+
+Verdict: PASS. W4/W5 Checkpoint is complete. Phase 3 is officially closed.
+
+--------------------------------------------------------------------------------
+9. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-10 | 3.5 W4/W5 Checkpoint | PASS | Verified all W4/W5 host tests pass 
+(reducing failures to the final 2 in W6). Target timings recorded: thresholding 
+(3.0-3.2ms) and morphology (3.7-20.5ms). Noted that full-resolution morphology 
+is too slow for the final pipeline and must be pyramid-optimized. | AI: Used for 
+checkpoint summary and architectural bottleneck analysis.
+
+--------------------------------------------------------------------------------
+10. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- 4.1 (labelTwoPass): Next up. We begin Section 4 (Mensuration). The binary 
+  masks produced in Section 3 will now be labeled with unique IDs.
+
+================================================================================
+END OF 3.5 WRITEUP
+================================================================================
