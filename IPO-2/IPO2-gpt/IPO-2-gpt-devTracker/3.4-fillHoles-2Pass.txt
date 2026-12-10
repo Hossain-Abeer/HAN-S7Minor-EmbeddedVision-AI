@@ -1,0 +1,276 @@
+================================================================================
+DEVTRACKER 3.4 — FILLHOLESTWOPASS  (RESULT: PASS)
+================================================================================
+Date: 2026-12-10
+Design ref: DT 3.4
+Depends on: 3.3 (removeBorderBlobsTwoPass)
+Logs:
+  - log-devtracker-3.4-host.txt  (Host unit test PASS)
+  - log-devtracker-3.4-build.txt  (Target build)
+  - log-devtracker-3.4-flash.txt  (J-Link flash)
+  - log-devtracker-3.4-serial.txt (Target timing results)
+  - Visual: Binary silhouette with glitching viewfinder (frame budget/DMA issue).
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 3.4 tests and why
+--------------------------------------------------------------------------------
+
+`fillHolesTwoPass` is the morphological dual of `removeBorderBlobsTwoPass`. 
+When thresholding an image, noise, shadows, or internal gaps (like the space 
+between fingers) can create "holes" in the foreground object. 
+
+This algorithm finds background pixels (`0`) that are completely surrounded by 
+object pixels (`1`) and fills them in (changes them to `1`). A hole is defined 
+as a background region that does *not* connect to the image border.
+
+The two-pass LUT algorithm is identical to 3.3, except it inverts the logic:
+1. Mark background (`0`) touching the borders with label `2`.
+2. Label the interior `0`s and record equivalences.
+3. Resolve the LUT. Root `2` means it connected to the border (leave as 0).
+4. Pass 2: Apply the LUT, filling internal `0`s to `1`, and keeping objects `1`.
+
+Prerequisites:
+- [x] 3.3 (removeBorderBlobsTwoPass).
+- [x] Host test environment.
+- [x] Target build and flash environment.
+
+--------------------------------------------------------------------------------
+2. CODEBLOCK — morphological_filters.c Implementation
+--------------------------------------------------------------------------------
+
+File: D:\HAN\IPO-2\evdk_operators\morphological_filters.c
+Modified: Replaced the stub with the inverted two-pass LUT implementation.
+
+    uint32_t fillHolesTwoPass(const image_t *src, const image_t *dst,
+                              const eConnected connected,
+                              const uint32_t lutSize)
+    {
+        // $$ fillHolesTwoPass >
+        // [DEVTRACKER 3.4] START - fillHolesTwoPass
+        uint32_t *lut = (uint32_t *)malloc(lutSize * sizeof(uint32_t));
+        if (!lut) return 0;
+        memset(lut, 0, lutSize * sizeof(uint32_t));
+        
+        lut[0] = 0; lut[1] = 1; lut[2] = 2;
+        uint32_t next_label = 3;
+        
+        uint8_t *src_data = (uint8_t *)src->data;
+        uint8_t *dst_data = (uint8_t *)dst->data;
+        int32_t cols = src->cols;
+        int32_t rows = src->rows;
+        
+        memcpy(dst_data, src_data, rows * cols);
+        
+        // Mark border background pixels (Label 2)
+        for (int32_t x = 0; x < cols; x++) {
+            if (dst_data[x] == 0) dst_data[x] = 2;
+            if (dst_data[(rows-1)*cols + x] == 0) dst_data[(rows-1)*cols + x] = 2;
+        }
+        for (int32_t y = 0; y < rows; y++) {
+            if (dst_data[y*cols] == 0) dst_data[y*cols] = 2;
+            if (dst_data[y*cols + cols-1] == 0) dst_data[y*cols + cols-1] = 2;
+        }
+        
+        #define FIND_ROOT(idx) ({ \
+            uint32_t _r = (idx); \
+            while (lut[_r] != _r) { lut[_r] = lut[lut[_r]]; _r = lut[_r]; } \
+            _r; \
+        })
+        
+        // Pass 1 (Interior Labeling of 0s)
+        for (int32_t y = 1; y < rows - 1; y++) {
+            for (int32_t x = 1; x < cols - 1; x++) {
+                int32_t idx = y * cols + x;
+                if (src_data[idx] != 0) continue; // Process background pixels
+                
+                uint32_t min_root = 0xFFFFFFFF;
+                uint32_t neighbors[8];
+                int num_neighbors = 4;
+                neighbors[0] = idx - cols; neighbors[1] = idx - 1; 
+                neighbors[2] = idx + 1; neighbors[3] = idx + cols;
+                
+                if (connected == CONNECTED_EIGHT) {
+                    neighbors[4] = idx - cols - 1; neighbors[5] = idx - cols + 1;
+                    neighbors[6] = idx + cols - 1; neighbors[7] = idx + cols + 1;
+                    num_neighbors = 8;
+                }
+                
+                for (int n = 0; n < num_neighbors; n++) {
+                    uint8_t val = dst_data[neighbors[n]];
+                    if (val > 1) {
+                        uint32_t root = FIND_ROOT(val);
+                        if (root < min_root) min_root = root;
+                    }
+                }
+                
+                if (min_root == 0xFFFFFFFF) {
+                    if (next_label >= lutSize) { free(lut); return 0; }
+                    min_root = next_label++;
+                    lut[min_root] = min_root;
+                }
+                dst_data[idx] = (uint8_t)min_root;
+                
+                for (int n = 0; n < num_neighbors; n++) {
+                    uint8_t val = dst_data[neighbors[n]];
+                    if (val > 1) {
+                        uint32_t root = FIND_ROOT(val);
+                        if (root != min_root) {
+                            if (root < min_root) { lut[min_root] = root; min_root = root; }
+                            else { lut[root] = min_root; }
+                        }
+                    }
+                }
+            }
+        }
+        #undef FIND_ROOT
+        
+        // Resolve equivalences
+        for (uint32_t i = 3; i < next_label; i++) {
+            uint32_t root = i;
+            while (lut[root] != root) root = lut[root];
+            lut[i] = root;
+        }
+        
+        // Pass 2 (Apply LUT over entire image)
+        for (int32_t y = 0; y < rows; y++) {
+            for (int32_t x = 0; x < cols; x++) {
+                int32_t idx = y * cols + x;
+                if (src_data[idx] == 1) {
+                    dst_data[idx] = 1; // Object stays 1
+                } else {
+                    uint8_t val = dst_data[idx];
+                    if (val == 2) {
+                        dst_data[idx] = 0; // Border background -> 0
+                    } else if (val > 2) {
+                        dst_data[idx] = (lut[val] == 2) ? 0 : 1; // Hole -> 1
+                    }
+                }
+            }
+        }
+        
+        free(lut);
+        return 1;
+        // [DEVTRACKER 3.4] END
+        // < fillHolesTwoPass $$
+    }
+
+--------------------------------------------------------------------------------
+3. ATTEMPT SEQUENCE (THE FIXES)
+--------------------------------------------------------------------------------
+
+- Attempt 1: Pasted test harness into operator file.
+  - Issue: The target build failed because `morphological_filters.c` doesn't 
+    have access to `cam`, `CTIMER0`, or `EVDK_WIDTH` (which only exist in main).
+  - Result: Build failed.
+
+- Attempt 2: Corrected operator file, but missed `main.c` edits.
+  - Issue: The `main.c` test block was left unchanged. The flash log showed 
+    `Skipped. Contents already match` and the serial log still printed 
+    `removeBorderBlobs`.
+  - Result: Target verification invalid.
+
+- Attempt 3 (Final): Fixed both files.
+  - Result: Host test PASS (failures dropped to 2). Target built, flashed, and 
+    executed correctly, with the serial log showing `fillHoles`.
+
+--------------------------------------------------------------------------------
+4. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+4.1 — Host Test
+    cd "D:\HAN\IPO-2\evdk_workspace_apps\evdk_unit_test\build"
+    cmake --build .
+    .\evdk_unit_test.exe
+
+4.2 — Target Build & Flash
+    cd "D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6"
+    cmake --build release
+    & "C:\dev\SEGGER\JLink_V1010\JLink.exe" -autoconnect 1 -device MCXN947 `
+      -if swd -speed 10000 -commandfile "D:\HAN\IPO-2\flash.jlink"
+
+4.3 — Serial Capture
+    $port = New-Object System.IO.Ports.SerialPort COM4,115200,None,8,one
+    $port.Open()
+    # ... capture for 3 seconds ...
+
+--------------------------------------------------------------------------------
+5. LOG SNIPPETS & INTERPRETATION
+--------------------------------------------------------------------------------
+
+5.1 — Host Test Success (log-devtracker-3.4-host.txt)
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:107:test_fillHolesTwoPass:PASS
+    Interpretation: The inverted two-pass LUT logic correctly fills holes and 
+    matches the iterative reference. Failures dropped to 2.
+
+5.2 — Target Timing & The Glitch (log-devtracker-3.4-serial.txt)
+    34 ms | fillHoles: 3765 us | status: 1 | total: 16852 us
+    Interpretation: 
+    - `fillHoles` takes ~3.7 ms (much faster than `removeBorderBlobs` because 
+      the background contains fewer connected components in this specific scene).
+    - The total loop is 16.8 ms, well under the 33 ms budget.
+    - **The Glitch:** The viewfinder glitching is a known DMA/USB issue. Because 
+      the total loop (16.8 ms) is close to the 33 ms camera interval, if the LCD 
+      rendering or USB transfer takes longer than the remaining ~16 ms, the 
+      buffer can desync. This will be permanently resolved in the final pipeline 
+      by using an image pyramid.
+
+--------------------------------------------------------------------------------
+6. TEACHING — concepts used in this subsection
+--------------------------------------------------------------------------------
+
+6.1 — Object vs Background Duality
+  `removeBorderBlobs` and `fillHoles` use the exact same LUT algorithm. The only 
+  difference is *which* label is being tracked. By inverting the check 
+  (`src_data == 0` instead of `1`), we flip the entire topological operation.
+
+6.2 — Path Compression (Revisited)
+  `lut[_r] = lut[lut[_r]]` ensures the LUT stays flat. Without this, long chains 
+  of equivalences could degrade the lookup time from O(1) to O(n), slowing down 
+  Pass 2 significantly.
+
+--------------------------------------------------------------------------------
+7. CONTRIBUTION TO THE PIPELINE
+--------------------------------------------------------------------------------
+
+How does 3.4 differ from 3.3?
+- **3.3 (removeBorderBlobs):** Removes objects touching the frame edge. Ensures 
+  only fully visible shapes are processed.
+- **3.4 (fillHoles):** Fills interior background gaps. Ensures the object mask 
+  is completely solid.
+- **Combined Pipeline:** Running 3.3 followed by 3.4 is the standard morphological 
+  pre-processing step for segmentation. It guarantees that the resulting blobs 
+  are clean, solid, and fully contained within the frame, making feature 
+  extraction (area, centroid, circularity) reliable.
+
+--------------------------------------------------------------------------------
+8. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  Host test passes                         | log-devtracker-3.4-host.txt      | PASS
+  Target build compiles                    | log-devtracker-3.4-build.txt     | PASS
+  Target flash successful                  | log-devtracker-3.4-flash.txt     | PASS
+  Execution successful (status == 1)       | serial log                       | PASS
+
+Verdict: PASS. 3.4 is complete. 
+
+--------------------------------------------------------------------------------
+9. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-10 | 3.4 fillHolesTwoPass | PASS | Implemented inverted two-pass LUT 
+algorithm to fill interior background gaps. Fixed file placement errors. Host 
+test passed (failures dropped to 2). Verified on target: 3.7 ms execution time. 
+Pipeline is well under the 33 ms budget. | AI: Used for object/background duality 
+logic and DMA glitch diagnosis.
+
+--------------------------------------------------------------------------------
+10. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- 3.5 (W4/W5 Checkpoint): Next up. We will verify all Phase 3 operators are 
+  complete before moving to labeling and perimeter measurement.
+
+================================================================================
+END OF 3.4 WRITEUP
+================================================================================

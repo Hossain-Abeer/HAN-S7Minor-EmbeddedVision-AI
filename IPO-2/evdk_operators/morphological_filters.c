@@ -469,13 +469,112 @@ void fillHolesIterative(const image_t *src, const image_t *dst, const eConnected
 uint32_t fillHolesTwoPass(const image_t *src, const image_t *dst,
                           const eConnected connected, const uint32_t lutSize)
 {
-    // $$ fillHolesTwoPass >
-    // Remove this block when implementation starts
-
-    // TODO: fillHolesTwoPass
-
-    return 0;
-
+        // $$ fillHolesTwoPass >
+    // [DEVTRACKER 3.4] START - fillHolesTwoPass
+    uint32_t *lut = (uint32_t *)malloc(lutSize * sizeof(uint32_t));
+    if (!lut) return 0;
+    memset(lut, 0, lutSize * sizeof(uint32_t));
+    
+    lut[0] = 0; lut[1] = 1; lut[2] = 2;
+    uint32_t next_label = 3;
+    
+    uint8_t *src_data = (uint8_t *)src->data;
+    uint8_t *dst_data = (uint8_t *)dst->data;
+    int32_t cols = src->cols;
+    int32_t rows = src->rows;
+    
+    memcpy(dst_data, src_data, rows * cols);
+    
+    // Step 2: Mark border background pixels (Label 2)
+    for (int32_t x = 0; x < cols; x++) {
+        if (dst_data[x] == 0) dst_data[x] = 2;
+        if (dst_data[(rows-1)*cols + x] == 0) dst_data[(rows-1)*cols + x] = 2;
+    }
+    for (int32_t y = 0; y < rows; y++) {
+        if (dst_data[y*cols] == 0) dst_data[y*cols] = 2;
+        if (dst_data[y*cols + cols-1] == 0) dst_data[y*cols + cols-1] = 2;
+    }
+    
+    #define FIND_ROOT(idx) ({ \
+        uint32_t _r = (idx); \
+        while (lut[_r] != _r) { lut[_r] = lut[lut[_r]]; _r = lut[_r]; } \
+        _r; \
+    })
+    
+    // Step 3 & 4: Pass 1 (Interior Labeling of 0s)
+    for (int32_t y = 1; y < rows - 1; y++) {
+        for (int32_t x = 1; x < cols - 1; x++) {
+            int32_t idx = y * cols + x;
+            if (src_data[idx] != 0) continue; // Process only background pixels
+            
+            uint32_t min_root = 0xFFFFFFFF;
+            uint32_t neighbors[8];
+            int num_neighbors = 4;
+            neighbors[0] = idx - cols; neighbors[1] = idx - 1; 
+            neighbors[2] = idx + 1; neighbors[3] = idx + cols;
+            
+            if (connected == CONNECTED_EIGHT) {
+                neighbors[4] = idx - cols - 1; neighbors[5] = idx - cols + 1;
+                neighbors[6] = idx + cols - 1; neighbors[7] = idx + cols + 1;
+                num_neighbors = 8;
+            }
+            
+            for (int n = 0; n < num_neighbors; n++) {
+                uint8_t val = dst_data[neighbors[n]];
+                if (val > 1) {
+                    uint32_t root = FIND_ROOT(val);
+                    if (root < min_root) min_root = root;
+                }
+            }
+            
+            if (min_root == 0xFFFFFFFF) {
+                if (next_label >= lutSize) { free(lut); return 0; }
+                min_root = next_label++;
+                lut[min_root] = min_root;
+            }
+            dst_data[idx] = (uint8_t)min_root;
+            
+            for (int n = 0; n < num_neighbors; n++) {
+                uint8_t val = dst_data[neighbors[n]];
+                if (val > 1) {
+                    uint32_t root = FIND_ROOT(val);
+                    if (root != min_root) {
+                        if (root < min_root) { lut[min_root] = root; min_root = root; }
+                        else { lut[root] = min_root; }
+                    }
+                }
+            }
+        }
+    }
+    #undef FIND_ROOT
+    
+    // Step 5: Resolve equivalences
+    for (uint32_t i = 3; i < next_label; i++) {
+        uint32_t root = i;
+        while (lut[root] != root) root = lut[root];
+        lut[i] = root;
+    }
+    
+    // Step 6: Pass 2 (Apply LUT)
+    for (int32_t y = 0; y < rows; y++) {
+        for (int32_t x = 0; x < cols; x++) {
+            int32_t idx = y * cols + x;
+            if (src_data[idx] == 1) {
+                dst_data[idx] = 1; // Object stays 1
+            } else {
+                uint8_t val = dst_data[idx];
+                if (val == 2) {
+                    dst_data[idx] = 0; // Border background -> 0
+                } else if (val > 2) {
+                    dst_data[idx] = (lut[val] == 2) ? 0 : 1; // Hole -> 1
+                }
+            }
+        }
+    }
+    
+    free(lut);
+    return 1;
+    // [DEVTRACKER 3.4] END
     // < fillHolesTwoPass $$
 }
 

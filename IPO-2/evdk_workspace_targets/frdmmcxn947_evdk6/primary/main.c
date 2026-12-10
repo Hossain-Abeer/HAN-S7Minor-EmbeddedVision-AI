@@ -1204,27 +1204,38 @@ void EVDK_ExampleTemplate(void)
         // [DEVTRACKER 3.2] END
         */
 
-        // [DEVTRACKER 3.3] START - Test removeBorderBlobsTwoPass
-        // 1. Convert to grayscale and threshold (using 2Means for best visual)
+                /*
+        // [DEVTRACKER 3.3] START - Test removeBorderBlobsTwoPass (KEPT FOR LOGBOOK)
         convertUyvyToUint8(cam, src);
         threshold2Means(src, dst, BRIGHTNESS_DARK);
-        
-        // 2. Allocate temporary image for morphology output
         image_t *morph_dst = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
-        
-        // 3. Time and execute
         uint32_t morph_start = CTIMER_GetTimerCountValue(CTIMER0);
         uint32_t res = removeBorderBlobsTwoPass(dst, morph_dst, CONNECTED_FOUR, 4096);
         uint32_t morph_end = CTIMER_GetTimerCountValue(CTIMER0);
-        
         PRINTF("removeBorderBlobs: %04d us | status: %d | ", morph_end - morph_start, res);
-        
-        // 4. Visualize the result
-        copyUint8Image(morph_dst, dst); // copy output to dst
-        scaleFast(dst, dst);            // stretch 0/1 to 0/255 for visibility
-        
+        copyUint8Image(morph_dst, dst); 
+        scaleFast(dst, dst);            
         deleteUint8Image(morph_dst);
         // [DEVTRACKER 3.3] END
+        */
+
+        // [DEVTRACKER 3.4] START - Test fillHolesTwoPass
+        convertUyvyToUint8(cam, src);
+        threshold2Means(src, dst, BRIGHTNESS_DARK);
+        
+        image_t *morph_dst = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+        
+        uint32_t morph_start = CTIMER_GetTimerCountValue(CTIMER0);
+        uint32_t res = fillHolesTwoPass(dst, morph_dst, CONNECTED_FOUR, 4096);
+        uint32_t morph_end = CTIMER_GetTimerCountValue(CTIMER0);
+        
+        PRINTF("fillHoles: %04d us | status: %d | ", morph_end - morph_start, res);
+        
+        copyUint8Image(morph_dst, dst); 
+        scaleFast(dst, dst);            
+        
+        deleteUint8Image(morph_dst);
+        // [DEVTRACKER 3.4] END
 
 
         // Convert uint8_pixel_t image to bgr888_pixel_t image for USB
