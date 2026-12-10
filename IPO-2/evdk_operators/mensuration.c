@@ -805,8 +805,10 @@ for (int i = 0; i < n_steps; i++) {
     }
 }
 
+#if !defined(__arm__)
 printf("PERIM DBG: S=%d Dc=%d Dm=%d sum=%.4f\n",
        n_straight, n_diag_corner, n_diag_middle, sum);
+#endif
 
 blobinfo->perimeter = sum;
 #undef MAX_STEPS
