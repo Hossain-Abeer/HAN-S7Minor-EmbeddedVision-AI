@@ -1219,6 +1219,7 @@ void EVDK_ExampleTemplate(void)
         // [DEVTRACKER 3.3] END
         */
 
+        /*
         // [DEVTRACKER 3.4] START - Test fillHolesTwoPass
         convertUyvyToUint8(cam, src);
         threshold2Means(src, dst, BRIGHTNESS_DARK);
@@ -1236,6 +1237,29 @@ void EVDK_ExampleTemplate(void)
         
         deleteUint8Image(morph_dst);
         // [DEVTRACKER 3.4] END
+        */
+       // [DEVTRACKER 4.1] START - Test labelTwoPass
+        convertUyvyToUint8(cam, src);
+        
+        // Full pipeline pre-processing for labeling
+        threshold2Means(src, dst, BRIGHTNESS_DARK);
+        removeBorderBlobsTwoPass(dst, src, CONNECTED_FOUR, 4096);
+        fillHolesTwoPass(src, dst, CONNECTED_FOUR, 4096);
+        
+        image_t *labeled = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+        
+        uint32_t start = CTIMER_GetTimerCountValue(CTIMER0);
+        uint32_t num_blobs = labelTwoPass(dst, labeled, CONNECTED_EIGHT, 4096);
+        uint32_t end = CTIMER_GetTimerCountValue(CTIMER0);
+        
+        PRINTF("labelTwoPass: %04d us | blobs: %d | ", end - start, num_blobs);
+        
+        // Visualize (scaleFast will assign different gray levels to different blob IDs)
+        copyUint8Image(labeled, dst);
+        scaleFast(dst, dst);            
+        
+        deleteUint8Image(labeled);
+        // [DEVTRACKER 4.1] END
 
 
         // Convert uint8_pixel_t image to bgr888_pixel_t image for USB

@@ -424,13 +424,109 @@ uint32_t labelIterative(const image_t *src, const image_t *dst, const eConnected
 uint32_t labelTwoPass(const image_t *src, const image_t *dst,
                       const eConnected connected, const uint32_t lutSize)
 {
-    // $$ labelTwoPass >
-    // Remove this block when implementation starts
-
-    // TODO: labelTwoPass
-
-    return 0;
-
+        // $$ labelTwoPass >
+    // [DEVTRACKER 4.1] START - labelTwoPass
+    uint32_t *lut = (uint32_t *)malloc(lutSize * sizeof(uint32_t));
+    if (!lut) return 0;
+    memset(lut, 0, lutSize * sizeof(uint32_t));
+    
+    uint8_t *src_data = (uint8_t *)src->data;
+    uint8_t *dst_data = (uint8_t *)dst->data;
+    int32_t cols = src->cols;
+    int32_t rows = src->rows;
+    
+    // Clear dst (borders remain 0)
+    memset(dst_data, 0, rows * cols);
+    
+    lut[0] = 0;
+    uint32_t next_label = 1;
+    
+    #define FIND_ROOT(idx) ({ \
+        uint32_t _r = (idx); \
+        while (lut[_r] != _r) { lut[_r] = lut[lut[_r]]; _r = lut[_r]; } \
+        _r; \
+    })
+    
+    // Pass 1: Interior Labeling
+    for (int32_t y = 1; y < rows - 1; y++) {
+        for (int32_t x = 1; x < cols - 1; x++) {
+            int32_t idx = y * cols + x;
+            if (src_data[idx] != 1) continue;
+            
+            uint32_t min_root = 0xFFFFFFFF;
+            uint32_t neighbors[8];
+            int num_neighbors = 4;
+            neighbors[0] = idx - cols; neighbors[1] = idx - 1; 
+            neighbors[2] = idx + 1; neighbors[3] = idx + cols;
+            
+            if (connected == CONNECTED_EIGHT) {
+                neighbors[4] = idx - cols - 1; neighbors[5] = idx - cols + 1;
+                neighbors[6] = idx + cols - 1; neighbors[7] = idx + cols + 1;
+                num_neighbors = 8;
+            }
+            
+            for (int n = 0; n < num_neighbors; n++) {
+                uint8_t val = dst_data[neighbors[n]];
+                if (val > 0) {
+                    uint32_t root = FIND_ROOT(val);
+                    if (root < min_root) min_root = root;
+                }
+            }
+            
+            if (min_root == 0xFFFFFFFF) {
+                if (next_label >= lutSize) { free(lut); return 0; }
+                min_root = next_label++;
+                lut[min_root] = min_root;
+            }
+            dst_data[idx] = (uint8_t)min_root;
+            
+            for (int n = 0; n < num_neighbors; n++) {
+                uint8_t val = dst_data[neighbors[n]];
+                if (val > 0) {
+                    uint32_t root = FIND_ROOT(val);
+                    if (root != min_root) {
+                        if (root < min_root) { lut[min_root] = root; min_root = root; }
+                        else { lut[root] = min_root; }
+                    }
+                }
+            }
+        }
+    }
+    #undef FIND_ROOT
+    
+    // Step 5: Resolve equivalences
+    for (uint32_t i = 1; i < next_label; i++) {
+        uint32_t root = i;
+        while (lut[root] != root) root = lut[root];
+        lut[i] = root;
+    }
+    
+    // Compaction: Assign ascending labels 1..N based on first appearance
+    uint32_t *compact_lut = (uint32_t *)calloc(lutSize, sizeof(uint32_t));
+    if (!compact_lut) { free(lut); return 0; }
+    uint32_t current_label = 1;
+    
+    // Pass 2: Apply LUT and compact
+    for (int32_t y = 0; y < rows; y++) {
+        for (int32_t x = 0; x < cols; x++) {
+            int32_t idx = y * cols + x;
+            uint8_t val = dst_data[idx];
+            if (val > 0) {
+                uint32_t root = lut[val];
+                if (compact_lut[root] == 0) {
+                    compact_lut[root] = current_label++;
+                }
+                dst_data[idx] = (uint8_t)compact_lut[root];
+            } else {
+                dst_data[idx] = 0;
+            }
+        }
+    }
+    
+    free(compact_lut);
+    free(lut);
+    return current_label - 1;
+    // [DEVTRACKER 4.1] END
     // < labelTwoPass $$
 }
 
