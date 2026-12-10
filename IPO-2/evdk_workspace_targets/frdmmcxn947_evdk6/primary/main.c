@@ -1175,6 +1175,7 @@ void EVDK_ExampleTemplate(void)
         // [DEVTRACKER 3.1] END
         */
 
+        /*
         // [DEVTRACKER 3.2] START - Test thresholdOtsu speed & visual
         uint32_t otsu_start = CTIMER_GetTimerCountValue(CTIMER0);
         thresholdOtsu(src, dst, BRIGHTNESS_DARK);
@@ -1188,6 +1189,42 @@ void EVDK_ExampleTemplate(void)
         scaleFast(otsu_img, dst);
         deleteUint8Image(otsu_img);
         // [DEVTRACKER 3.2] END
+        */
+
+                /*
+        // [DEVTRACKER 3.2] START - Test thresholdOtsu (KEPT FOR LOGBOOK)
+        uint32_t otsu_start = CTIMER_GetTimerCountValue(CTIMER0);
+        thresholdOtsu(src, dst, BRIGHTNESS_DARK);
+        uint32_t otsu_end = CTIMER_GetTimerCountValue(CTIMER0);
+        PRINTF("thresholdOtsu: %04d us | ", otsu_end - otsu_start);
+        image_t *otsu_img = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+        copyUint8Image(dst, otsu_img);
+        scaleFast(otsu_img, dst);
+        deleteUint8Image(otsu_img);
+        // [DEVTRACKER 3.2] END
+        */
+
+        // [DEVTRACKER 3.3] START - Test removeBorderBlobsTwoPass
+        // 1. Convert to grayscale and threshold (using 2Means for best visual)
+        convertUyvyToUint8(cam, src);
+        threshold2Means(src, dst, BRIGHTNESS_DARK);
+        
+        // 2. Allocate temporary image for morphology output
+        image_t *morph_dst = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+        
+        // 3. Time and execute
+        uint32_t morph_start = CTIMER_GetTimerCountValue(CTIMER0);
+        uint32_t res = removeBorderBlobsTwoPass(dst, morph_dst, CONNECTED_FOUR, 4096);
+        uint32_t morph_end = CTIMER_GetTimerCountValue(CTIMER0);
+        
+        PRINTF("removeBorderBlobs: %04d us | status: %d | ", morph_end - morph_start, res);
+        
+        // 4. Visualize the result
+        copyUint8Image(morph_dst, dst); // copy output to dst
+        scaleFast(dst, dst);            // stretch 0/1 to 0/255 for visibility
+        
+        deleteUint8Image(morph_dst);
+        // [DEVTRACKER 3.3] END
 
 
         // Convert uint8_pixel_t image to bgr888_pixel_t image for USB
