@@ -333,7 +333,7 @@ SECTION 3 — W4–W5 OPERATORS  (DT Phase 3)
 SECTION 4 — W6 OPERATORS + FINAL PIPELINE  (DT Phase 4)
 ================================================================================
 
-[ ] 4.1  labelTwoPass  [STUB 13/14]
+[x] 4.1  labelTwoPass  [STUB 13/14]
     File: mensuration.c
     Type: code | Design: DT 4.1
     Action: Same 7-step pattern as removeBorderBlobs, but reserved labels = {0=bg, 1=first},

@@ -732,11 +732,69 @@ float ncm(const image_t *img, const uint8_t blobnr, const int32_t p, const int32
  */
 void perimeter(const image_t *img, blobinfo_t *blobinfo, const uint32_t blobnr)
 {
-    // $$ perimeter >
-    // Remove this block when implementation starts
+        // $$ perimeter >
+    // [DEVTRACKER 4.2] START - alt-D perimeter (Contour Trace with 1.37 weight)
+    uint8_t *data = (uint8_t *)img->data;
+    int32_t cols = img->cols;
+    int32_t rows = img->rows;
+    float sum = 0.0f;
 
-    // TODO: perimeter
+    // 1. Find the first pixel of the blob
+    int32_t start_x = -1, start_y = -1;
+    for (int32_t y = 0; y < rows && start_x == -1; y++) {
+        for (int32_t x = 0; x < cols; x++) {
+            if (data[y * cols + x] == blobnr) {
+                start_x = x;
+                start_y = y;
+                break;
+            }
+        }
+    }
 
+    if (start_x == -1) {
+        blobinfo->perimeter = 0.0f;
+        return;
+    }
+
+    // 2. Trace the contour
+    int32_t curr_x = start_x, curr_y = start_y;
+    int32_t start_dir = 0;
+    int32_t steps = 0;
+
+    while (1) {
+        int32_t dx[] = { 1, 1, 0, -1, -1, -1, 0, 1 };
+        int32_t dy[] = { 0, 1, 1,  1,  0, -1, -1, -1 };
+        int32_t found = 0;
+
+        for (int32_t i = 0; i < 8; i++) {
+            int32_t dir = (start_dir + i) % 8;
+            int32_t nx = curr_x + dx[dir];
+            int32_t ny = curr_y + dy[dir];
+
+            if (nx >= 0 && nx < cols && ny >= 0 && ny < rows) {
+                if (data[ny * cols + nx] == blobnr) {
+                    if (dir % 2 == 0) {
+                        sum += 1.0f;   // Straight step
+                    } else {
+                        sum += 1.37f;  // Diagonal step (alt-D correction)
+                    }
+
+                    curr_x = nx;
+                    curr_y = ny;
+                    start_dir = (dir + 6) % 8; // Turn 90 degrees left
+                    found = 1;
+                    break;
+                }
+            }
+        }
+
+        if (!found) break;
+        steps++;
+        if (curr_x == start_x && curr_y == start_y && steps > 1) break;
+    }
+
+    blobinfo->perimeter = sum;
+    // [DEVTRACKER 4.2] END
     // < perimeter $$
 }
 
