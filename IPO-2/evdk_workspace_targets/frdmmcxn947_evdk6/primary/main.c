@@ -1637,11 +1637,11 @@ void EVDK_FinalAssignment(void)
             circularity(labeled, &info, largest_blob);
             
             int is_known = 0;
-            // Tuned thresholds for downscaled images
-            if (info.circularity > 0.70f) {
+            // Tuned thresholds based on real-world downscaled data
+            if (info.circularity > 0.88f) {
                 sprintf(result_str, "Circle");
                 is_known = 1;
-            } else if (info.circularity > 0.55f) {
+            } else if (info.circularity > 0.70f) {
                 sprintf(result_str, "Square");
                 is_known = 1;
             } else if (info.circularity > 0.40f) {
