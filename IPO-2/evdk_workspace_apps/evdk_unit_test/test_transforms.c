@@ -33,3 +33,37 @@
 
 #include "main.h"
 
+void test_convexHull(void)
+{
+    // Create a 5x5 image with a 3x3 solid square in the middle
+    uint8_pixel_t src_data[25] =
+    {
+        0, 0, 0, 0, 0,
+        0, 1, 1, 1, 0,
+        0, 1, 1, 1, 0,
+        0, 1, 1, 1, 0,
+        0, 0, 0, 0, 0
+    };
+
+    image_t src = {5, 5, IMGTYPE_UINT8, src_data};
+    point_t hull_points[100];
+    uint32_t num_points = 0;
+
+    // Execute the operator
+    convexHull(&src, NULL, hull_points, &num_points);
+
+    // Verify the number of points
+    TEST_ASSERT_EQUAL_MESSAGE(4, num_points, "A square should have exactly 4 hull points");
+
+    // Verify that all 4 corners are present
+    int found_tl = 0, found_tr = 0, found_bl = 0, found_br = 0;
+    for (uint32_t i = 0; i < num_points; i++) {
+        if (hull_points[i].x == 1 && hull_points[i].y == 1) found_tl = 1;
+        if (hull_points[i].x == 3 && hull_points[i].y == 1) found_tr = 1;
+        if (hull_points[i].x == 1 && hull_points[i].y == 3) found_bl = 1;
+        if (hull_points[i].x == 3 && hull_points[i].y == 3) found_br = 1;
+    }
+    
+    TEST_ASSERT_TRUE_MESSAGE(found_tl && found_tr && found_bl && found_br, "Hull is missing one or more corners");
+}
+

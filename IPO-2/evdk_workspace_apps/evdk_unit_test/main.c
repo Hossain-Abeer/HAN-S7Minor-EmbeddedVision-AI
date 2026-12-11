@@ -40,7 +40,8 @@
 // 0: to test all functions
 // 1: to test the assignment functions only
 // [DEVTRACKER 1.6] Temporarily disabled to verify affineTransformation
-#define TEST_ASSIGNMENTS_ONLY (1)
+// [DEVTRACKER 5.2] Disabled to run the unique operator test
+#define TEST_ASSIGNMENTS_ONLY (0)
 
 // This function is called before each test
 void setUp(void)
@@ -164,7 +165,7 @@ int main(void)
 
     printf("TRANSFORMS\n");
     #if (TEST_ASSIGNMENTS_ONLY == 0)
-    //RUN_TEST();
+    RUN_TEST(test_convexHull);
     #endif
     //printf("\n");
 

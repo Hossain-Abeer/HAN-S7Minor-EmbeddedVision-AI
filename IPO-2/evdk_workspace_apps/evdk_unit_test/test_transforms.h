@@ -34,6 +34,7 @@
 #ifndef _TEST_TRANSFORMS_H_
 #define _TEST_TRANSFORMS_H_
 
-
+/// \brief Unit test function for convexHull()
+void test_convexHull(void);
 
 #endif // _TEST_TRANSFORMS_H_

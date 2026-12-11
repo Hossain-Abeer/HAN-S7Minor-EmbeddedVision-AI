@@ -1,0 +1,189 @@
+================================================================================
+DEVTRACKER 5.2 — UNIQUE OPERATOR UNIT TESTS  (RESULT: PASS)
+================================================================================
+Date: 2026-12-11
+Design ref: DT 5.2
+Depends on: 5.1 (Unique Operator Code)
+Logs:
+  - log-devtracker-5.2-host.txt (Host unit test output)
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 5.2 tests and why
+--------------------------------------------------------------------------------
+
+In 5.1, we implemented the Convex Hull algorithm and proved it runs on the 
+physical MCU. However, testing on real hardware is noisy (lighting, camera 
+lens, thresholding errors). 
+
+The purpose of 5.2 is to prove the mathematical correctness of the algorithm 
+using a **Unity Unit Test** on the host PC. We provide a perfect, noise-free 
+image fixture (a 3x3 solid square) and assert that the algorithm correctly 
+extracts exactly 4 vertices and that those vertices correspond to the 4 corners.
+
+Prerequisites:
+- [x] 5.1 (Convex Hull implemented in `transforms.c`).
+- [x] Host test environment (`evdk_unit_test`).
+
+--------------------------------------------------------------------------------
+2. CODEBLOCK — Test Fixture and Implementation
+--------------------------------------------------------------------------------
+
+File A: D:\HAN\IPO-2\evdk_workspace_apps\evdk_unit_test\test_transforms.h
+Modified: Added the prototype for the new test.
+
+    /// \brief Unit test function for convexHull()
+    void test_convexHull(void);
+
+File B: D:\HAN\IPO-2\evdk_workspace_apps\evdk_unit_test\test_transforms.c
+Modified: Added the 5x5 fixture and assertions.
+
+    void test_convexHull(void)
+    {
+        // Create a 5x5 image with a 3x3 solid square in the middle
+        uint8_pixel_t src_data[25] =
+        {
+            0, 0, 0, 0, 0,
+            0, 1, 1, 1, 0,
+            0, 1, 1, 1, 0,
+            0, 1, 1, 1, 0,
+            0, 0, 0, 0, 0
+        };
+
+        image_t src = {5, 5, IMGTYPE_UINT8, src_data};
+        point_t hull_points[100];
+        uint32_t num_points = 0;
+
+        // Execute the operator
+        convexHull(&src, NULL, hull_points, &num_points);
+
+        // Verify the number of points
+        TEST_ASSERT_EQUAL_MESSAGE(4, num_points, "A square should have exactly 4 hull points");
+
+        // Verify that all 4 corners are present
+        int found_tl = 0, found_tr = 0, found_bl = 0, found_br = 0;
+        for (uint32_t i = 0; i < num_points; i++) {
+            if (hull_points[i].x == 1 && hull_points[i].y == 1) found_tl = 1;
+            if (hull_points[i].x == 3 && hull_points[i].y == 1) found_tr = 1;
+            if (hull_points[i].x == 1 && hull_points[i].y == 3) found_bl = 1;
+            if (hull_points[i].x == 3 && hull_points[i].y == 3) found_br = 1;
+        }
+        
+        TEST_ASSERT_TRUE_MESSAGE(found_tl && found_tr && found_bl && found_br, "Hull is missing one or more corners");
+    }
+
+File C: D:\HAN\IPO-2\evdk_workspace_apps\evdk_unit_test\main.c
+Modified: Registered the test under the TRANSFORMS section.
+
+    printf("TRANSFORMS\n");
+    #if (TEST_ASSIGNMENTS_ONLY == 0)
+    RUN_TEST(test_convexHull);
+    #endif
+
+--------------------------------------------------------------------------------
+3. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+3.1 — Enable full test suite (to include custom operator)
+    Modified `evdk_unit_test/main.c`:
+    #define TEST_ASSIGNMENTS_ONLY (0)
+
+3.2 — Build and Run Host Test
+    $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+    cd "D:\HAN\IPO-2\evdk_workspace_apps\evdk_unit_test\build"
+    cmake --build . 2>&1 | Tee-Object -FilePath ...\log-devtracker-5.2-host.txt
+    .\evdk_unit_test.exe 2>&1 | Tee-Object -FilePath ...\log-devtracker-5.2-host.txt -Append
+
+--------------------------------------------------------------------------------
+4. LOG SNIPPETS & INTERPRETATION
+--------------------------------------------------------------------------------
+
+    SPATIAL FILTERS
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:152:test_sobelFast:PASS
+    ...
+    TRANSFORMS
+    D:/HAN/IPO-2/evdk_workspace_apps/evdk_unit_test/main.c:168:test_convexHull:PASS
+
+    -----------------------
+    46 Tests 0 Failures 0 Ignored 
+    OK
+
+    Interpretation: 
+    - The 46 tests consist of the 45 original course tests + 1 custom test.
+    - `test_convexHull: PASS` proves that the algorithm correctly identified
+      the 4 corners of the 3x3 square fixture without any noise or hardware
+      interference.
+    - The overall suite shows 0 Failures.
+
+--------------------------------------------------------------------------------
+5. TEACHING — concepts used in this subsection
+--------------------------------------------------------------------------------
+
+5.1 — Testing Coordinates vs. Testing Pixels
+  Previous tests (like `test_sobelFast`) compared entire image buffers pixel
+  by pixel. `test_convexHull` is different: it outputs an array of `point_t`
+  structures. We had to check:
+  1. The length of the array (`num_points == 4`).
+  2. The specific coordinates present in the array (checking for TL, TR, BL, BR).
+
+5.2 — Regression Testing
+  By running the full suite (flag = 0), we guarantee that adding our custom
+  Convex Hull function hasn't broken any of the 45 provided functions. The
+  `46 Tests 0 Failures` output is proof of system-wide stability.
+
+--------------------------------------------------------------------------------
+6. CONTRIBUTION TO THE PIPELINE & DIFFERENCES
+--------------------------------------------------------------------------------
+
+How does 5.2 differ from previous subsecs?
+- **Sections 1-4:** All tests were provided by the lecturer and graded.
+- **Section 5.2:** This is a student-authored test for a student-authored
+  operator. It demonstrates the ability to write C code, write the test
+  fixtures, and register them in a Unity test runner.
+
+While the Convex Hull is not used in the final 11.5 ms pipeline, the ability
+to mathematically prove its correctness is an assessment requirement.
+
+--------------------------------------------------------------------------------
+7. PREVIOUS ITERATIONS/ATTEMPTS
+--------------------------------------------------------------------------------
+
+- Attempt 1: Running the test without changing `TEST_ASSIGNMENTS_ONLY`.
+  - Result: The `test_convexHull` was skipped because it was wrapped in
+    `#if (TEST_ASSIGNMENTS_ONLY == 0)`.
+  - Fix: Changed the macro to `0`.
+
+- Attempt 2 (Final): Full run.
+  - Result: PASS on the first compile. The algorithm was already stable from
+    5.1, so no logic fixes were required.
+
+--------------------------------------------------------------------------------
+8. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  Host test compiles                       | log-devtracker-5.2-host.txt      | PASS
+  test_convexHull passes                   | test_convexHull:PASS             | PASS
+  All reference tests still pass           | 46 Tests 0 Failures              | PASS
+
+Verdict: PASS. 5.2 is complete.
+
+--------------------------------------------------------------------------------
+9. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-11 | 5.2 Unique Operator Unit Tests | PASS | Wrote a Unity test fixture
+(3x3 square) to assert the Convex Hull returns exactly 4 corners. Set
+TEST_ASSIGNMENTS_ONLY to 0 to run the full suite. Achieved 46 Tests, 0
+Failures on the host PC. | AI: Used for test fixture generation and coordinate
+verification logic.
+
+--------------------------------------------------------------------------------
+10. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- 5.3 (Unique Operator PPT): We will now create the 5-slide presentation
+  explaining the algorithm, its implementation, and why it wasn't integrated
+  into the final pipeline.
+================================================================================
+END OF 5.2 WRITEUP
+================================================================================

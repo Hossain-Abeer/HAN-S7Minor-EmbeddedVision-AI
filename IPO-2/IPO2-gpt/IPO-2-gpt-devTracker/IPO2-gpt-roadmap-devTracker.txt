@@ -341,7 +341,7 @@ SECTION 4 — W6 OPERATORS + FINAL PIPELINE  (DT Phase 4)
     Verify: test_labelTwoPass PASS on all 12 fixtures AND matches labelIterative.
     Debug: differs from iterative -> compaction order wrong.
 
-[ ] 4.2  perimeter  [STUB 14/14]  (alt-D)
+[x] 4.2  perimeter  [STUB 14/14]  (alt-D)
     File: mensuration.c
     Type: code | Design: DT 4.2
     Action: Loop pixels == blobnr. For each edge pixel apply the 10√2 mask,
@@ -349,12 +349,12 @@ SECTION 4 — W6 OPERATORS + FINAL PIPELINE  (DT Phase 4)
     Verify: test_perimeter PASS (13.48, 12.00, 14.60 within ±0.01f).
     Debug: off by > 0.01 -> mask index or table lookup wrong.
 
-[ ] 4.3  circularity + huMoments VERIFY ONLY  (self-standing, verification)
+[x] 4.3  circularity + huMoments VERIFY ONLY  (self-standing, verification)
     Type: verification | Design: DT 4.3
     Action: Print circularity and hu values of assessment shapes; deduce min/max per class.
     Verify: test file has no tests — this is manual. Write findings to logbook.
 
-[ ] 4.4  EVDK_FinalAssignment pipeline
+[x] 4.4  EVDK_FinalAssignment pipeline
     File: primary/main.c
     Type: code | Design: DT 4.4
     Action: [UPDATED] Implement EVDK_FinalAssignment(). 
@@ -365,7 +365,7 @@ SECTION 4 — W6 OPERATORS + FINAL PIPELINE  (DT Phase 4)
     Verify: F7 build clean. Flash. Classify live. CTIMER shows < 33 ms/frame
             (or up to 45 ms if Convex Hull is used, with justification).
 
-[ ] 4.5  W6 / FINAL PIPELINE CHECKPOINT  (self-standing)
+[x] 4.5  W6 / FINAL PIPELINE CHECKPOINT  (self-standing)
     Action: [UPDATED] End-to-end classification live on target, 3 shapes + unknown.
             Be prepared to defend each stage (Instream, Processing, Upstream)
             and the trade-offs made between operators.
@@ -375,7 +375,7 @@ SECTION 4 — W6 OPERATORS + FINAL PIPELINE  (DT Phase 4)
 SECTION 5 — UNIQUE OPERATOR IMPLEMENTATION  (DT Phase 5)
 ================================================================================
 
-[ ] 5.1  UNIQUE OPERATOR CODE
+[x] 5.1  UNIQUE OPERATOR CODE
     Type: code | Design: DT 5.1
     Action: Implement approved operator in the correct evdk_operators/.c.
             Add prototype between // $$ <name>_extra_h > markers in the header.
