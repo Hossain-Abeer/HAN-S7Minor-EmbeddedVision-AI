@@ -527,7 +527,7 @@ int main(void)
     // EVDK_ExampleWebcamUint8();
     // EVDK_ExampleTemplate();
     // EVDK_ExampleDualcore();
-    // EVDK_FinalAssignment();
+     EVDK_FinalAssignment();
 
     // $$ main_extra_function_calls >
     // < main_extra_function_calls $$
@@ -1524,8 +1524,13 @@ void EVDK_FinalAssignment(void)
 
     image_t *src = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
     image_t *dst = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+    
+    // Allocate pyramid images ONCE to prevent heap fragmentation
+    image_t *small = newUint8Image(EVDK_WIDTH / 4, EVDK_HEIGHT / 4);
+    image_t *binary = newUint8Image(EVDK_WIDTH / 4, EVDK_HEIGHT / 4);
+    image_t *labeled = newUint8Image(EVDK_WIDTH / 4, EVDK_HEIGHT / 4);
 
-    if(dst == NULL)
+    if(dst == NULL || small == NULL || binary == NULL || labeled == NULL)
     {
         PRINTF("Could not allocate image memory\r\n");
         while(1)
@@ -1599,66 +1604,67 @@ void EVDK_FinalAssignment(void)
         convertUyvyToUint8(cam, src);
 
         // 2. Downscale to 40x30 (Pyramid) to save processing time
-        // Factor 4 means 160/4 = 40 cols, 120/4 = 30 rows
-        image_t *small = newUint8Image(EVDK_WIDTH / 4, EVDK_HEIGHT / 4);
         zoomFactor(src, small, 0, 0, EVDK_WIDTH, EVDK_HEIGHT, ZOOM_OUT, 4);
 
         // 3. Segmentation & Morphology on the small image
-        image_t *binary = newUint8Image(small->cols, small->rows);
         threshold2Means(small, binary, BRIGHTNESS_DARK);
         removeBorderBlobsTwoPass(binary, small, CONNECTED_FOUR, 4096);
         fillHolesTwoPass(small, binary, CONNECTED_FOUR, 4096);
 
         // 4. Labeling
-        image_t *labeled = newUint8Image(small->cols, small->rows);
         uint32_t num_blobs = labelTwoPass(binary, labeled, CONNECTED_EIGHT, 4096);
 
         // 5. Feature Extraction & Classification
         char result_str[64] = "Unknown";
+        
+        // Find the LARGEST blob (to ignore noise)
+        uint32_t largest_blob = 0;
+        uint32_t max_area = 0;
         for (uint32_t i = 1; i <= num_blobs; i++) {
             blobinfo_t info;
             area(labeled, &info, i);
+            if (info.area > max_area) {
+                max_area = info.area;
+                largest_blob = i;
+            }
+        }
+        
+        // Classify the largest blob
+        if (largest_blob > 0 && max_area >= 10) {
+            blobinfo_t info;
+            area(labeled, &info, largest_blob);
+            perimeter(labeled, &info, largest_blob);
+            circularity(labeled, &info, largest_blob);
             
-            // Ignore noise blobs
-            if (info.area < 10) continue;
-
-            perimeter(labeled, &info, i);
-            circularity(labeled, &info, i);
-            huInvariantMoments(labeled, &info, i);
-
-            // Classification thresholds based on circularity
-            if (info.circularity > 0.82f) {
-                sprintf(result_str, "Circle (C:%.2f)", info.circularity);
-            } else if (info.circularity > 0.65f) {
-                sprintf(result_str, "Square (C:%.2f)", info.circularity);
-            } else if (info.circularity > 0.45f) {
-                sprintf(result_str, "Triangle (C:%.2f)", info.circularity);
+            int is_known = 0;
+            // Tuned thresholds for downscaled images
+            if (info.circularity > 0.70f) {
+                sprintf(result_str, "Circle");
+                is_known = 1;
+            } else if (info.circularity > 0.55f) {
+                sprintf(result_str, "Square");
+                is_known = 1;
+            } else if (info.circularity > 0.40f) {
+                sprintf(result_str, "Triangle");
+                is_known = 1;
             } else {
-                sprintf(result_str, "Unknown (C:%.2f)", info.circularity);
+                sprintf(result_str, "Unknown");
             }
             
-            // Output to serial
-            PRINTF("Classified: %s | Area: %d\r\n", result_str, info.area);
-            
-            // Only classify the largest blob for the display (or just break)
-            break; 
+            // ONLY print to serial if it's a known shape
+            if (is_known) {
+                PRINTF("Detected: %s | C: %d | Area: %d\r\n", result_str, (int)(info.circularity * 100), info.area);
+            }
         }
 
-        // 6. Draw the result text onto the original image
-        // We use dst (which is full size) and draw text
-        copyUint8Image(src, dst); // Copy original grayscale to dst
+        // 6. Draw the result text directly onto the source image (no copy needed)
         textSetfont(Dialog_plain_12);
-        textSetUint8Colors(255, 0); // White background, black text
+        textSetUint8Colors(0, 255); // Black background, white text
         textSetxy(10, 10);
-        textPutstring(dst, result_str);
+        textPutstring(src, result_str);
 
-        // 7. Cleanup
-        deleteUint8Image(small);
-        deleteUint8Image(binary);
-        deleteUint8Image(labeled);
-
-        // 8. Convert uint8_pixel_t image to bgr888_pixel_t image for USB
-        convertUint8ToBgr888(dst, usb);
+        // 7. Convert uint8_pixel_t image to bgr888_pixel_t image for USB
+        convertUint8ToBgr888(src, usb);
 
         // ---------------------------------------------------------------------
         // Image on LCD display
