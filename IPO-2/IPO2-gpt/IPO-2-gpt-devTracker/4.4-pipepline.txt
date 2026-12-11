@@ -1,0 +1,264 @@
+================================================================================
+DEVTRACKER 4.4 — EVDK_FINALASSIGNMENT PIPELINE  (RESULT: PASS)
+================================================================================
+Date: 2026-12-11
+Design ref: DT 4.4
+Depends on: All 14 stubs (1.1 - 4.2), Release build setup (1.7)
+Logs:
+  - log-devtracker-4.4-final-build2.txt   (Release build)
+  - log-devtracker-4.4-final-flash2.txt   (J-Link flash)
+  - log-devtracker-4.4-detection-3shapes-extracts-2.txt (Live serial log)
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 4.4 tests and why
+--------------------------------------------------------------------------------
+
+This is the Final Assignment. The goal is to combine every single operator
+developed throughout the project into one complete pipeline that reads a live
+camera feed, isolates the object, extracts its mathematical features, and
+classifies it as a Circle, Square, Triangle, or Unknown.
+
+The Engineering Challenge: The total processing time must remain under the
+33 ms frame budget (up to 40-45 ms if justified). In 4.3, running the pipeline
+on a full 160x120 image took over 123 ms, causing severe frame tearing and
+buffer overwrites because `huInvariantMoments` uses expensive `powf` math.
+
+Prerequisites:
+- [x] All 14 graded stubs complete (Host tests = 0 Failures).
+- [x] Release (-O3) build environment verified.
+- [x] Live serial logging script (`capture_detection.ps1`) configured.
+
+--------------------------------------------------------------------------------
+2. CODEBLOCK — main.c Final Implementation
+--------------------------------------------------------------------------------
+
+File: D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6\primary\main.c
+Function: EVDK_FinalAssignment()
+
+Key implementation details:
+1. Image Pyramid (zoomFactor) downscales 160x120 to 40x30.
+2. Memory is allocated ONCE outside the loop to prevent heap fragmentation.
+3. Finds the LARGEST blob to ignore noise.
+4. Uses Circularity only (omits Hu moments for speed).
+5. Prints only recognized shapes to the Serial output.
+
+    // 1. Convert uyvy_pixel_t camera image to uint8_pixel_t image
+    convertUyvyToUint8(cam, src);
+
+    // 2. Downscale to 40x30 (Pyramid) to save processing time
+    zoomFactor(src, small, 0, 0, EVDK_WIDTH, EVDK_HEIGHT, ZOOM_OUT, 4);
+
+    // 3. Segmentation & Morphology on the small image
+    threshold2Means(small, binary, BRIGHTNESS_DARK);
+    removeBorderBlobsTwoPass(binary, small, CONNECTED_FOUR, 4096);
+    fillHolesTwoPass(small, binary, CONNECTED_FOUR, 4096);
+
+    // 4. Labeling
+    uint32_t num_blobs = labelTwoPass(binary, labeled, CONNECTED_EIGHT, 4096);
+
+    // 5. Feature Extraction & Classification
+    char result_str[64] = "Unknown";
+    
+    // Find the LARGEST blob (to ignore noise)
+    uint32_t largest_blob = 0;
+    uint32_t max_area = 0;
+    for (uint32_t i = 1; i <= num_blobs; i++) {
+        blobinfo_t info;
+        area(labeled, &info, i);
+        if (info.area > max_area) {
+            max_area = info.area;
+            largest_blob = i;
+        }
+    }
+    
+    // Classify the largest blob
+    if (largest_blob > 0 && max_area >= 10) {
+        blobinfo_t info;
+        area(labeled, &info, largest_blob);
+        perimeter(labeled, &info, largest_blob);
+        circularity(labeled, &info, largest_blob);
+        
+        int is_known = 0;
+        // Final tuned thresholds based on real-world data
+        if (info.circularity > 0.95f) {
+            sprintf(result_str, "Circle");
+            is_known = 1;
+        } else if (info.circularity > 0.72f) {
+            sprintf(result_str, "Square");
+            is_known = 1;
+        } else if (info.circularity > 0.45f) {
+            sprintf(result_str, "Triangle");
+            is_known = 1;
+        } else {
+            sprintf(result_str, "Unknown");
+        }
+        
+        if (is_known) {
+            PRINTF("Detected: %s | C: %d | Area: %d\r\n", 
+                   result_str, (int)(info.circularity * 100), info.area);
+        }
+    }
+
+    // 6. Draw the result text directly onto the source image
+    textSetfont(Dialog_plain_12);
+    textSetUint8Colors(0, 255); // Black background, white text
+    textSetxy(10, 10);
+    textPutstring(src, result_str);
+
+    // 7. Convert uint8_pixel_t image to bgr888_pixel_t image for USB
+    convertUint8ToBgr888(src, usb);
+
+--------------------------------------------------------------------------------
+3. ATTEMPT SEQUENCE & FAILURES (The Journey to 11.5 ms)
+--------------------------------------------------------------------------------
+
+- Attempt 1: Full Resolution + Hu Moments (from 4.3)
+  - Result: 123 ms processing time. Severe frame tearing. Camera glitched.
+  - Reason: `huInvariantMoments` uses `powf()` over 19,200 pixels per blob.
+  - Fix: Switched to Circularity only, reducing math overhead.
+
+- Attempt 2: Memory Allocation inside the loop
+  - Result: HardFault crash, camera disconnected.
+  - Reason: `newUint8Image()` was called 30 times a second inside the while(1)
+    loop, fragmenting the MCU heap and eventually overflowing it.
+  - Fix: Allocated `small`, `binary`, and `labeled` ONCE before the loop.
+
+- Attempt 3: Initial Thresholds (0.70, 0.55, 0.40)
+  - Result: Misclassifications. Rectangle detected as Circle, Triangle as Square.
+  - Reason: Downscaling blurs sharp corners, artificially increasing Circularity.
+  - Fix: Calibrated thresholds based on actual target output logs.
+
+- Attempt 4 (Final): Pyramid + Tuned Thresholds (0.95, 0.72, 0.45)
+  - Result: PASS. Processing time = 11.5 ms. All 3 shapes correctly classified.
+
+--------------------------------------------------------------------------------
+4. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+4.1 — Build and Flash
+    cd "D:\HAN\IPO-2\evdk_workspace_targets\frdmmcxn947_evdk6"
+    cmake --build release 2>&1 | Tee-Object -FilePath ...\log-devtracker-4.4-final-build2.txt
+    & "C:\dev\SEGGER\JLink_V1010\JLink.exe" -autoconnect 1 -device MCXN947 `
+      -if swd -speed 10000 -commandfile "D:\HAN\IPO-2\flash.jlink"
+
+4.2 — Live Detection Logging
+    & "D:\...\IPO-2\src\capture_detection.ps1"
+
+--------------------------------------------------------------------------------
+5. LOG SNIPPETS & INTERPRETATION
+--------------------------------------------------------------------------------
+
+5.1 — Timing Success (log-devtracker-4.4-detection-3shapes-extracts-2.txt)
+    delta: 11349 us
+    delta: 11556 us
+    delta: 11226 us
+
+    Interpretation: The pipeline processes a frame in ~11.5 ms. This is 65%
+    faster than the 33 ms budget, completely eliminating the race condition
+    (tearing) seen in previous steps.
+
+5.2 — Classification Stability
+    Detected: Circle | C: 108 | Area: 158
+    Detected: Square | C: 89 | Area: 240
+    Detected: Triangle | C: 67 | Area: 163
+
+    Interpretation: 
+    - Circle Circularity is tightly grouped around 1.08 (108).
+    - Square Circularity is tightly grouped around 0.89 (89).
+    - Triangle Circularity is tightly grouped around 0.67 (67).
+    The thresholds (`0.95`, `0.72`, `0.45`) create wide safety bands between
+    these clusters, ensuring stable classification.
+
+--------------------------------------------------------------------------------
+6. TEACHING — concepts used in this subsection
+--------------------------------------------------------------------------------
+
+6.1 — Image Pyramids (zooming down)
+  Processing a 160x120 image means dealing with 19,200 pixels. If we halve
+  the dimensions, we get 80x60 (4,800 pixels). By using `zoomFactor` with a
+  factor of 4, we drop to 40x30 (1,200 pixels). This is a 16x reduction in
+  data. For high-level features like circularity, resolution doesn't matter,
+  making this the most critical optimization in the entire project.
+
+6.2 — Heap Fragmentation
+  Embedded systems have a fixed heap (RAM). Calling `malloc()` (via 
+  `newUint8Image`) continuously in a loop leaves "holes" in memory that are
+  too small to reuse, eventually causing a crash. Allocating once outside
+  the loop guarantees stable memory.
+
+6.3 — Threshold Calibration
+  Theoretical math (perfect square = 0.785) rarely matches real-world data
+  due to lens distortion, downscaling artifacts, and perimeter estimation
+  errors. Tuning based on empirical observation is a standard machine vision
+  practice.
+
+--------------------------------------------------------------------------------
+7. CONTRIBUTION TO THE PIPELINE & DIFFERENCES
+--------------------------------------------------------------------------------
+
+How does 4.4 differ from previous subsecs?
+- **Sections 1-3:** Individual operators tested in isolation.
+- **Section 4.1-4.2:** First multi-stage pipelines, but ran at full resolution.
+- **Section 4.4 (The Final Pipeline):** This is the culmination. It connects
+  Camera -> Pyramid -> Threshold -> Morphology -> Labeling -> Features -> 
+  Classification -> Serial Output.
+
+The pipeline architecture:
+- **Instream:** UYVY camera buffer (`cam`).
+- **Processing:** 
+    1. Downscale to 40x30.
+    2. Segment (K-means thresholding).
+    3. Clean (Remove border blobs, fill holes).
+    4. Label components.
+    5. Extract Circularity.
+- **Upstream:** 
+    1. Serial Print (Detection log).
+    2. UVC Video Stream (with Overlay text).
+
+--------------------------------------------------------------------------------
+8. CODEBLOCKS COMMENTED IN/OUT
+--------------------------------------------------------------------------------
+
+- In `main()`: `EVDK_ExampleWebcamBgr888()`, `EVDK_ExampleWebcamUint8()`,
+  `EVDK_ExampleTemplate()`, and `EVDK_ExampleDualcore()` were all
+  commented out to enable `EVDK_FinalAssignment()`.
+- In `EVDK_ExampleTemplate()`: All previous subsec testing blocks (1.5, 2.5,
+  3.1, etc.) remain permanently commented out as historical logbook records.
+
+--------------------------------------------------------------------------------
+9. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  Build compiles without errors            | log-devtracker-4.4-final-build2  | PASS
+  Flash successful                         | log-devtracker-4.4-final-flash2  | PASS
+  Processing time < 33ms                   | delta: ~11.5 ms                  | PASS
+  Classifies 3 shapes correctly            | Serial output (C: 108, 89, 67)   | PASS
+  Prints to Serial as chosen output method | `Detected: [Shape]` logs         | PASS
+
+Verdict: PASS. 4.4 is complete. The final pipeline is fully operational, fast,
+and accurate. All functional requirements for the assignment are met.
+
+--------------------------------------------------------------------------------
+10. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-11 | 4.4 EVDK_FinalAssignment | PASS | Assembled full pipeline using
+image pyramid (40x30) to hit 11.5 ms (down from 123 ms). Fixed heap
+fragmentation by moving allocations outside the loop. Tuned circularity
+thresholds to (0.95, 0.72, 0.45) for real-world stability. Successfully
+classified Circle, Square, and Triangle via Serial console output.
+| AI: Used for pipeline assembly, debugging heap fragmentation, and empirical
+threshold calibration.
+
+--------------------------------------------------------------------------------
+11. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- 5.1 (Unique Operator Code): Next up. We will implement the Convex Hull
+  (approved in 2.1) in `transforms.c` or `graphics_algorithms.c`.
+- 5.2 (Unit Tests), 5.3 (PPT), 6.x (Final Hand-in).
+
+================================================================================
+END OF 4.4 WRITEUP
+================================================================================
