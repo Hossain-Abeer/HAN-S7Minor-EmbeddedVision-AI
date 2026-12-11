@@ -525,9 +525,9 @@ int main(void)
     // EVDK_ExampleWebcamBgr888();
     // EVDK_ExampleWebcamBgr888TestPattern();
     // EVDK_ExampleWebcamUint8();
-    // EVDK_ExampleTemplate();
+     EVDK_ExampleTemplate();
     // EVDK_ExampleDualcore();
-     EVDK_FinalAssignment();
+    // EVDK_FinalAssignment();
 
     // $$ main_extra_function_calls >
     // < main_extra_function_calls $$
@@ -992,8 +992,10 @@ void EVDK_ExampleTemplate(void)
 
     image_t *src = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
     image_t *dst = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+    // Allocate outside the loop to prevent fragmentation
+    image_t *labeled = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
 
-    if(dst == NULL)
+    if(dst == NULL || labeled == NULL)
     {
         PRINTF("Could not allocate image memory\r\n");
         while(1)
@@ -1286,42 +1288,55 @@ void EVDK_ExampleTemplate(void)
         // [DEVTRACKER 4.2] END
         */
 
-        // [DEVTRACKER 4.3] START - Feature Extraction (Circularity + Hu)
+        /*
+        // [DEVTRACKER 4.3] START - Feature Extraction (KEPT FOR LOGBOOK)
         convertUyvyToUint8(cam, src);
-        
-        // Pipeline
         threshold2Means(src, dst, BRIGHTNESS_DARK);
         removeBorderBlobsTwoPass(dst, src, CONNECTED_FOUR, 4096);
         fillHolesTwoPass(src, dst, CONNECTED_FOUR, 4096);
-        
         image_t *labeled = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
         uint32_t num_blobs = labelTwoPass(dst, labeled, CONNECTED_EIGHT, 4096);
-        
-        // Extract features for up to 3 blobs to avoid serial flooding
         for (uint32_t i = 1; i <= num_blobs && i <= 3; i++) {
             blobinfo_t info;
-            
-            // Calculate features
             area(labeled, &info, i);
             perimeter(labeled, &info, i);
             circularity(labeled, &info, i);
             huInvariantMoments(labeled, &info, i);
-            
-            // Print features (multiplying floats by 1000 to print as int)
             PRINTF("Blob %d | A: %d | P: %d | C: %d | Hu0: %d | Hu1: %d\r\n", 
-                   i, 
-                   info.area, 
-                   (int)info.perimeter, 
-                   (int)(info.circularity * 1000),
-                   (int)(info.hu_moments[0] * 1000),
-                   (int)(info.hu_moments[1] * 1000));
+                   i, info.area, (int)info.perimeter, (int)(info.circularity * 1000),
+                   (int)(info.hu_moments[0] * 1000), (int)(info.hu_moments[1] * 1000));
         }
-        
-        // Visualize
         copyUint8Image(labeled, dst);
         scaleFast(dst, dst);            
         deleteUint8Image(labeled);
         // [DEVTRACKER 4.3] END
+        */
+
+        // [DEVTRACKER 5.1] START - Test Convex Hull
+        convertUyvyToUint8(cam, src);
+        threshold2Means(src, dst, BRIGHTNESS_DARK);
+        // Note: 'labeled' is already allocated at the top of this function
+        uint32_t num_blobs = labelTwoPass(dst, labeled, CONNECTED_EIGHT, 4096);
+
+        if (num_blobs > 0) {
+            point_t hull[100];
+            uint32_t hull_count = 0;
+            
+            uint32_t hull_start = CTIMER_GetTimerCountValue(CTIMER0);
+            convexHull(labeled, NULL, hull, &hull_count);
+            uint32_t hull_end = CTIMER_GetTimerCountValue(CTIMER0);
+
+            PRINTF("Hull: %04d us | Points: %d | ", hull_end - hull_start, hull_count);
+
+            // Draw the hull on the dst image
+            for (uint32_t i = 0; i < hull_count; i++) {
+                uint32_t j = (i + 1) % hull_count;
+                drawLineUint8(dst, hull[i], hull[j], 255);
+            }
+        }
+        // Removed deleteUint8Image(labeled); to prevent heap fragmentation
+        scaleFast(dst, dst);
+        // [DEVTRACKER 5.1] END
 
 
         // Convert uint8_pixel_t image to bgr888_pixel_t image for USB

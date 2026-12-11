@@ -53,6 +53,7 @@ typedef struct complex_pixel_t
 // Functions are documented in the source file
 
 // $$ transforms_extra_h >
+void convexHull(const image_t *src, image_t *dst, point_t *hull_points, uint32_t *num_points);
 // < transforms_extra_h $$
 
 #endif // _TRANSFORMS_H_
