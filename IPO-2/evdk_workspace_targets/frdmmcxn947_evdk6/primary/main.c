@@ -525,7 +525,7 @@ int main(void)
     // EVDK_ExampleWebcamBgr888();
     // EVDK_ExampleWebcamBgr888TestPattern();
     // EVDK_ExampleWebcamUint8();
-     EVDK_ExampleTemplate();
+    // EVDK_ExampleTemplate();
     // EVDK_ExampleDualcore();
     // EVDK_FinalAssignment();
 
@@ -1595,13 +1595,69 @@ void EVDK_FinalAssignment(void)
         // ---------------------------------------------------------------------
         // Image processing pipeline
         // ---------------------------------------------------------------------
-        // Convert uyvy_pixel_t camera image to uint8_pixel_t image
+        // 1. Convert uyvy_pixel_t camera image to uint8_pixel_t image
         convertUyvyToUint8(cam, src);
 
-        // \todo Implement the image processing pipeline for the final
-        //       assignment
+        // 2. Downscale to 40x30 (Pyramid) to save processing time
+        // Factor 4 means 160/4 = 40 cols, 120/4 = 30 rows
+        image_t *small = newUint8Image(EVDK_WIDTH / 4, EVDK_HEIGHT / 4);
+        zoomFactor(src, small, 0, 0, EVDK_WIDTH, EVDK_HEIGHT, ZOOM_OUT, 4);
 
-        // Convert uint8_pixel_t image to bgr888_pixel_t image for USB
+        // 3. Segmentation & Morphology on the small image
+        image_t *binary = newUint8Image(small->cols, small->rows);
+        threshold2Means(small, binary, BRIGHTNESS_DARK);
+        removeBorderBlobsTwoPass(binary, small, CONNECTED_FOUR, 4096);
+        fillHolesTwoPass(small, binary, CONNECTED_FOUR, 4096);
+
+        // 4. Labeling
+        image_t *labeled = newUint8Image(small->cols, small->rows);
+        uint32_t num_blobs = labelTwoPass(binary, labeled, CONNECTED_EIGHT, 4096);
+
+        // 5. Feature Extraction & Classification
+        char result_str[64] = "Unknown";
+        for (uint32_t i = 1; i <= num_blobs; i++) {
+            blobinfo_t info;
+            area(labeled, &info, i);
+            
+            // Ignore noise blobs
+            if (info.area < 10) continue;
+
+            perimeter(labeled, &info, i);
+            circularity(labeled, &info, i);
+            huInvariantMoments(labeled, &info, i);
+
+            // Classification thresholds based on circularity
+            if (info.circularity > 0.82f) {
+                sprintf(result_str, "Circle (C:%.2f)", info.circularity);
+            } else if (info.circularity > 0.65f) {
+                sprintf(result_str, "Square (C:%.2f)", info.circularity);
+            } else if (info.circularity > 0.45f) {
+                sprintf(result_str, "Triangle (C:%.2f)", info.circularity);
+            } else {
+                sprintf(result_str, "Unknown (C:%.2f)", info.circularity);
+            }
+            
+            // Output to serial
+            PRINTF("Classified: %s | Area: %d\r\n", result_str, info.area);
+            
+            // Only classify the largest blob for the display (or just break)
+            break; 
+        }
+
+        // 6. Draw the result text onto the original image
+        // We use dst (which is full size) and draw text
+        copyUint8Image(src, dst); // Copy original grayscale to dst
+        textSetfont(Dialog_plain_12);
+        textSetUint8Colors(255, 0); // White background, black text
+        textSetxy(10, 10);
+        textPutstring(dst, result_str);
+
+        // 7. Cleanup
+        deleteUint8Image(small);
+        deleteUint8Image(binary);
+        deleteUint8Image(labeled);
+
+        // 8. Convert uint8_pixel_t image to bgr888_pixel_t image for USB
         convertUint8ToBgr888(dst, usb);
 
         // ---------------------------------------------------------------------
