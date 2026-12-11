@@ -1255,6 +1255,7 @@ void EVDK_ExampleTemplate(void)
         // [DEVTRACKER 4.1] END
         */
 
+        /*
         // [DEVTRACKER 4.2] START - Test perimeter
         convertUyvyToUint8(cam, src);
         
@@ -1283,6 +1284,44 @@ void EVDK_ExampleTemplate(void)
         
         deleteUint8Image(labeled);
         // [DEVTRACKER 4.2] END
+        */
+
+        // [DEVTRACKER 4.3] START - Feature Extraction (Circularity + Hu)
+        convertUyvyToUint8(cam, src);
+        
+        // Pipeline
+        threshold2Means(src, dst, BRIGHTNESS_DARK);
+        removeBorderBlobsTwoPass(dst, src, CONNECTED_FOUR, 4096);
+        fillHolesTwoPass(src, dst, CONNECTED_FOUR, 4096);
+        
+        image_t *labeled = newUint8Image(EVDK_WIDTH, EVDK_HEIGHT);
+        uint32_t num_blobs = labelTwoPass(dst, labeled, CONNECTED_EIGHT, 4096);
+        
+        // Extract features for up to 3 blobs to avoid serial flooding
+        for (uint32_t i = 1; i <= num_blobs && i <= 3; i++) {
+            blobinfo_t info;
+            
+            // Calculate features
+            area(labeled, &info, i);
+            perimeter(labeled, &info, i);
+            circularity(labeled, &info, i);
+            huInvariantMoments(labeled, &info, i);
+            
+            // Print features (multiplying floats by 1000 to print as int)
+            PRINTF("Blob %d | A: %d | P: %d | C: %d | Hu0: %d | Hu1: %d\r\n", 
+                   i, 
+                   info.area, 
+                   (int)info.perimeter, 
+                   (int)(info.circularity * 1000),
+                   (int)(info.hu_moments[0] * 1000),
+                   (int)(info.hu_moments[1] * 1000));
+        }
+        
+        // Visualize
+        copyUint8Image(labeled, dst);
+        scaleFast(dst, dst);            
+        deleteUint8Image(labeled);
+        // [DEVTRACKER 4.3] END
 
 
         // Convert uint8_pixel_t image to bgr888_pixel_t image for USB

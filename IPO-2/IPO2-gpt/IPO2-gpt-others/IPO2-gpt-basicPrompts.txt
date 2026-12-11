@@ -126,8 +126,7 @@ i don't understand it. and for you need to interpret the output & teach me about
 
 [1.6]
 brief about it (helping me learn). mention preqrequisits. provide a step-by-step walkthrough (code, CLI commands, etc whatever is suitable) to get it done. wait for me to upload results then validate results. to help me upload results, make sure to 'tee' the terminal outputs to "log-devtracker-[subsec].txt". 
-
-specify filenames with path that you might need to enumerate.
+if needed, specify filenames with path that you might need to enumerate.
 
 
 
