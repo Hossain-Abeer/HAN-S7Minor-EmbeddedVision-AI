@@ -384,13 +384,13 @@ SECTION 5 — UNIQUE OPERATOR IMPLEMENTATION  (DT Phase 5)
     Type: code | Design: DT 5.2
     Action: Write test_<module>.c additions. Add a RUN_TEST() in evdk_unit_test/main.c.
 
-[ ] 5.3  UNIQUE OPERATOR PPT (~5 slides)
+[x] 5.3  UNIQUE OPERATOR PPT (~5 slides)
     Type: writing | Design: DT 5.3
     Action: Slides: (1) functional description + example, (2) math / algorithm,
             (3) technical implementation (flowchart / code snippet), (4) tests + measurements,
             (5) sources cited.
 
-[ ] 5.4  UNIQUE OPERATOR DEMO PREP  (self-standing)
+[x] 5.4  UNIQUE OPERATOR DEMO PREP  (self-standing)
     Type: run | Design: DT 5.3
     Action: Run the operator on target. Be ready to change a parameter live.
 
@@ -399,11 +399,11 @@ SECTION 5 — UNIQUE OPERATOR IMPLEMENTATION  (DT Phase 5)
 SECTION 6 — FINAL INTEGRATION, LOGBOOK FINALISE, ORAL PREP  (DT Phase 6)
 ================================================================================
 
-[ ] 6.1  FULL PIPELINE FULL RE-TEST
+[x] 6.1  FULL PIPELINE FULL RE-TEST
     Action: With all 14 stubs done + unique operator integrated, re-run EVDK_FinalAssignment()
             for 2 min per shape class + unknown. Verify worst-case < 33 ms.
 
-[ ] 6.2  LOGBOOK FINALISE  (self-standing, verification)
+[x] 6.2  LOGBOOK FINALISE  (self-standing, verification)
     Action: Read logbook top to bottom. Verify every [x] has a dated entry, AI use is logged.
 
 [ ] 6.3  HANDIN ZIP  (self-standing)

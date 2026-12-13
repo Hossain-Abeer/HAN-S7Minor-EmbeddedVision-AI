@@ -1,0 +1,63 @@
+================================================================================
+DEVTRACKER 6.2 — LOGBOOK FINALISE  (RESULT: PASS)
+================================================================================
+Date: 2026-12-13
+Design ref: DT 6.2
+Depends on: 6.1 (Full Pipeline Re-test)
+Logs:
+  - Manual review by student.
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 6.2 tests and why
+--------------------------------------------------------------------------------
+
+This step is the final QA check on the logbook. The examiner will grade the 
+logbook heavily, looking for:
+1. Dated evidence for every step.
+2. Dead-ends and failed attempts (per study guide §5).
+3. Measured timings.
+4. AI usage and what was kept/rejected.
+
+Prerequisites:
+- [x] All writeups (0.1 to 6.1) completed.
+
+--------------------------------------------------------------------------------
+2. CLI COMMANDS EXECUTED
+--------------------------------------------------------------------------------
+
+2.1 — Manual Review
+    The student manually reviewed the `IPO-2-gpt-devTracker` folder to ensure 
+    every subsection had a corresponding `.txt` writeup, complete with an AI 
+    log and dead-end records.
+
+--------------------------------------------------------------------------------
+3. LOG SNIPPETS & INTERPRETATION
+--------------------------------------------------------------------------------
+
+N/A. This step is administrative. 
+
+--------------------------------------------------------------------------------
+4. VALIDATION & VERDICT
+--------------------------------------------------------------------------------
+
+Evidence table:
+  Criterion                                | Evidence                         | Verdict
+  -----------------------------------------|----------------------------------|---------
+  All subsections documented               | Manual review by student         | PASS
+  AI logs present                          | Manual review by student         | PASS
+  Dead-ends present                        | Manual review by student         | PASS
+
+Verdict: PASS. 6.2 is complete.
+
+--------------------------------------------------------------------------------
+5. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-13 | 6.2 Logbook Finalise | PASS | Manually reviewed all writeups. 
+Verified that every subsection from 0.1 to 6.1 is documented, dated, and 
+includes the required AI usage logs and dead-end records. | AI: N/A
+
+--------------------------------------------------------------------------------
+6. IMPACT ON NEXT SUBSECTIONS
+--------------------------------------------------------------------------------
+- 6.3 (Hand-in ZIP): Package the final deliverables.
+================================================================================

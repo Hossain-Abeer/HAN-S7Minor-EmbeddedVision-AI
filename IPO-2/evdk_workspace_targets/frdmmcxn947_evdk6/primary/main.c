@@ -525,9 +525,9 @@ int main(void)
     // EVDK_ExampleWebcamBgr888();
     // EVDK_ExampleWebcamBgr888TestPattern();
     // EVDK_ExampleWebcamUint8();
-     EVDK_ExampleTemplate();
+    // EVDK_ExampleTemplate(); // tests the UniqOp: Convex Hull
     // EVDK_ExampleDualcore();
-    // EVDK_FinalAssignment();
+     EVDK_FinalAssignment(); // actual pipeline
 
     // $$ main_extra_function_calls >
     // < main_extra_function_calls $$
@@ -1652,11 +1652,11 @@ void EVDK_FinalAssignment(void)
             circularity(labeled, &info, largest_blob);
             
             int is_known = 0;
-            // Final tuned thresholds based on your real-world data
+            // Final tuned thresholds based on your 2-minute stress test
             if (info.circularity > 0.95f) {
                 sprintf(result_str, "Circle");
                 is_known = 1;
-            } else if (info.circularity > 0.72f) {
+            } else if (info.circularity > 0.78f) {
                 sprintf(result_str, "Square");
                 is_known = 1;
             } else if (info.circularity > 0.45f) {
