@@ -1,0 +1,71 @@
+================================================================================
+DEVTRACKER 5.3 & 5.4 — UNIQUE OPERATOR PPT & DEMO PREP  (RESULT: PASS)
+================================================================================
+Date: 2026-12-13
+Design ref: DT 5.3, DT 5.4
+Depends on: 5.2 (Unit Tests)
+Logs: 
+  - 3-Slide Presentation (PowerPoint format)
+
+--------------------------------------------------------------------------------
+1. BRIEF — what 5.3 & 5.4 test and why
+--------------------------------------------------------------------------------
+
+5.3 requires the student to present the unique operator in a short 3-slide 
+format, covering the math, the implementation, and its viability in the pipeline.
+
+5.4 requires the student to be prepared to answer questions about the operator 
+and be ready to change a parameter live during the assessment.
+
+--------------------------------------------------------------------------------
+2. PRESENTATION STRUCTURE (3 Slides)
+--------------------------------------------------------------------------------
+
+Slide 0: Intro Slide (Image Background)
+  - Title: Unique Operator
+  - Subtitle: Convex Hull (Jarvis March)
+  - Student: Hossain Abeer (2120867)
+  - Course: AI-integrated Embedded Vision System
+  - Module: HAN S7 Minor IPO-2
+  - Lecturer: Hugo Arends
+
+Slide 1: Concept, Math & Data Flow
+  - What: Smallest convex polygon enclosing all pixels.
+  - How: Jarvis March. Integer cross-products (`ccw`), finding the most CCW point.
+  - Data Flow: Image -> Extract Pixels -> Find leftmost -> Iterate -> Point array.
+  - Core Code: The `ccw` function snippet.
+
+Slide 2: Pipeline Integration & Impact
+  - Where: Post-Morphology, Pre-Classification.
+  - Role: Bounding the blob for vertex counting (Triangle=3, Square=4, Circle>10).
+  - Trade-off: Adds 5.2ms. Circularity is <1ms. (Pictograph shows the fork).
+  - Verdict: Redundant. Circularity is mathematically faster.
+
+Slide 3: Why Convex Hull got left out
+  - Constraint: The 33ms budget (Final pipeline runs at 11.5ms).
+  - Redundancy: Circularity perfectly separates shapes at zero CPU cost.
+  - Cost: Convex Hull adds 5.2ms and \(O(N^2)\) complexity on noisy edges.
+  - Conclusion: Excluded to guarantee system stability, but fully validated 
+    (46/46 host tests, MCU verified).
+
+--------------------------------------------------------------------------------
+3. DEMO PREP (Parameter Change)
+--------------------------------------------------------------------------------
+
+During the oral exam, the examiner might ask: "What parameter controls the 
+complexity of the Convex Hull?"
+
+Answer: The thresholding parameter (`BRIGHTNESS_DARK` vs `BRIGHTNESS_BRIGHT`) 
+or the Morphological operations beforehand. If the image is not properly 
+thresholded or if border blobs are not removed, the Convex Hull will try to 
+wrap around noise, increasing \(N\) (number of points) and drastically increasing 
+the processing time.
+
+--------------------------------------------------------------------------------
+4. LOGBOOK ENTRY (canonical one-liner)
+--------------------------------------------------------------------------------
+2026-12-13 | 5.3 & 5.4 Unique Operator PPT | PASS | Designed a 3-slide deck 
+explaining the Convex Hull math, the pipeline trade-off (5.2ms vs <1ms), and 
+justification for exclusion from the final 11.5ms pipeline. Prepared for live 
+parameter-change Q&A. | AI: Used for slide structuring and flowchart generation.
+================================================================================

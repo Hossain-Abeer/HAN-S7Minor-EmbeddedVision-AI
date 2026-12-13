@@ -380,7 +380,7 @@ SECTION 5 — UNIQUE OPERATOR IMPLEMENTATION  (DT Phase 5)
     Action: Implement approved operator in the correct evdk_operators/.c.
             Add prototype between // $$ <name>_extra_h > markers in the header.
 
-[ ] 5.2  UNIQUE OPERATOR UNIT TESTS
+[x] 5.2  UNIQUE OPERATOR UNIT TESTS
     Type: code | Design: DT 5.2
     Action: Write test_<module>.c additions. Add a RUN_TEST() in evdk_unit_test/main.c.
 
