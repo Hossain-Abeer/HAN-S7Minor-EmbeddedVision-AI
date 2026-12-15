@@ -1,0 +1,512 @@
+`roadmap-devtracker3.0.txt`
+
+================================================================================
+IAI-GPT ROADMAP - DEVTRACKER 3.0 - PHASE 3 (DL REPORT DEVELOPMENT)
+================================================================================
+
+PURPOSE
+  Sole authority for development that produces DL report Sections 3-6 and
+  code appendices. Deep learning only: augmentation, CNN, transfer learning,
+  deployment, testing. Iterates on the completed classical-ML pipeline
+  (Full ML report, 0.2607 sealed-test macro-F1) as baseline.
+
+PREREQ ON ENTRY
+  - Full ML report complete and assessed PASS.
+  - dataset_clean.csv 492 rows; splits.csv group-by-clip roles:
+      train = clips 2,3,4 (245)
+      val   = clip 5      (128)
+      test  = clip 1      (119)
+  - crops on disk: unsorted_png/<class>/*.png
+  - retained 15 features + 3.1-final_pipeline.joblib (ML baseline only)
+  - requirements.txt pins TF ~2.15 (Keras 2), keras-tuner, tensorflow-hub,
+    torch ~2.2, transformers<4.40, Augmentor==0.2.12, numpy<2.0.
+  - DL report template: 6 sections + refs + code appendices.
+  - DL work NOT started.
+
+RULES
+  - Test set (clip 1, 119 crops) touched ONCE, at 4.3. No exceptions.
+  - Augmentation applied to TRAIN ONLY. Never val, never test.
+  - No horizontal/vertical flip. Numerals 2/3/5/6/9 change identity.
+    No rotation beyond +/-15 deg. No shear that distorts strokes.
+  - Group-aware CV inside train: LeaveOneGroupOut / 3-fold group CV,
+    groups=clip_id (train has only 3 clips: 2,3,4). Stratified 5-fold
+    group CV is impossible - document.
+  - class_weight balanced / targeted augmentation for thin classes.
+  - CPU-only. TF 2.15 / Keras 2 line. Seeds fixed (python, numpy, tf).
+  - Every run tees stdout to logs.
+  - One artefact per step, prefixed by step number.
+  - Do NOT re-open ML test results. DL comparison cites ML 0.2607.
+
+NUMBERING
+  Numerals only: 0 / 0.1 / 0.1.1.
+
+CONVENTIONS
+  repo  D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IAI
+  ~     D:\HAN\Semester 7 Minor\billiards-game-clips\IAI
+  DL_ROOT = ~\dl
+  dl dirs: dl\manifest, dl\models, dl\logs, dl\figures, dl\aug_preview
+  Activate venv before every session.
+  Run from repo root: python src\<script>.py
+
+================================================================================
+SECTION 0 - PREFLIGHT AND DL FRAMING
+================================================================================
+
+[ ] 0.1  VERIFY ML ARTEFACTS AND DL ENV
+    Type: verification
+    Prereq: none
+    Action: Confirm:
+              ~\dataset_clean.csv (492)
+              ~\splits.csv (492 roles)
+              ~\unsorted_png\1..15\*.png
+              ~\models\3.1-final_pipeline.joblib
+              requirements.txt pins
+              python -c "import tensorflow as tf; print(tf.__version__)"
+    Verify: 492 rows; 245/128/119; 15 classes; TF 2.15.x; numpy<2.
+    Save:   ~\dl\logs\0.1_preflight.txt
+    Debug:  TF>=2.16 -> wrong Keras line; reinstall per requirements.
+
+[ ] 0.2  CREATE DL CONFIG
+    Type: code
+    Prereq: 0.1
+    Deliver: src\config_dl.py
+    Content: DL_ROOT, MANIFEST_CSV, DL_MODELS_DIR, DL_LOGS_DIR,
+             DL_FIG_DIR, IMG_SIZE_CUSTOM=64, IMG_SIZE_TRANSFER=96,
+             CHANNELS=3, SEED=42, N_CLASSES=15, CLASS_IDS 1..15,
+             AUG params, TEST_ROLE="test".
+    Verify: Imports cleanly.
+
+[ ] 0.3  BUILD DL MANIFEST
+    Type: code + run
+    Prereq: 0.2
+    Deliver: src\dl_manifest.py -> ~\dl\manifest\dl_manifest.csv
+    Content: Inner join splits.csv with crop paths. Columns:
+             filename, rel_path, label, role, clip_id.
+             clip_id parsed via regex clip(\d+)_frame... Assert:
+             492 rows; role counts 245/128/119; 15 classes each role;
+             clip_id sets: train {2,3,4}, val {5}, test {1}.
+             Print per-role/per-class matrix and compare to 1.6.1 report.
+    Verify: Matrix equals 1.6.1_balance_report.txt exactly.
+    Save:   ~\dl\logs\0.3_manifest.txt
+    Debug:  Row mismatch -> splits/crops diverged; halt.
+
+[ ] 0.4  FREEZE ML BASELINE FACTS
+    Type: writing
+    Prereq: 0.3
+    Deliver: ~\dl\logs\0.4_ml_baseline.txt
+    Content: ML sealed test macro-F1 0.2607; accuracy 0.3025; 6 F1=0
+             classes; CV 0.7193 (leaky, L19); val 0.3425; class-12 sink;
+             structural {9,10,13}; shift-only {5,7,15}; val-only {2,4,8};
+             15/15 deploy PASS; timing 78.2/89.6 ms.
+             This is the comparison bar for DL report Section 6.
+    Verify: Numbers match Full ML report Sections 6-8.
+
+[ ] 0.5  UPDATE DL PROBLEM STATEMENT + REQUIREMENTS
+    Type: writing
+    Prereq: 0.4
+    Deliver: Docs\dl_problem_statement.md
+    Content: Updated SMART objective:
+               macro-F1 >= 0.50 on sealed 119-crop test (clip 1) AND
+               strictly above classical ML baseline 0.2607.
+               Per-class precision/recall reported; CPU-only; no cloud.
+             Update FR/TR table from ML Section 2.2/2.3 for DL:
+               FR1 classify 1..15; FR2 CM; FR3 per-class report;
+               FR4 reject non-numeral (mask_is_usable reuse);
+               FR5 CPU-only/no network; FR6 manifest split reproducible;
+               FR7 probability vector.
+               TR1 crop PNG input; TR2 fixed viewpoint/cloth;
+               TR3 pinned env (py3.11, TF2.15, numpy1.26);
+               TR4 test min 1/class 15/15;
+               TR5 inference <= 1000 ms/crop CPU;
+               TR6 no cloud; TR7 model reload deterministic;
+               TR8 model size <= 200 MB.
+             Each requirement paired with test method.
+    Record: DL report Section 2.
+
+================================================================================
+SECTION 1 - DATA AUGMENTATION AND PREPROCESSING (DL report Section 3)
+================================================================================
+
+[ ] 1.1  WRITE DL DATA LOADER
+    Type: code
+    Prereq: 0.5
+    Deliver: src\dl_data.py
+    Content: load_manifest(); load_image(path, size) -> RGB uint8/float;
+             build_arrays(role, size) -> X,y,clip_id;
+             preprocess(x): resize size, RGB, float32 /255.0;
+             optional transfer preprocess_input for MobileNetV2.
+             Assert arrays: train (245,size,size,3), val (128), test (119).
+    Verify: Imports; shapes correct; value range [0,1].
+    Save:   ~\dl\logs\1.1_loader.txt
+
+[ ] 1.2  WRITE AUGMENTATION MODULE
+    Type: code
+    Prereq: 1.1
+    Deliver: src\dl_augment.py
+    Content: augment_image(img, rng):
+               rotation +/-10 deg
+               scale 0.85..1.15
+               translate +/-8% width/height
+               brightness +/-15%
+               contrast 0.85..1.15
+               mild Gaussian noise sigma<=3
+             FORBIDDEN: flips, rotation >15, shear, cutout over numeral.
+             clip_id preserved via manifest (not filename).
+             Class-targeted policy:
+               base factor x3 all train;
+               classes with train count <10 (5,10,3,13) extra to >=30;
+               cap total augmented train ~<=1500.
+    Verify: No flipped outputs; label/clip_id unchanged.
+
+[ ] 1.3  GENERATE AUGMENTATION PREVIEW
+    Type: run
+    Prereq: 1.2
+    Deliver: ~\dl\figures\aug_preview\*.png
+    Content: For 1 sample per class, 1 original + 5 augmented variants.
+             Grid per class; save figure aug_preview_grid.png.
+             Log per-class augmentation counts before/after.
+    Save:   ~\dl\logs\1.3_aug_preview.txt
+    Record: DL report Section 3 (before/after examples, why methods).
+
+[ ] 1.4  BUILD AUGMENTED TRAIN SET GENERATOR
+    Type: code
+    Prereq: 1.2
+    Deliver: src\dl_dataset_tf.py
+    Content: tf.data pipeline:
+               train: load -> augment -> resize -> /255 -> shuffle/batch
+               val/test: load -> resize -> /255 -> batch (no aug)
+             Deterministic seeds; map with num_parallel_calls.
+             Also function to materialize augmented arrays if needed.
+    Verify: One batch shapes (B,size,size,3); labels int; no NaN.
+    Save:   ~\dl\logs\1.4_tfdata.txt
+
+[ ] 1.5  PREPROCESSING SANITY + BEFORE/AFTER
+    Type: run
+    Prereq: 1.4
+    Deliver: ~\dl\figures\preprocess_before_after.png
+    Content: Original crop vs resized/normalized (and augmented variant)
+             for 3 classes (1,5,10). Show pixel stats.
+             Explain resize (64 custom, 96 transfer), RGB, /255.
+    Save:   ~\dl\logs\1.5_preprocess.txt
+    Record: DL report Section 3 (each preprocessing step justified).
+
+[ ] 1.6  AUGMENTATION + BALANCE REPORT
+    Type: writing
+    Prereq: 1.3, 1.5
+    Deliver: ~\dl\logs\1.6_aug_balance.txt
+    Content: Table original vs augmented per-class train counts;
+             imbalance ratio before/after; explicit rationale for
+             scale jitter (ML L16 shift), rotation bounds (numeral
+             identity), no flips, targeted thin-class aug.
+    Record: DL report Section 3.
+
+================================================================================
+SECTION 2 - CUSTOM CNN: DESIGN, TRAINING, CV (DL report Section 4)
+================================================================================
+
+[ ] 2.1  DEFINE CUSTOM CNN
+    Type: code
+    Prereq: 1.4
+    Deliver: src\cnn_custom.py
+    Content: Input (64,64,3):
+               Conv2D(32,3,pad same)-BN-ReLU-MaxPool
+               Conv2D(64,3)-BN-ReLU-MaxPool
+               Conv2D(128,3)-BN-ReLU-MaxPool
+               GlobalAveragePooling
+               Dropout(0.3)
+               Dense(64,ReLU)
+               Dropout(0.2)
+               Dense(15,softmax)
+             Compile: Adam(1e-3), sparse_categorical_crossentropy,
+             metrics=[accuracy, F1 macro via custom or sklearn callback].
+             Print model.summary().
+    Verify: Summary printed; params counted; output 15.
+    Save:   ~\dl\logs\2.1_model_summary.txt
+
+[ ] 2.2  WRITE CUSTOM CNN TRAINER
+    Type: code
+    Prereq: 2.1
+    Deliver: src\train_custom.py
+    Content: Group CV on train: LeaveOneGroupOut (3 folds; clips 2,3,4).
+             For each fold: train on 2 clips (augmented), evaluate held
+             clip (no aug). class_weight from augmented train counts.
+             EarlyStopping on fold val macro-F1 (patience 5);
+             ReduceLROnPlateau optional.
+             Metrics: macro-F1, accuracy, per-class report on fold val.
+             Aggregate mean/std across 3 folds.
+             Save fold histories JSON; no test touch; clip5 val not used
+             for early stopping.
+    Verify: 3 fold reports; mean/std printed.
+    Save:   ~\dl\logs\2.2_custom_cv.txt, ~\dl\logs\2.2_histories.json
+
+[ ] 2.3  CUSTOM CNN HYPERPARAMETER SEARCH
+    Type: run
+    Prereq: 2.2
+    Deliver: ~\dl\logs\2.3_custom_search.txt
+    Content: Small manual grid on group CV:
+               lr {1e-3, 3e-4}
+               batch {16, 32}
+               dropout {0.2, 0.4}
+               optimizer {adam, sgd(momentum .9)}
+             <=16 runs; fixed seeds; early stopping.
+             Record best config by mean group-CV macro-F1.
+    Verify: best_config JSON saved; CV score recorded.
+    Save:   ~\dl\models\best_params_custom.json
+
+[ ] 2.4  FINAL CUSTOM CNN FIT + PERSIST
+    Type: code + run
+    Prereq: 2.3
+    Deliver: src\finalize_custom.py
+    Content: Build with best params; fit on full 245 train (augmented)
+             for epochs = median best epoch from CV; no val/test data.
+             Save ~\dl\models\custom_cnn.keras + preproc config JSON.
+             Reload check: predict_proba on 5 fixed train rows before/
+             after load, max|delta| < 1e-6.
+             Record train accuracy and group-CV mean/std (from 2.2/2.3).
+    Verify: model file; reload delta ~0; CV mean recorded.
+    Save:   ~\dl\logs\2.4_custom_final.txt
+
+[ ] 2.5  CUSTOM CNN OVERFIT/UNDERFIT CHECK
+    Type: run
+    Prereq: 2.4
+    Deliver: ~\dl\figures\custom_learning_curve.png
+    Content: From fold histories plot train vs fold-val macro-F1 vs
+             epoch; final train acc vs group-CV; gap discussion.
+             Optional learning curve by subsampling train sizes.
+    Save:   ~\dl\logs\2.5_custom_overfit.txt
+    Record: DL report Section 4 (overfitting, bias/variance).
+
+[ ] 2.6  CUSTOM CNN LAYER VISUALIZATION
+    Type: run
+    Prereq: 2.4
+    Deliver: ~\dl\figures\custom_activations_*.png
+    Content: Pick one test crop (no fitting). Build activation model
+             outputting conv block 1 and conv block 2 (>=2 layers).
+             Save feature-map grids (e.g. 8 channels per layer).
+             Explain what each layer detects: edges/strokes vs
+             numeral/ball-part patterns.
+    Save:   ~\dl\logs\2.6_custom_viz.txt
+    Record: DL report Section 4 (network internal representations).
+
+================================================================================
+SECTION 3 - TRANSFER LEARNING (DL report Section 4)
+================================================================================
+
+[ ] 3.1  DEFINE TRANSFER MODEL
+    Type: code
+    Prereq: 1.4
+    Deliver: src\transfer_model.py
+    Content: MobileNetV2(weights='imagenet', include_top=False,
+               input_shape=(96,96,3)), base frozen.
+             preprocess_input from tf.keras.applications.
+             Top: GlobalAveragePooling2D -> Dropout(0.3) ->
+                  Dense(15,softmax).
+             Compile Adam(1e-3), sparse CE, macro-F1 metric.
+             Print summary; count trainable params.
+    Verify: base frozen; trainable params only top.
+    Save:   ~\dl\logs\3.1_transfer_summary.txt
+
+[ ] 3.2  TRANSFER GROUP CV TRAINING
+    Type: run
+    Prereq: 3.1
+    Deliver: src\train_transfer.py
+    Content: Same LeaveOneGroupOut 3-fold CV on train, augmented train
+             only. Stage 1: frozen base, epochs <=20, early stop.
+             Save fold metrics and histories.
+    Verify: 3 fold reports; mean/std macro-F1.
+    Save:   ~\dl\logs\3.2_transfer_cv.txt
+
+[ ] 3.3  TRANSFER FINE-TUNE STAGE
+    Type: run
+    Prereq: 3.2
+    Deliver: ~\dl\logs\3.3_transfer_finetune.txt
+    Content: Unfreeze last block (e.g. last 30 layers), lr 1e-5,
+             re-run group CV or train/val split within train clips.
+             Compare frozen vs fine-tuned CV macro-F1.
+             Choose fine-tune depth by CV.
+    Verify: table frozen vs fine-tuned.
+
+[ ] 3.4  TRANSFER HYPERPARAMETER SEARCH
+    Type: run
+    Prereq: 3.3
+    Deliver: ~\dl\models\best_params_transfer.json
+    Content: small grid: lr {1e-3,1e-4}, dense units {64,128},
+             dropout {0.2,0.4}, unfreeze {none, last30}.
+             Group CV; record best.
+    Save:   ~\dl\logs\3.4_transfer_search.txt
+
+[ ] 3.5  FINAL TRANSFER MODEL FIT + PERSIST
+    Type: code + run
+    Prereq: 3.4
+    Deliver: src\finalize_transfer.py
+    Content: Best config; fit on full 245 train augmented; save
+             ~\dl\models\transfer_model.keras + preproc JSON.
+             Reload check delta < 1e-6. Record CV mean/std.
+    Save:   ~\dl\logs\3.5_transfer_final.txt
+
+[ ] 3.6  TRANSFER MODEL VISUALIZATION
+    Type: run
+    Prereq: 3.5
+    Deliver: ~\dl\figures\transfer_gradcam_*.png
+    Content: Grad-CAM on 3 test crops (or activation maps of top conv
+             layer). Explain what the model attends to.
+    Save:   ~\dl\logs\3.6_transfer_viz.txt
+    Record: DL report Section 4 (visualization for transfer model).
+
+================================================================================
+SECTION 4 - MODEL SELECTION, SEALED TEST, ERROR ANALYSIS (DL report Section 4/6)
+================================================================================
+
+[ ] 4.1  COMPARE CUSTOM VS TRANSFER
+    Type: decision
+    Prereq: 2.4, 3.5
+    Deliver: ~\dl\logs\4.1_model_selection.txt
+    Content: Table: group-CV macro-F1 mean/std, val clip5 macro-F1,
+             model size MB, inference ms/crop, trainable params.
+             Selection rule: higher group-CV macro-F1; tie-break
+             smaller size / faster inference. Record rationale.
+             Save selected model name to ~\dl\models\selected_dl_model.json.
+    Record: DL report Section 4 (model comparison + selection).
+
+[ ] 4.2  FINAL DL MODEL LOCK + PREPROC JSON
+    Type: code
+    Prereq: 4.1
+    Deliver: ~\dl\models\final_dl_model.keras,
+             ~\dl\models\final_dl_preproc.json
+    Content: Copy selected model to final name; JSON stores input size,
+             preprocessing mode (rescale vs mobilenet preprocess),
+             class order 1..15, model type.
+             Reload check deterministic on 5 rows.
+    Verify: delta < 1e-6.
+
+[ ] 4.3  ONE-SHOT SEALED TEST EVALUATION
+    Type: run
+    Prereq: 4.2
+    Deliver: src\evaluate_dl_test.py
+    Content: Load final model; predict 119 test crops ONCE (no aug).
+             Emit confusion matrix PNG, classification_report txt,
+             macro-F1, accuracy, min per-class F1, n_zero_f1.
+             Compare to ML baseline 0.2607 and SMART 0.50.
+             Write 4.3-test_summary.csv.
+             No re-fit, no re-tune, no second pass.
+    Save:   ~\dl\figures\4.3-cm_test_dl.png
+            ~\dl\logs\4.3-classification_report.txt
+            ~\dl\logs\4.3-test_report.txt
+    Record: DL report Section 4 + Section 6 (vs ML 0.2607).
+
+[ ] 4.4  ERROR ANALYSIS
+    Type: run
+    Prereq: 4.3
+    Deliver: src\dl_error_analysis.py
+    Content: Top-20 off-diagonal test confusions; class-12 sink check;
+             per-class failure categories structural/shift/val-only
+             (same method as ML 3.3) for direct comparison.
+             Check L6/L7 pairs (6/9,4/9,11/1,2/5) and 3/4, 13/12,10/12.
+    Save:   ~\dl\logs\4.4_error_analysis.txt,
+            ~\dl\figures\4.4-error_pairs.png
+    Record: DL report Section 4 + 6.
+
+[ ] 4.5  UNEXPECTED BEHAVIOUR NOTE
+    Type: writing
+    Prereq: 4.3, 4.4
+    Deliver: append ~\dl\logs\4.3-test_report.txt
+    Content: deviations, surprises, limitations; CV vs test gap;
+             augmentation effect vs ML; no retune statement.
+    Record: DL report Section 5/6.
+
+================================================================================
+SECTION 5 - DEPLOY AND TEST (DL report Section 5)
+================================================================================
+
+[ ] 5.1  WRITE DL PREDICT WRAPPER
+    Type: code
+    Prereq: 4.2
+    Deliver: src\dl_predict.py
+    Content: load_model(); preprocess_crop(path) -> array with final
+             preproc JSON; predict_crop -> (label, proba, status);
+             batch folder -> CSV. Reuse mask_is_usable for FR4 reject
+             path (label=-1, status=mask_unusable).
+             No retraining; model self-contained.
+    Verify: Imports; one crop returns 15 proba summing 1.
+    Save:   ~\dl\logs\5.1_predict_smoke.txt
+
+[ ] 5.2  WRITE DL TEST PLAN
+    Type: writing
+    Prereq: 0.5, 5.1
+    Deliver: Docs\test_plan_dl.md
+    Content: Table FR1-FR7, TR1-TR8 updated for DL with measurement
+             method and pass criterion (same IDs; inference <=1000ms;
+             model size <=200MB; reject 5/5; no network AST scan).
+    Verify: Every requirement has named test.
+    Record: DL report Section 5 + Section 2.
+
+[ ] 5.3  WRITE DL DEPLOY TEST HARNESS
+    Type: code
+    Prereq: 5.2
+    Deliver: src\dl_deploy_test.py
+    Content: Execute all requirements: batch 119 test via dl_predict
+             REPRO equals 4.3 macro-F1; reject batch 5 non-numeral;
+             timing N=50 median/p95; AST scan 0 network imports;
+             model reload delta; size MB; env versions; manifest split.
+             Emits results CSV + log.
+    Verify: All rows PASS/FAIL/PENDING.
+    Save:   ~\dl\logs\5.3_deploy_results.txt,
+            ~\dl\deploy_results_dl.csv
+
+[ ] 5.4  RUN DL DEPLOY TESTS
+    Type: run
+    Prereq: 5.3
+    Deliver: run harness
+    Content: Execute; record measured vs target.
+             REPRO must equal 4.3 test macro-F1 exactly.
+    Save:   ~\dl\logs\5.4_deploy_run.txt
+    Record: DL report Section 5.
+
+[ ] 5.5  DEPLOY UNEXPECTED BEHAVIOUR + DOCUMENTATION
+    Type: writing
+    Prereq: 5.4
+    Deliver: append ~\dl\logs\5.4_deploy_run.txt
+    Content: deviations, reject provenance, timing, limitations.
+             Summary table of artefacts and paths.
+    Record: DL report Section 5.
+
+================================================================================
+SECTION 6 - DL REPORT ARTEFACT INDEX
+================================================================================
+
+[ ] 6.1  WRITE DL ARTEFACT INDEX
+    Type: writing
+    Prereq: 5.5
+    Deliver: Docs\artefact_index_dl.md
+    Content: Table: artefact path -> DL report section -> what it proves.
+             Cover augmentation previews, preprocessing before/after,
+             model summaries, CV logs, search logs, final models,
+             learning curves, activation/Grad-CAM figures, test CM/report,
+             error analysis, deploy results.
+    Verify: Every DL artefact listed once.
+    Record: Writing aid only.
+
+================================================================================
+DEFERRED - NOT IN THIS DEVTRACKER
+================================================================================
+  - TFLite / quantization / pruning / SBC deployment.
+  - Flask / Docker packaging.
+  - Re-splitting or re-recording source data.
+  - Re-running ML classical pipeline.
+  - Full-system integration in S7 parent project.
+  - Report prose drafting steps (writing handled separately).
+
+================================================================================
+CRITICAL PATH (if time collapses)
+================================================================================
+  0.1 -> 0.3 -> 1.1 -> 1.2 -> 1.4 -> 2.1 -> 2.2 -> 2.4
+  -> 3.1 -> 3.2 -> 3.5 -> 4.1 -> 4.3 -> 5.1 -> 5.2 -> 5.3 -> 6.1
+
+  Deferrable under pressure: 1.3, 1.5, 1.6, 2.3, 2.5, 2.6, 3.3, 3.4,
+  3.6, 4.4, 4.5, 5.4 (run still), 5.5.
+  Non-deferrable: 1.2 (augmentation), 2.2 (custom CV), 3.2 (transfer CV),
+  4.3 (sealed test), 5.3/5.4 (deploy results).
+
+================================================================================
+END OF DEVTRACKER 3.0
+================================================================================

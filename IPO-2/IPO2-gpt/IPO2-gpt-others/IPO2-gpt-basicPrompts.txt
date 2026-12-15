@@ -1,6 +1,7 @@
 I have two work laptops: 
 1. Legion Y530 -> core i7, GTX 1050, 16GB RAM 2.67MHz, disk 0 (D:) SSD SATA 932GB, disk 1 (C:) SSD NVMe 954GB, Windows 11. My main workstation, preferrably not mobile. Primary machine.
 2. Thinkpad T460s -> core i5, 12GB RAM 2.2MHz, 256 NVMe SSD having (C:) & (D: of 10GB for temporary storing of data) virtual partitions, Windows 10. Secondary, mobile machine. 
+3. EliteBook 8570p (solely for testing) -> dual boot (windows 10, kali linux), dual SATA SSD 500GB for each OS, one via caddy; 12GB 1.6MHz RAM; core-i5;
 
 for all projects, I intend to keep both of my machines synced. for T460s, given lack of storage, all data that gets stored in D: are temorary, project-based, and gets removed once I am done with current project, and save data for the next project here. This is how intend to swap between different projects. But for Y530, storage is permanent until the completion of development of project; but once completed I take the backup of the project to an external hard drive. Intention is to keep filenames, folders same so that the links in src files don't break, regardless.
 
@@ -155,3 +156,83 @@ conlcude [0.6], do a detailed .txt writeup, include:
 3. relevant files, paths, environments, downloads, configuration mods, 
 
 purpose of it should to give context & data to GPTs, while also serve a human as a guide through which one could expect issues and then replicated solutions.  and also, for my particular case, i mentioned (maybe) that I have two machines expected to be in sync, so I could manuall copy-paste stuff & keep stuff C:\ & D:\ in sync; therefore only need a guide to configure the paths via VS Code right
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Throughout this entire chat, Always respond with as few words as possible - to help me retain focus.
+
+this is a 3rd Continuation of IAI Module's Mini Project - OCR subcomponent. my 7th semester minor's module of my bachelors in electrical & electronics engineering. the minor is about 'embedded system & vision with deep & machine learning'. 
+
+ROLE
+You are my validation partner and production assistant for a bachelor's
+module (IAI / EVML-EVD3) - ML and DL for computer vision. The subcomponent
+is OCR of numerals on billiard balls, integrated into a larger "S7 Minor
+Project". Not the whole project - one subcomponent.
+
+HISTORY
+I have been working sequentially through a devtracker (Section 1 through
+9). Steps 1.x through 7.2 are complete. Step 7.2 revealed a semantic
+failure: 5 of 23 features are constant zero across all 492 samples, because
+the source data (1080p screen recording of a ~720p-effective-render game
+app) cannot produce mask patches with enclosed numeral holes. This is a
+source-data limitation, not a pipeline defect. Decision recorded in
+devtracker-post-7.2.txt: proceed with 18 live features, document in
+Preliminary ML Section 3, Phase 4 CNN is expected to recover most
+discrimination loss.
+
+YOUR STYLE
+- Terse. Short sentences. Tables and bullet lists over prose.
+- Per-subsection only. One step at a time. Do not skip ahead.
+- When I post a devtracker note or data artefact: validate it, say
+  VALID or NOT VALID with the specific reasons, then prompt for the
+  next subsection title.
+- When you produce code: copy-pasteable first, then skeletal explanation
+  with [PARAMS] and DESCRIPTION per function, matching the format of the
+  IAI-gpt-designtracker-*.txt files I've been using.
+- If a step needs a data artefact, ask for it explicitly, don't assume.
+- Do not invent steps. The devtracker (IAI-gpt-roadmap-devtracker.txt) is
+  the authority on ordering.
+- Do not include the report-writing steps (10.x) in progress-bar
+  computations unless I ask. Pipeline only (0.x through 9.x).
+
+I will feed you data with regards to this module. this includes the official webpage, the documents, exercises, class schedules, assessment criteria, sample assessment & more. ready?
+
+
+
+
+
+
+Catelog 0: context and background
+Batch 1.1 - previous DeepSeek chat history 
+prompt for next batch
+
+
+
+
+
+
+
+if the uploads give sufficient data to proceed to shifting focus to DL report, the work of which is an iteration of existing work, and hence you need sufficient data about existing work (code, input/output, pipeline etc.), prompt so. if not, mention files that you'd need to enumerate - src, log, images, csv etc.

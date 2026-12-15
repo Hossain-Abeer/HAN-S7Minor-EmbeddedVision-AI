@@ -1,8 +1,13 @@
-cd "D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IAI"
+Set-Location "D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IAI"
+$root = (Get-Location).Path
 Get-ChildItem -Recurse -File -Force |
-  Where-Object { $_.FullName -notmatch '\\(\.git|__pycache__|\.pytest_cache)\\' } |
+  Where-Object {
+    $_.FullName -notmatch '\\(\.git|__pycache__|\.pytest_cache)\\' -and
+    $_.FullName -ne (Join-Path $root "IAI-repo-tree.txt")
+  } |
   Sort-Object FullName |
   ForEach-Object {
-    "{0,8} KB  {1}" -f [math]::Round($_.Length/1KB,1), $_.FullName.Replace("$PWD\", '')
+    $rel = $_.FullName.Substring($root.Length).TrimStart('\')
+    "{0,8} KB  {1}" -f [math]::Round($_.Length / 1KB, 1), $rel
   } |
-  Out-File -Encoding UTF8 -Width 4096 ""D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IAI\IAI-repo-tree.txt"
+  Out-File -Encoding UTF8 -Width 4096 (Join-Path $root "IAI-repo-tree.txt")
