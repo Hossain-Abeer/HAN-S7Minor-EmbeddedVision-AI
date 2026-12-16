@@ -1,0 +1,313 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 2.4 FINAL CUSTOM CNN FIT + PERSIST
+================================================================================
+Step    : 2.4
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code + run
+Prereq  : 1.1-1.6, 2.1, 2.2, 2.3 PASS
+Status  : PASS (val diagnostic 0.9075 — best DL generalization yet)
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Train ONE final custom CNN on FULL 245-crop train (augmented → 783) using
+the 2.3 winning config (lr=1e-3, bs=16, sgd). Epochs = median of 2.3
+per-fold best epochs ([1, 23, 11] → 11). No validation in the training
+loop, no early stopping — the median is "how many epochs did the winner
+need" proxy. Persist model + preproc JSON. Reload check: predict_proba on
+5 fixed train rows before and after save; max|Δ| < 1e-6.
+
+Diagnostics recorded, NOT used to retune:
+  - train accuracy, train macro-F1 (expect 0.9-1.0)
+  - val (clip 5) accuracy, macro-F1 (extrapolation diagnostic; ML 0.3425)
+
+Caveat documented, not acted on:
+  - median of all 3 folds = 11; median of successful folds (clip-3,
+    clip-4 val) = 17. Roadmap literal = 11. Result 0.9075 is good → no
+    retune.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 1.1-1.6, 2.1, 2.2, 2.3 PASS.
+- DL\models\best_params_custom.json (2.3) present.
+- DL\log-devTracker3\2.3_custom_search.json (for best_epochs lookup).
+- venv active; TF 2.15 / Keras 2 / sklearn.
+- DL\models\ writable.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+No prior file modified (new script only — no comment-out-and-replace needed).
+
+Create src\DL_finalize_custom.py, then:
+  Test-Path src\DL_finalize_custom.py
+  Test-Path DL\models\best_params_custom.json
+  Test-Path DL\log-devTracker3\2.3_custom_search.json
+  python src\DL_finalize_custom.py    # tee -> log-devtracker3-2.4.txt
+  check DL\models\custom_cnn.keras + custom_cnn_preproc.json exist
+
+--------------------------------------------------------------------------------
+CODE (src\DL_finalize_custom.py, core)
+--------------------------------------------------------------------------------
+def set_seeds(seed): random.seed; np.random.seed; tf.random.set_seed
+
+def build_full_train_arrays():
+    train = manifest[role=="train"]                   # 245 rows, clips 2+3+4
+    y_tr_orig = label - 1                             # 1..15 -> 0..14 (Keras)
+    counts = train.label.value_counts(); plan = plan_augmentation(counts)
+    for cid in CLASS_IDS:
+        n_add = max(0, plan[cid]["target"] - len(idx))
+        rng = default_rng(SEED + 100000 + cid*13)     # no fold term (final fit)
+    returns X_tr (783,64,64,3), y_tr (0..14), 245, 783
+
+def load_val_arrays():
+    val = manifest[role=="val"]                       # clip 5, 128 rows
+    returns X_val (128,64,64,3), y_val (0..14)        # NO aug (diagnostic)
+
+main():
+    bp = json.loads(best_params_custom.json); cfg = bp["config"]
+    search = json.loads(2.3_custom_search.json)
+    best_epochs = [d["best_epoch"] for d in search["best"]["fold_details"]]
+    median_epoch = int(np.median(best_epochs))        # 11
+
+    set_seeds(SEED); X_tr,y_tr,n_orig,n_aug = build_full_train_arrays()
+    set_seeds(SEED); model = build_custom_cnn(); compile_custom(model, **cfg)
+    hist = fit(X_tr, y_tr, batch_size=cfg["batch_size"],
+               epochs=median_epoch, verbose=0)
+
+    train_acc, train_mf1 = predict-and-score(X_tr, y_tr)
+    X_5 = X_tr[:5]; proba_before = predict(X_5)
+    model.save(models/custom_cnn.keras)
+    preproc = {model_path, input_shape, n_classes, class_ids,
+               preproc "float32 /255", config, epochs, batch_size,
+               n_train_orig, n_train_aug}
+    preproc_path = models/custom_cnn_preproc.json
+
+    loaded = load_model(custom_cnn.keras, custom_objects={"MacroF1": MacroF1},
+                        compile=False)
+    proba_after = loaded.predict(X_5)
+    delta = max|proba_before - proba_after|; assert delta < 1e-6
+
+    X_val, y_val = load_val_arrays()
+    y_val_pred = loaded.predict(X_val).argmax(-1)
+    val_acc, val_mf1 = (sklearn accuracy_score, f1_score labels=1..15)
+
+    print diagnostics; print PASS
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+winning config   : {'lr': 0.001, 'batch_size': 16, 'optimizer': 'sgd'}
+CV mean (2.3)    : 0.6099  std 0.4112
+CV folds (2.3)   : [0.0296, 0.9333, 0.8667]
+best_epochs (2.3): [1, 23, 11]  -> median = 11
+full train       : 245 orig -> 783 aug
+fit time         : 15.8s (epochs=11, bs=16)
+train accuracy   : 0.9400
+train macro-F1   : 0.9367
+wrote custom_cnn.keras (872.7 KB)
+wrote custom_cnn_preproc.json (545 B)
+reload max|delta| (5 rows) : 0.000e+00
+val (clip 5) accuracy : 0.9688
+val (clip 5) macro-F1 : 0.9075
+  (diagnostic only; NOT used for training or selection)
+total wall time  : 18.2s
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+D1. None functional.
+
+D2. .keras file not uploaded (upload UI rejects .keras extension). Not
+    required for validation — reload check runs inside the script; log
+    confirms size (872.7 KB) + delta (0.000e+00). No further action.
+
+Note: TF oneDNN/deprecation warnings informational; harmless.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS; why the result matters)
+--------------------------------------------------------------------------------
+1. Reload integrity proven: delta = 0.000e+00 exactly. Persisted model
+   reproduces predict_proba bit-for-bit. Size 872.7 KB — under TR8 (200 MB)
+   with 230x headroom.
+
+2. val (clip 5) macro-F1 = 0.9075 vs ML 0.3425 → +0.565. Same clip, same
+   role, same source data. This validates the DL-iteration thesis: CNN
+   learned cross-clip-robust features that ML's hand-crafted features
+   (absolute measurements like blob_area_ratio, projection bins) cannot
+   learn (L16 scale shift).
+
+3. Matches 2.3 CV pattern: clips 3,4 (and now 5) form a learnable
+   distribution; clip 2 is the outlier. 2.3 CV: val3=0.933, val4=0.867,
+   val2=0.030. 2.4 val5=0.9075 slots into the consistent group.
+
+4. Train acc 0.9400 < val acc 0.9688 is unusual but explainable:
+   - train is 783 augmented samples with full 15-class spread
+   - val is 128 samples with clip-5 class composition (class 9 absent)
+   - accuracy is dominated by frequent classes
+   - macro-F1 (the honest metric): train 0.9367 > val 0.9075 — healthy
+     small gap; mild overfit, not pathological.
+
+5. Not fully converged at 11 epochs (train 0.94). Median of [1, 23, 11]
+   is a compromise; fold 1 wanted 23, fold 2 wanted 11, fold 0 wanted 1.
+   Result 0.9075 is good → no retune. 17 (median of successful folds)
+   would be post-hoc tuning → NOT done.
+
+6. THE UNKNOWN — sealed test (clip 1). ML: val 0.3425 → test 0.2607
+   (drop 0.08). CNN: val 0.9075 → test ??. Two scenarios:
+   - clip 1 like clip 5 → test ~0.83-0.90 → SMART 0.50 PASS, beats ML
+     0.2607 by wide margin
+   - clip 1 like clip 2 (extrapolation) → test ~0.02-0.10 → SMART FAIL,
+     similar to ML
+   Coin flip; 4.3 will settle. Do NOT retune after seeing 4.3.
+
+7. Comparison to ML (the numbers §4/§6 will cite):
+   ML: val 0.3425, test 0.2607, model 2.62 MB (joblib)
+   DL: val 0.9075, test pending, model 0.87 MB (keras)
+   DL beats ML on val by +0.565. Same roles, same source.
+
+VERDICT: PASS.
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+2.1: define + compile + shape smoke (no training).
+2.2: baseline CV (0.3164) → diagnose lr too high.
+2.3: grid search → pick sgd+bs16 (CV 0.6099, beats SMART).
+2.4: FINAL model on FULL train. First persisted .keras. First val
+     diagnostic on clip 5. First number directly comparable to ML val
+     0.3425.
+
+Differs from 2.2/2.3:
+- 2.2/2.3 = CV evidence (multiple folds, per-fold metrics)
+- 2.4 = ONE final model trained on all train data, no val in the loop;
+  diagnostics reported post-hoc for §4/§6
+- 2.4 produces the artefact that 4.3 will load and evaluate on sealed test
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+2.4 ran first try. No failed iterations in 2.4 itself.
+
+Related (for context):
+- 2.1 attempt 1: crashed on label range (label 15 outside [0,15)). Fixed.
+- 2.2 attempt 1: label fix. Attempt 2: macro denominator fix.
+- 2.3 attempt 1: dropout kwargs TypeError. Attempt 2: IndentationError
+  (triple-quote inside function body). Attempt 3: PASS.
+
+Total edit history is in 2.1/2.2/2.3 notes.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+No new comments or comment-outs in 2.4 (new file only).
+
+Carried from 2.3:
+- DL_cnn_custom.py: original compile_custom commented with #; new
+  compile_custom with optimizer arg active.
+- DL_search_custom.py: dropout kwargs commented with #; dropout removed
+  from grid dict.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Median epoch selection from CV.
+   2.3 best_epoch per fold = the epoch where val_macro_f1 peaked. Median
+   across folds = "typical convergence point for the winning config".
+   Fold 0 wanted 1 (early collapse, val near-random → ES fires fast),
+   fold 1 wanted 23 (real learning), fold 2 wanted 11. Median 11 is a
+   compromise biased toward the fold-2 regime. Alternative: median of
+   successful folds = 17. Roadmap specified median of 3; applied literally.
+
+2. No validation during final fit — why.
+   Training on full train + early stop against val would leak. Instead:
+   fixed epochs from CV, no early stop, no val loss monitoring. Clean
+   separation: 2.2/2.3 own the measurement; 2.4 owns the final fit.
+   Val (clip 5) computed AFTER fit as diagnostic only, never used to
+   affect training or model selection.
+
+3. Reload check pattern.
+   predict_proba on 5 fixed rows before save, after reload → delta must
+   be < 1e-6. Catches save/load bugs, custom_objects missing (MacroF1
+   needs to be passed to load_model; compile=False avoids rebuilding
+   metrics that reference the class). Result delta = 0.000e+00 exact.
+
+4. Keras 2.15 load_model needs custom_objects.
+   MacroF1 is a custom Metric subclass. load_model(..., compile=False,
+   custom_objects={"MacroF1": MacroF1}) works. compile=False skips
+   rebuilding metrics (fine for inference).
+
+5. Train acc < val acc is not necessarily a bug.
+   Class imbalance + different class composition between train and val
+   can flip accuracy ordering. Macro-F1 (the honest metric) correctly
+   shows train > val. Always check both: accuracy alone can mislead.
+
+6. Val 0.9075 vs ML 0.3425 — the DL iteration thesis validated.
+   Same data split, same source, same roles. CNN learned region-based
+   features that generalize across clips; ML hand-crafted features are
+   absolute measurements that collapse under scale shift (L16). This is
+   the justification for the DL report iteration.
+
+7. What 2.4 does NOT establish.
+   - Not the sealed test result (4.3).
+   - Not the final choice of custom vs transfer (4.1 — transfer to be
+     trained in 3.x and compared).
+   - Not a claim to beat ML test 0.2607 (clip 1 unseen, unknown).
+   - Not a claim SMART 0.50 will be met (depends on clip 1).
+   - Not a claim the model is "done" (transfer model may beat it).
+
+8. Model size 872.7 KB and TR8.
+   .keras = architecture + weights + optimizer state. 873 KB is ~230x
+   under TR8 (200 MB). Even smallest transfer model would be 10-20 MB.
+   No size concern either way.
+
+9. Preproc JSON as contract for 4.3/5.1.
+   custom_cnn_preproc.json carries input_shape, preproc mode, class_ids,
+   config — everything the deployment wrapper (5.1) and sealed test (4.3)
+   need. Never re-hardcode; read this file.
+
+10. What 2.5 will plot.
+    2.2_histories.json has per-epoch loss/val_loss/acc/val_acc/macro_f1/
+    val_macro_f1 per fold. 2.5 will plot these for learning curves.
+    2.4 doesn't add history (fixed epoch, no callbacks) — LC uses 2.2's
+    per-fold curves.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_finalize_custom.py                                (new)
+DL\models\custom_cnn.keras                               (new, 872.7 KB)
+DL\models\custom_cnn_preproc.json                        (new, 545 B)
+DL\log-devTracker3\log-devtracker3-2.4.txt               (tee)
+
+No data modified. No test set touched. Val (clip 5) computed post-hoc
+as diagnostic only.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 2.5 (learning curves): plot 2.2_histories.json (per-fold histories).
+  2.4 has no per-epoch history to plot. LC figure shows:
+    * fold 1 (val clip 3): val_macro_f1 rises to 0.933 at epoch 26 — coalescence
+    * folds 0/2: val_macro_f1 near random (0.016-0.071) — collapse
+  Explains the 2.3 config story.
+- 2.6 (custom activations): use custom_cnn.keras to extract layer
+  activations on one test crop. Visualise 2+ layers (conv1, conv2).
+- 3.x (transfer learning): parallel pipeline with MobileNetV2 at 96×96.
+  Compare against custom CNN at 4.1.
+- 4.3 (sealed test): load custom_cnn.keras + custom_cnn_preproc.json;
+  evaluate on clip 1 (119 crops) ONCE. Compare to ML 0.2607 and SMART
+  0.50. No retune after seeing result.
+- 5.1 (DL predict wrapper): read custom_cnn_preproc.json for preproc mode
+  + class_ids. Reuse mask_is_usable for FR4 reject.
+- If 4.3 val-to-test drop is large (e.g. val 0.91 → test 0.05), that
+  confirms clip-1 like clip-2 extrapolation regime — the honest limit
+  of the current data split.
+- Do NOT retune 2.4 epochs to 17 after seeing val 0.9075 — post-hoc;
+  documented only.
+================================================================================
+END OF NOTE
+================================================================================
