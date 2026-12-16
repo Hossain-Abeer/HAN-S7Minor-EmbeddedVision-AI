@@ -41,6 +41,39 @@ RULES
   - Do NOT duplicate the tee log into a second .txt unless a later step or
     the report cites that file by name.
   - Do NOT re-open ML test results. DL comparison cites ML 0.2607.
+  - no deletion of existing code from previous subsec is acceptable (even if it no particular subsec is pointed via comments). only commenting out of existing code, then replacing it with the new code (along with the previous code as part of the comment), of course with a comment header of the subsec the new edit/insert/mod belongs to
+  - give 'find & replace' instructions so i could simply copy-paste them
+  - Code modification protocol (comment-out-and-replace; NEVER delete):
+    Applies whenever a subsection edits, inserts into, or modifies an existing
+    file produced by a prior subsection.
+    1. Existing code is NEVER deleted. It stays in place, commented out.
+    2. Comment-out style — MATCHES CONTEXT (does NOT default to """..."""):
+         Inside a function/method body  -> prefix every line with `#`.
+           (Triple-quoted blocks at column 0 inside a function body are
+            STRING-LITERAL STATEMENTS that terminate the function body.
+            Do NOT use """...""" inside functions.)
+         Module-level or class-level    -> `"""..."""` wrap is OK.
+       Rule of thumb: if the surrounding code is indented, use `#` per line.
+    3. Header ABOVE the commented-out old code (line before the block):
+         # [<origin_subsec>] <file-or-fn>: <what the old code IS/DOES>
+       <origin_subsec> = the subsection that originally produced that code
+       (e.g. 2.1). The briefing describes the code, not the coming change.
+    4. Header ABOVE the new code (line before the new definition):
+         # [<current_subsec>] <TITLE IN CAPS>: <briefing of the change>
+       <current_subsec> = the subsection doing the edit (e.g. 2.3).
+       The briefing describes what changed and why.
+    5. New code sits immediately after its header, at the same position the
+       old code occupied. Two-header pair per edit:
+         # [old_subsec] <old code briefing>
+         <commented-out old code, `#` per line if inside a function>
+         # [new_subsec] <NEW TITLE>: <new code briefing>
+         <new code>
+    6. Accumulated edits: later modifications to already-modified code
+       comment out the CURRENT active block (adding a fresh origin header
+       that names the subsec of that active block), then add the new header
+       + new block. Full audit trail preserved; nothing is ever deleted.
+    7. The tee log records the edit history; the file itself is self-
+       documenting via these headers.
 
 NUMBERING
   Numerals only: 0 / 0.1 / 0.1.1.

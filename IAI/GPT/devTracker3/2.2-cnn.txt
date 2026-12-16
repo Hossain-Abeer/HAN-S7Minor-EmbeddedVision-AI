@@ -1,11 +1,11 @@
 ================================================================================
-IAI-GPT-DEVTRACKER3 - 2.2 CUSTOM CNN GROUP CV
+IAI-GPT-DEVTRACKER3 - 2.2 CUSTOM CNN GROUP CV (CORRECTED)
 ================================================================================
 Step    : 2.2
-Parent  : Devtracker 3.0 - Phase 3
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
 Type    : code + run
-Prereq  : 2.1 PASS, 1.1-1.6 PASS
-Status  : PASS (mechanically; high fold variance documented)
+Prereq  : 1.1-1.6 PASS, 2.1 PASS
+Status  : PASS (mechanically; huge fold variance documented)
 Date    : <fill>
 
 --------------------------------------------------------------------------------
@@ -14,24 +14,23 @@ BRIEF
 Trains the 2.1 custom CNN with LeaveOneGroupOut CV over the 3 training clips
 {2,3,4}. Each fold: hold one clip as val, train on the other two with
 per-fold augmentation (plan recomputed on fold's counts), evaluate on held
-clip (no aug). 3 folds → mean/std macro-F1. Emits one structured JSON
-(2.2_histories.json) that 2.5 learning-curves will consume.
+clip (no aug). 3 folds → mean/std macro-F1 over 15 fixed classes. Emits
+2.2_histories.json for 2.5 learning curves.
 
-Why LeaveOneGroupOut (not k-fold): ML lost 0.38 CV→val because CV folds
-split rows inside clips (L19). DL must split by clip so each fold is an
-honest cross-clip test. Train has 3 clips → 3 folds.
+Why LeaveOneGroupOut not k-fold: ML lost 0.38 CV→val because CV folds split
+rows inside clips (L19). DL must split by clip so each fold is an honest
+cross-clip test. Train has 3 clips → 3 folds.
 
-Decision override from roadmap: roadmap 2.2 said "class_weight from
-augmented train counts". 1.6 decided NO class_weight (augmentation is the
-lever, 8.6→4.3). 2.2 follows 1.6 — no class_weight in model.fit.
+Roadmap 2.2 said "class_weight from augmented train counts". 1.6 decided no
+class_weight (augmentation is the lever, 8.6→4.3). 2.2 follows 1.6.
 
-Per-fold class absence: a thin class may fall entirely in the held-out
-clip → zero train samples for that fold. Logged; fold macro-F1 includes
-0 for those classes (honest, matches sklearn zero_division=0).
+Per-fold class absence: a thin class may be entirely in the held-out clip →
+zero train samples for that fold. Logged; fold macro-F1 includes 0 for the
+absent class (sklearn zero_division=0, labels=range(1,16)).
 
-Speed choice: per-fold arrays materialised (deterministic aug per fold,
-fast). On-the-fly tf.data aug reserved for 2.4 final training. CV is a
-measurement — reproducibility > per-epoch diversity.
+Speed: per-fold arrays materialised (deterministic aug per fold). On-the-fly
+tf.data aug reserved for 2.4. CV is measurement → reproducibility over
+per-epoch diversity.
 
 --------------------------------------------------------------------------------
 PREREQUISITES
@@ -55,12 +54,12 @@ def set_seeds(seed): random.seed, np.random.seed, tf.random.set_seed
 def build_fold_arrays(tr_df, va_df, val_clip, size):
     y_tr_orig = tr_df["label"].to_numpy(np.int32) - 1    # 1..15 -> 0..14 (Keras)
     y_va      = va_df["label"].to_numpy(np.int32) - 1
-    counts = tr_df["label"].value_counts().to_dict()
-    plan   = plan_augmentation(counts)                    # per-fold, not global
+    counts    = tr_df["label"].value_counts().to_dict()
+    plan      = plan_augmentation(counts)                # PER-FOLD, not global
     for cid in CLASS_IDS:
-        idx = np.where(y_tr_orig == cid-1)[0]
+        idx   = np.where(y_tr_orig == cid-1)[0]
         n_add = max(0, plan[cid]["target"] - len(idx))
-        rng = default_rng(SEED + 100000 + cid*13 + val_clip*7)
+        rng   = default_rng(SEED + 100000 + cid*13 + val_clip*7)
         # n_add augmented copies, round-robin source row
     return X_tr (n_aug,64,64,3), y_tr (0..14), X_va, y_va (0..14), plan
 
@@ -75,9 +74,11 @@ main():
                                        patience=3, factor=0.5, min_lr=1e-5)]
         history = model.fit(X_tr, y_tr, validation_data=(X_va,y_va),
                             epochs=30, batch_size=32, callbacks, verbose=0)
-        y_pred0 = predict(X_va).argmax(-1); y_pred1 = y_pred0 + 1  # restore 1..15
+        y_pred0 = predict(X_va).argmax(-1); y_pred1 = y_pred0 + 1
         y_va1   = y_va + 1
-        fold_macro = f1_score(y_va1, y_pred1, average="macro", zero_division=0)
+        fold_macro = f1_score(y_va1, y_pred1,
+                              labels=list(range(1, 16)),          # 15-class macro
+                              average="macro", zero_division=0)
         per_class  = f1_score(y_va1, y_pred1, labels=range(1,16),
                               average=None, zero_division=0)
         record fold_report + fold_histories (loss, val_loss, acc, val_acc,
@@ -85,224 +86,247 @@ main():
     aggregate mean/std, write 2.2_histories.json, PASS
 
 --------------------------------------------------------------------------------
-OBSERVED OUTPUT (extract)
+OBSERVED OUTPUT (extract, corrected run)
 --------------------------------------------------------------------------------
 train rows: 245  clips: [2, 3, 4]   n folds: 3
 
 === FOLD 1/3 : val_clip=2 ===
   train clips [3,4]  n_train_orig=186  n_train_aug=627  n_val=59
   [WARN] absent in val: [8, 10]
-  epochs_run=6  best_epoch=1  best_val_macro_f1=0.0160  fit_time=11.2s
-  fold macro-F1: 0.0171  accuracy: 0.1017  per-class F1 zeros: 14/15
+  epochs_run=6  best_epoch=1  best_val_macro_f1=0.0160  fit_time=9.3s
+  fold macro-F1: 0.0160  accuracy: 0.1017  per-class F1 zeros: 14/15
 
 === FOLD 2/3 : val_clip=3 ===
   train clips [2,4]  n_train_orig=135  n_train_aug=546  n_val=110
   [WARN] absent in val: [9]
-  epochs_run=30  best_epoch=26  best_val_macro_f1=0.9333  fit_time=38.6s
-  fold macro-F1: 0.9244  accuracy: 0.9909  per-class F1 zeros: 2/15
+  epochs_run=30  best_epoch=26  best_val_macro_f1=0.9333  fit_time=41.5s
+  fold macro-F1: 0.8627  accuracy: 0.9909  per-class F1 zeros: 2/15
 
 === FOLD 3/3 : val_clip=4 ===
   train clips [2,3]  n_train_orig=169  n_train_aug=645  n_val=76
   [WARN] absent in val: [7, 13]
-  epochs_run=8  best_epoch=3  best_val_macro_f1=0.0706  fit_time=13.7s
-  fold macro-F1: 0.0814  accuracy: 0.1579  per-class F1 zeros: 13/15
+  epochs_run=8  best_epoch=3  best_val_macro_f1=0.0706  fit_time=13.0s
+  fold macro-F1: 0.0706  accuracy: 0.1579  per-class F1 zeros: 13/15
 
 === AGGREGATE ===
-macro-F1 mean = 0.3410  std = 0.4133
+macro-F1 mean = 0.3164  std = 0.3869
 accuracy mean = 0.4168  std = 0.4066
-fold macro-F1s: [0.0171, 0.9244, 0.0814]
-wrote 2.2_histories.json (9865 bytes)
-total wall time: 66.3s
+fold macro-F1s: [0.0160, 0.8627, 0.0706]
+wrote 2.2_histories.json (9850 bytes)
+total wall time: 66.5s
 PASS
 
 --------------------------------------------------------------------------------
 DEVIATIONS
 --------------------------------------------------------------------------------
-D1. First run FAILED: SparseCategoricalCrossentropy expects labels 0..14
-    (indices into 15 neurons), not 1..15. Error:
-    "Received a label value of 15 which is outside the valid range of [0, 15)".
-    Fix: shift -1 in build_fold_arrays (train+val labels), restore +1 before
-    sklearn f1_score reporting; missing-class checks use shifted indices.
-    Rerun PASS. Distance: 4 lines changed, everything else correct.
+D1. Label range fix (applied, verified).
+    SparseCategoricalCrossentropy expects 0..14; manifest labels are 1..15.
+    Shift -1 for training/prediction; +1 back for sklearn reporting.
+    4 lines changed. Rerun PASS.
 
-D2. Per-class vs macro mismatch (sklearn quirk, documented only):
-    fold_macro = f1_score(..., average="macro", zero_division=0) with NO
-    labels param → macro over union(y_true, y_pred). For fold 2, class 9 is
-    absent from val → excluded from union → macro over ~14 classes.
-    per_class = f1_score(..., labels=range(1,16)) → 15 entries; class 9 gets
-    F1=0 artificially. Hence n_zero_f1=2 (missing class + 1 real fail) while
-    macro is 0.9244. Not a bug; interpret n_zero_f1 with that in mind.
+D2. Macro denominator fix (applied, verified).
+    sklearn f1_score(average="macro") with no labels param → macro over
+    union(y_true, y_pred). Clip 3 (fold 2) lacks class 9 → union 14 classes.
+    Fixed: labels=list(range(1,16)) → 15-class macro. Fold 2 0.9244→0.8627
+    (12.94/15). Fold 1 0.0171→0.0160. Fold 3 0.0814→0.0706.
+
+D3. restore_best_weights did not fire on fold 2 (NEW, logged only).
+    Fold 2 hit max_epochs=30; EarlyStopping patience=5 never triggered.
+    Keras restores best weights only in EarlyStopping.on_train_end when
+    stopped_epoch>0 (i.e. ES actually fired). At epoch 30, ES hadn't fired
+    (best epoch 26 + 5 = 31 > 30), so fold-2 post-hoc uses epoch-30 state
+    (0.8627) rather than epoch-26 peak (0.9333).
+    Folds 1 & 3 DID fire ES at epochs 6 and 8 → post-hoc == Keras best.
+    Fix for 2.3+: epochs=50 so ES always fires before the cap. No 2.2
+    rerun needed — both numbers (peak 0.9333, post-training 0.8627) are in
+    the JSON/log and both are honest val numbers.
+
+D4. n_zero_f1 vs macro cross-check.
+    Fold 2: n_zero_f1=2 (missing class 9 + one sparse val class misclassified)
+    while macro=0.8627 (12.94/15). 1 miss / 110 samples (acc 0.9909) drops
+    only the sparse class's F1 to 0. Consistent, not a bug.
 
 --------------------------------------------------------------------------------
 INTERPRETATION (why PASS mechanically; why the result matters)
 --------------------------------------------------------------------------------
-FOLD VARIANCE IS THE HEADLINE: mean 0.3410, std 0.4133. Three folds give
-[0.0171, 0.9244, 0.0814] — bimodal, not a continuous distribution. Model
-either interpolates well (fold 2) or extrapolates and collapses (folds 1,3).
+HEADLINE: fold variance dominates. mean 0.3164, std 0.3869. Bimodal:
+fold 2 = 0.86, folds 1/3 = 0.02–0.07. Model either interpolates (fold 2) or
+extrapolates-and-collapses (folds 1, 3).
 
-WHY FOLD 2 SUCCEEDED:
-  - Only fold where clip 3 is NOT in train (train = 2+4; val = 3).
-  - Clips 2 and 4 bracket clip 3 → interpolation → generalises (0.92).
-  - Val_loss drops monotonically 2.68 → 0.18 over 30 epochs. Model kept
-    improving, never early-stopped.
-  - 13/14 val classes had non-zero F1.
-WHY FOLDS 1 & 3 COLLAPSED:
-  - Clip 3 was in train and dominates (110/186 crops fold 1; 110/169 fold 3).
-  - Clip 2 (fold 1) or clip 4 (fold 3) is extrapolation from clip 3's
-    distribution → cross-clip shift → collapse.
-  - val_loss rises from epoch 1 (2.67→3.10 fold 1; 2.68→2.85 fold 3): model
-    overfits train clips immediately.
-  - Fold 1: 14/15 classes F1=0 → model predicts 1 class (majority) for all.
-  - Fold 3: 13/15 F1=0 → 2 classes predicted; roughly random chance on the
-    rest.
-  - Early stopping fires at epoch 6 (fold 1) / 8 (fold 3) — best val was at
-    epoch 1/3 before overfit began.
+FOLD 2 (val clip 3, train clips 2+4): the ONLY fold where clip 3 is absent
+from train. Clips 2 and 4 bracket clip 3 → interpolation → 0.86 post-hoc
+(0.93 at epoch-26 peak). val_loss drops 2.68→0.18 over 30 epochs. Big
+coalescence jump at epochs 22–26. 13/14 present val classes have F1>0.
 
-COMPARISON TO ML (the number to cite in §4):
-  - ML honest cross-clip: val 0.3425, test 0.2607
-  - DL LeaveOneGroupOut mean 0.3410  → DL mean = ML honest mean
-  - ML leaky-CV ceiling 0.7193 < DL fold-2 ceiling 0.9244
-  - DL: HIGHER ceiling (0.92 > 0.72), SAME honest mean (0.34 ≈ 0.34),
-    HUGE variance (0.41 std).
-  - Mirrors ML's multi-directional shift (L16): cross-clip variance
-    dominates regardless of model class.
-  - CNN beats SMART floor in fold 2 → CNN CAN hit 0.50; the barrier is
-    cross-clip generalisation, not architecture.
+FOLDS 1 & 3 (val clip 2 or 4, train contains clip 3 + one other): clip 3
+dominates train (110/186 or 110/169). Held-out clip is EXTRAPOLATION from
+clip 3's distribution → collapse. val_loss rises from epoch 1. Model
+predicts 1–2 majority classes. Fold 1: 14/15 zeros. Fold 3: 13/15 zeros.
+Early stopping fires at epochs 6/8 (best 1/3) because val never recovers.
 
-Aggregate is printed as asked; 3/3 folds ran; mean/std computed; JSON
-written. PASS by spec. Result earns a note in §4 (variance is a finding).
+vs ML HONEST:
+    ML val 0.3425 (clip 5, extrapolation from {2,3,4})
+    ML test 0.2607 (clip 1, extrapolation)
+    DL honest mean 0.3164 (3-fold LeaveOneGroupOut)
+    DL ceiling fold-2 peak 0.9333 / post-hoc 0.8627 >> ML leaky CV 0.7193
+    DL mean < ML val by 0.026, > ML test by 0.056.
+    Cross-clip variance: DL std 0.3869. ML spread val↔test ~0.08.
+
+DIAGNOSIS: not an architecture problem. Fold 2 proves CNN can hit 0.93
+macro-F1 on cross-clip. Problem is that folds 1 and 3 sit in the
+extrapolation regime (held-out clip's distribution not covered by train
+clips' span). Learning-rate symptom (val_loss rising from epoch 1) but
+even with lower lr, if the data doesn't span the held-out clip, the model
+cannot generalise.
+
+Aggregate printed as asked; 3/3 folds ran; mean/std computed; JSON written.
+PASS by spec. Result earns a §4 finding.
 
 --------------------------------------------------------------------------------
 CONTRIBUTION vs PRIOR SUBSECTIONS
 --------------------------------------------------------------------------------
-1.1-1.6 (data side), 2.1 (model definition), 2.2 (model TRAINING with
-honest CV). First training step — first evidence the model learns. First
-quantified number on DL pipeline performance.
-Differs from 2.1: 2.1 proves graph builds; 2.2 proves it learns (and shows
-where it fails). This is the first evidence number DL §4 needs.
+1.1-1.6: data side (loader, augmentation, preview, tf.data, preprocessing
+         evidence, balance report). No model.
+2.1: model definition + compile + shape smoke. Graph builds; no training.
+2.2: FIRST training step. FIRST quantified performance numbers for the DL
+     pipeline. First evidence the CNN learns — and where it fails.
+
+Unlike 2.1 (output: build_custom_cnn/compile_custom imported later),
+2.2's output is EVIDENCE (fold reports + history JSON). 2.3 uses these to
+select hyperparameters; 2.5 plots the histories; 4.3 cites CV vs test.
+Differs from 2.1: 2.1 = definition; 2.2 = measurement.
 
 --------------------------------------------------------------------------------
 PRIOR ATTEMPTS / ITERATIONS
 --------------------------------------------------------------------------------
-Attempt 1: CRASH — "label value 15 outside [0, 15)".
-    Cause: SparseCategoricalCrossentropy expects class indices 0..N-1;
-    labels in manifest are 1..15.
-    Fix:   shift -1 for training/prediction, +1 back for sklearn reporting.
-    Distance to final: 4 lines (train shift, val shift, y_pred+1, y_va+1,
-    missing checks use cid-1). Everything else (LOGO, augmentation, callbacks,
-    JSON structure) was correct.
+Attempt 1: CRASH — "label 15 outside [0,15)".
+    Cause: SparseCategoricalCrossentropy expects 0..N-1; manifest has 1..15.
+    Fix:   shift -1 for train+val, +1 for reporting. 4 lines.
+    Distance to final: label arithmetic only; everything else (LOGO,
+    augmentation, callbacks, JSON structure) was correct.
 
-Attempt 2: PASS. 3 folds ran in 66s. JSON written. This is the accepted 2.2.
+Attempt 2: PASS mechanically, but fold-2 macro 0.9244 over 14 classes.
+    Cause: sklearn average="macro" default includes only union labels.
+    Fix:   labels=list(range(1,16)). Fold 2 → 0.8627.
+    Distance to final: one argument in one call.
+
+Attempt 3: PASS (this run). 3 folds, JSON written, mean/std printed.
+    Restore-best-weights did not fire on fold 2 (max_epochs cap). Logged
+    as D3; fix deferred to 2.3 (epochs=50).
 
 --------------------------------------------------------------------------------
 CODE COMMENTED IN / OUT
 --------------------------------------------------------------------------------
 No block commented out during 2.2 development.
 
-Modified lines (not commented, but changed) vs first attempt:
-  - y_tr_orig = label - 1  (was label)
-  - y_va      = label - 1  (was label)
-  - y_pred1   = argmax + 1 ; y_va1 = y_va + 1  (added for f1_score)
-  - missing_tr / missing_va checks use (c - 1) index
+Modified lines (not commented, changed in place):
+  - y_tr_orig = label - 1  ; y_va = label - 1       (D1)
+  - y_pred1 = argmax + 1   ; y_va1 = y_va + 1       (D1 for sklearn)
+  - missing_tr/va checks use (c - 1)                (D1)
+  - fold_macro = f1_score(..., labels=list(range(1,16)), ...)  (D2)
 
-Branches NOT exercised: no class_weight (1.6 decision). No transfer mode.
-No tf.data augment (arrays materialised). No re-tune after this line —
-2.2 result is fixed evidence.
+Branches NOT exercised:
+  - no class_weight (1.6 decision)
+  - no transfer mode
+  - no tf.data on-the-fly aug (arrays materialised)
+  - ReduceLROnPlateau set but never triggered visibly in fold 2
 
 --------------------------------------------------------------------------------
 TEACHING
 --------------------------------------------------------------------------------
 1. LeaveOneGroupOut vs StratifiedKFold.
-   LOGO ensures the entire held-out clip is unseen in training — the
-   honest cross-clip test. ML used row KFold inside clips and got a
-   leaky 0.7193; DL avoids that (L19). Cost: with only 3 train clips,
-   LOGO gives 3 folds and no room for mean±std stability. Acknowledge:
-   std 0.41 is huge, but with n=3 folds it's the best we can do.
+   LOGO holds out an entire clip → honest cross-clip test. ML's row-KFold
+   leaked rows inside clips (L19), inflating CV to 0.7193. Cost: with only
+   3 train clips, LOGO gives 3 folds and huge variance (std 0.39). But it
+   is the only honest measurement available.
 
 2. Keras label indexing.
-   SparseCategoricalCrossentropy reads class indices 0..N-1, not 1..N.
-   15 classes → labels must be 0..14. Skipping -1 gives the exact error
-   we saw. Always verify label range after loading a manifest with 1-based
-   classes.
+   SparseCategoricalCrossentropy expects 0..N-1. Manifest 1..15. Always
+   verify label range after loading. The shift is trivial once known but
+   catches everyone once.
 
-3. Per-fold augmentation plan.
-   Recomputing plan_augmentation on the fold's counts (not global) is the
-   honest choice. Otherwise: global plan targets include samples that may
-   not exist in this fold. Per-fold keeps targets matched to actual data.
+3. sklearn macro default gotcha.
+   average="macro" with no labels param → macro over union(y_true, y_pred).
+   If a class is missing from val, it's excluded from the mean — inflating
+   macro. Fix: always pass labels=list(range(1,16)) when comparing to ML
+   (which also used 15-class macro). Otherwise fold 2 looks 0.92 instead
+   of the honest 0.86.
 
-4. Early stopping is a signal.
-   Fold 1 stopped at epoch 6 (best 1). Fold 3 at 8 (best 3). If best epoch
-   is 1, the model started memorising immediately — that's a learning-rate
-   symptom. Fold 2 trained 30 epochs (hit cap) — no overfitting. So current
-   lr=1e-3 is too aggressive for folds where data is harder. 2.3 will test
-   lr 3e-4.
+4. Per-fold augmentation.
+   plan_augmentation recomputed on the fold's own counts. If we used the
+   global train plan (245 rows → 783), fold-2 train (clips 2+4, only 135
+   rows) would be missing class 9's augmentation targets (those crops live
+   in clip 3, which is val). Per-fold keeps targets matched to actual data.
+   Trade-off: targets differ per fold → fold sizes differ (546/627/645).
+   Acceptable and honest.
 
-5. val_loss vs val_macro_f1.
-   Fold 1: val_loss rises while val_macro_f1 falls — classic memorisation.
-   Fold 2: val_loss falls and val_macro_f1 rises — genuine learning.
-   The two metrics tell the same story for fold 2, opposite for folds 1,3.
-   Watch both.
+5. Early stopping signals.
+   Fold 2: 30 epochs, best at 26 — model kept improving.
+   Fold 1: 6 epochs, best at 1 — val was near-random then declined.
+   Fold 3: 8 epochs, best at 3 — same pattern.
+   When best_epoch == 1, the model started memorising immediately. That
+   is the LR-too-high symptom. 2.3 will test lr 3e-4.
 
 6. Interpolation vs extrapolation.
-   Clips 2 and 4 bracket clip 3 → fold 2 (interp) succeeds at 0.92.
-   Clip 2 vs {3,4} and clip 4 vs {2,3} are extrapolation → fails.
+   Clips 2 and 4 bracket clip 3 → fold 2 (interp) succeeds at 0.86.
+   Clip 2 vs {3,4} and clip 4 vs {2,3} are extrapolation → collapse.
    Generalisation is a function of how well held-out clip's distribution
-   is covered by training clips, not just model capacity.
+   is spanned by train clips. Data-side limit, not model-side.
 
-7. Class-majority collapse.
+7. Majority-class collapse.
    Fold 1: 14/15 F1=0 → model predicts 1 class. Fold 3: 13/15 → 2 classes.
-   This is "collapse to majority prediction" — a symptom of overfitting
-   training distribution with no generalisable features. It is the same
-   failure mode ML saw with class-12 magnet, just inverted (majority class
-   wins).
+   Symptom of overfit to train distribution with no generalisable features.
+   Same failure mode as ML's class-12 magnet, but inverted (majority wins
+   instead of a sink class).
 
-8. Sklearn f1_score quirk (n_zero vs macro mismatch).
-   With labels=list(range(1,16)) but val missing class 9, sklearn returns
-   F1=0 for class 9 → n_zero_f1 includes it. But average="macro" without
-   labels computes over union(y_true, y_pred) → class 9 excluded → macro
-   doesn't include the artificial zero. Hence fold 2: n_zero=2, macro=0.92
-   over ~14 classes. Note in §4 (not a bug; cosmetic).
+8. restore_best_weights gotcha (D3).
+   Keras EarlyStopping only restores best weights in on_train_end IF
+   stopped_epoch > 0, i.e. IF early stopping actually fired. If training
+   ends because max_epochs hit (fold 2: 30 < 26+5), restore doesn't fire.
+   Fix: epochs=50 so ES triggers before the cap. Or use ModelCheckpoint
+   with save_best_only=True. Documented for 2.3.
 
 9. Structured JSON for 2.5.
-   2.2_histories.json preserves per-epoch loss/val_loss/accuracy/val_accuracy
-   /macro_f1/val_macro_f1 for each fold. 2.5 will plot these for learning
-   curves. Not a duplicate of the tee log — it's the structured form
-   learning-curve plotting needs.
+   2.2_histories.json preserves per-epoch loss/val_loss/accuracy/
+   val_accuracy/macro_f1/val_macro_f1 per fold. 2.5 plots these for the
+   learning-curve figure. Not a duplicate of the tee log — it is the
+   structured data 2.5 consumes.
 
 10. What 2.2 does NOT establish.
-    - Not the sealed test result (that's 4.3).
-    - Not the final model (that's 2.4).
-    - Not a claim CNN beats ML (mean 0.34 ≈ ML honest; ceiling 0.92 > ML
-      leaky 0.72 but that ceiling may not transfer to clip 1).
-    - Not a claim about test-set performance at all. Only honest
-      cross-clip evidence on clips {2,3,4}.
+    - Not the sealed test result (4.3).
+    - Not the final model (2.4).
+    - Not a claim CNN beats ML (mean 0.3164 < ML val 0.3425; ceiling 0.93
+      > ML leaky 0.72 — high ceiling, high variance).
+    - Not a claim about test-set behaviour; only honest CV on {2,3,4}.
 
 --------------------------------------------------------------------------------
 ARTEFACTS PRODUCED
 --------------------------------------------------------------------------------
-src\DL_train_custom.py                                  (new)
-DL\log-devTracker3\log-devtracker3-2.2.txt              (tee)
-DL\log-devTracker3\2.2_histories.json                   (new, 9865 B)
+src\DL_train_custom.py                                 (new)
+DL\log-devTracker3\log-devtracker3-2.2.txt             (tee)
+DL\log-devTracker3\2.2_histories.json                  (new, 9850 B)
 
 No test set touched. No model persisted.
 
 --------------------------------------------------------------------------------
 CARRY-FORWARD
 --------------------------------------------------------------------------------
-- 2.3 hyperparameter search on LeaveOneGroupOut. The learning rate is the
-  first suspect: val_loss rising from epoch 1 on folds 1 & 3. Grid to try:
-  lr {1e-3, 3e-4}; batch {16, 32}; dropout {0.2, 0.4}; optimizer {adam, sgd}.
-  Best config by mean group-CV macro-F1; save best_params_custom.json.
-  Target: raise folds 1 & 3 while keeping fold 2 high.
-- If no config stabilises folds 1 & 3, the variance is data-limited. That
-  becomes §4 finding ("CNN ceiling 0.92, honest mean 0.34 matches ML
-  honest; cross-clip variance dominates; need more clips or pretraining").
+- 2.3 hyperparameter search on LeaveOneGroupOut.
+    Suspects: lr (val_loss rises from ep 1 on folds 1/3), batch size,
+    dropout, optimizer. Grid: lr {1e-3, 3e-4}; batch {16, 32};
+    dropout {0.2, 0.4}; optimizer {adam, sgd}. Best by mean CV macro-F1.
+    Save DL\models\best_params_custom.json.
+    Target: raise folds 1 & 3 while keeping fold 2 high.
+    FIX D3 before 2.3: use epochs=50 so EarlyStopping always fires.
+- If no config raises folds 1 & 3, variance is data-limited. Report as
+  §4 finding: "CNN ceiling 0.93; honest mean 0.32 ≈ ML honest; cross-clip
+  variance dominates; needs more clips or pretraining".
 - 2.4 final fit: train on full 245 (augmented), no val/test. Save
   custom_cnn.keras. Reload check delta < 1e-6.
-- 2.5 will plot 2.2_histories.json -> learning curves; note fold-2 loss
-  drop vs fold-1/3 rise.
-- 4.3 sealed test (clip 1): CNN likely in extrapolation regime (clip 1
-  unseen). Report honest number vs ML 0.2607. No retune after.
+- 2.5 plots 2.2_histories.json → learning curves. Note fold-2 coalescence
+  at epoch 22-26 vs fold-1/3 flat-at-bottom.
+- 4.3 sealed test (clip 1): CNN likely extrapolation (unseen clip) → report
+  honest number vs ML 0.2607. No retune after.
 ================================================================================
 END OF NOTE
 ================================================================================

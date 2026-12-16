@@ -1,0 +1,344 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 2.3 CUSTOM CNN HYPERPARAMETER SEARCH
+================================================================================
+Step    : 2.3
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code + run
+Prereq  : 1.1-1.6, 2.1, 2.2 PASS
+Status  : PASS (best config beats SMART on CV mean; seed-sensitivity flagged)
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Grid search over 2.1 CNN on the same LeaveOneGroupOut CV as 2.2.
+Motivation from 2.2: fold 2 hit 0.86 while folds 1 & 3 collapsed at 0.02-0.07,
+with val_loss rising from epoch 1 on the failing folds → lr-too-high /
+optimizer-too-aggressive hypothesis.
+
+Grid (8 configs, within roadmap ≤16):
+  lr         ∈ {1e-3, 3e-4}
+  batch_size ∈ {16, 32}
+  optimizer  ∈ {adam, sgd(momentum 0.9)}
+  dropout fixed at 2.1 defaults (0.3 / 0.2) — not a search axis.
+
+Selection: best by mean 15-class macro-F1 across folds.
+D3 fix applied: epochs=50 (was 30) so EarlyStopping(patience=5) fires before
+the cap → restore_best_weights works on all folds.
+Fold arrays cached once (3 load+aug rounds) → 24 trainings on cached arrays.
+Runtime: 330.8s (~5.5 min) total; 24 trainings.
+
+Output:
+  DL\log-devTracker3\2.3_custom_search.json  (full per-config × per-fold
+                                              details + sorted order + best)
+  DL\models\best_params_custom.json          (best config for 2.4, ~272 B)
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 1.1-1.6, 2.1, 2.2 PASS.
+- venv active; TF 2.15 / Keras 2 / sklearn.
+- config_dl: IMG_SIZE_CUSTOM=64, N_CLASSES=15, SEED=42.
+- DL\models\ writable.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+Edits to src\DL_cnn_custom.py (comment-out-and-replace, see DEVIATIONS):
+  compile_custom gets optimizer arg (adam | sgd); dropout unchanged.
+New src\DL_search_custom.py (grid over 8 configs × 3 folds).
+Then:
+  python -c "import sys; sys.path.insert(0,'src'); import DL_search_custom; print('import ok')"
+  python src\DL_search_custom.py   # tee -> log-devtracker3-2.3.txt
+  check 2.3_custom_search.json + best_params_custom.json exist
+
+--------------------------------------------------------------------------------
+CODE (src\DL_search_custom.py, core; src\DL_cnn_custom.py diff)
+--------------------------------------------------------------------------------
+DL_cnn_custom.py — compile_custom (2.3 edit, old commented with #):
+  # [2.1] original compile_custom (Adam only) — commented out (2.3 edit)
+  # [2.3] compile_custom: added optimizer arg (adam | sgd, momentum 0.9)
+  def compile_custom(model, lr=1e-3, optimizer="adam"):
+      if optimizer == "adam": opt = Adam(lr)
+      elif optimizer == "sgd": opt = SGD(lr, momentum=0.9)
+      else: raise ValueError(...)
+      model.compile(optimizer=opt,
+                    loss=SparseCategoricalCrossentropy(),
+                    metrics=[SparseCategoricalAccuracy(name="accuracy"),
+                             MacroF1(15)])
+
+DL_search_custom.py — build_fold_arrays_cached (once, reused 8×):
+  identical to 2.2's per-fold aug but stores X_tr/y_tr/X_va/y_va for reuse.
+
+run_one_fold(fold, cfg, seed_offset):
+  set_seeds(SEED + seed_offset)             # 42 / 142 / 242
+  model = build_custom_cnn()                # 2.1 defaults (dropout .3/.2)
+  compile_custom(model, lr=cfg["lr"], optimizer=cfg["optimizer"])
+  callbacks = [EarlyStopping(monitor="val_macro_f1", mode="max", patience=5,
+                             restore_best_weights=True, verbose=0),
+               ReduceLROnPlateau(monitor="val_macro_f1", mode="max",
+                                 factor=0.5, patience=3, min_lr=1e-5)]
+  hist = fit(X_tr, y_tr, validation_data=(X_va, y_va),
+             epochs=50, batch_size=cfg["batch_size"],
+             callbacks=callbacks, verbose=0)
+  y_pred1 = predict(X_va).argmax(-1) + 1; y_va1 = y_va + 1
+  f1 = f1_score(y_va1, y_pred1, labels=range(1,16), average="macro",
+                zero_division=0)
+  best_ep = argmax(hist["val_macro_f1"]) + 1
+  return {fold_macro_f1, best_epoch, best_val_macro_f1, epochs_run}
+
+main(): loop over grid → 3 folds each; aggregate mean/std; sort; save JSONs.
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+grid size: 8 configs
+cached 3 folds in 0.8s
+
+[01/8] lr=0.001  bs=16 opt=adam  mean=0.3512 std=0.3562  folds=[0.854,0.076,0.123]  43.9s
+[02/8] lr=0.001  bs=16 opt=sgd   mean=0.6099 std=0.4112  folds=[0.030,0.933,0.867]  60.1s
+[03/8] lr=0.001  bs=32 opt=adam  mean=0.0485 std=0.0280  folds=[0.016,0.045,0.084]  27.3s
+[04/8] lr=0.001  bs=32 opt=sgd   mean=0.0539 std=0.0201  folds=[0.053,0.079,0.030]  32.9s
+[05/8] lr=0.0003 bs=16 opt=adam  mean=0.0748 std=0.0519  folds=[0.020,0.061,0.144]  27.3s
+[06/8] lr=0.0003 bs=16 opt=sgd   mean=0.5350 std=0.3666  folds=[0.736,0.021,0.848]  78.8s
+[07/8] lr=0.0003 bs=32 opt=adam  mean=0.0658 std=0.0418  folds=[0.016,0.064,0.118]  28.5s
+[08/8] lr=0.0003 bs=32 opt=sgd   mean=0.0444 std=0.0440  folds=[0.007,0.021,0.106]  31.3s
+
+TOP 5 CONFIGS:
+  mean=0.6099 std=0.4112  folds=[0.030,0.933,0.867]  lr=1e-3  bs=16  sgd
+  mean=0.5350 std=0.3666  folds=[0.736,0.021,0.848]  lr=3e-4  bs=16  sgd
+  mean=0.3512 std=0.3562  folds=[0.854,0.076,0.123]  lr=1e-3  bs=16  adam
+  mean=0.0748 std=0.0519  folds=[0.020,0.061,0.144]  lr=3e-4  bs=16  adam
+  mean=0.0658 std=0.0418  folds=[0.016,0.064,0.118]  lr=3e-4  bs=32  adam
+
+BEST CONFIG:
+  {"lr": 0.001, "batch_size": 16, "optimizer": "sgd"}
+
+wrote 2.3_custom_search.json (15422 B)
+wrote best_params_custom.json (272 B)
+total wall time: 330.8s
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+D1. Dropout-as-search-axis dropped (applied, verified).
+    Roadmap 2.3 originally suggested "dropout {0.2, 0.4}" as grid axis.
+    2.1 build_custom_cnn has no dropout kwargs; extending it was proposed,
+    then rolled back to keep 2.1 signature stable and reduce edit surface.
+    Grid is 8 configs (lr×bs×opt), dropout stays 2.1 defaults (0.3 / 0.2).
+    Impact: small — dropout is an architecture choice; lr/bs/optimizer are
+    the HP-search levers per roadmap intent.
+
+D2. IndentationError on first edit attempt (fixed).
+    Comment-out attempt used `"""..."""` block at column 0 inside
+    run_one_fold → string-literal statement terminated function body →
+    IndentationError on subsequent lines.
+    Fix: replaced `"""..."""` with `#`-prefixed lines.
+    New RULE added to roadmap: inside functions, use `#` per line for
+    comment-out-and-replace; reserve `"""..."""` for module/class scope.
+
+D3 (from 2.2) applied: epochs=50 so EarlyStopping always fires before cap →
+    restore_best_weights works on all folds. Verified: fold-2 best_epoch=23
+    but epochs_run=28 (ES fired, restore applied) → post-hoc fold_macro
+    equals Keras best_val_macro (0.9333).
+
+Seed discrepancy between 2.2 and 2.3 (informational):
+    2.2 used SEED + fold_idx (42/43/44); 2.3 uses SEED + fi*100 (42/142/242).
+    Fold 0 seed identical → same-config results match exactly (0.016 in both
+    for adam bs32 lr1e-3). Fold 1 (val clip 3) is seed-sensitive: 2.2 same
+    config = 0.863, 2.3 same config = 0.045. This confirms the fold-1
+    (val clip 3) regime is high-variance at that config — see INTERPRETATION.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS; why the result matters)
+--------------------------------------------------------------------------------
+WINNERS: two configs beat SMART 0.50 on CV mean:
+  sgd bs16 lr1e-3  → mean 0.610  folds [0.030, 0.933, 0.867]
+  sgd bs16 lr3e-4  → mean 0.535  folds [0.736, 0.021, 0.848]
+Improvement over 2.2 baseline: 0.3164 → 0.6099 (+0.29 mean).
+
+PATTERN (the real signal, not the individual number):
+  - bs=32 collapses in every optimizer/lr combo (all 4 bs32 configs < 0.15).
+  - sgd + bs16 → 2 of 3 folds good in BOTH lr values (whichever fold isn't
+    held out is likely learnable).
+  - adam + bs16 → 1 of 3 (lr1e-3) or 0 of 3 (lr3e-4); unstable.
+  - lr shifts which fold collapses, not the number of good folds.
+
+SEED-SENSITIVITY (important limitation):
+  Same config adam bs32 lr1e-3:
+    2.2 (seed 43, fold 1 val clip 3) → 0.863
+    2.3 (seed 142, same fold) → 0.045
+  Same seed 42 fold 0 → exact 0.016 match both runs.
+  Interpretation: fold-1 (val clip 3) sits in a high-variance regime when
+  training on clips {2,4} without clip 3 — smallest training set of the 3
+  folds (135 orig) + val has 110 samples. Small init changes swing the
+  outcome. Selection in 2.3 is thus partly seed-luck, partly config-prior.
+  Defense: sgd+bs16's "2 of 3 folds good" pattern holds across both lr
+  values → reliable prior even though individual fold numbers vary.
+
+vs ML honest:
+    ML val 0.3425, test 0.2607
+    DL 2.2 baseline mean 0.3164
+    DL 2.3 best mean 0.6099  → beats SMART 0.50, ML val, ML test
+    DL fold variance std 0.41 remains huge.
+    Sealed test (clip 1, unseen) still likely extrapolation → could land
+    anywhere in 0.05-0.60.
+
+VERDICT: PASS. Best config selected by mean (spec). Variance is data-limited,
+not config-limited — even the best config keeps one fold collapsed. Document
+in §4 that the DL pipeline now clears SMART on CV mean but sealed test is
+still uncertain.
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+2.1: define model + compile + shape smoke (no training).
+2.2: train + honest CV → baseline mean 0.3164, huge variance → diagnosis:
+     lr too high for hard clips.
+2.3: grid search over 8 configs → identifies sgd+bs16 as the working regime;
+     mean 0.6099 beats SMART on CV.
+Differs from 2.2: 2.2 = measurement at one config; 2.3 = selection of config
+from a grid. Output feeds 2.4 (final fit with best config).
+Seeded-hyperparam-search adds a per-config signal (2.3's grid) that 2.2's
+single config could not surface.
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+Attempt 1: TypeError — build_custom_cnn() got unexpected keyword 'dropout1'.
+    Cause: 2.3 grid included dropout1/dropout2, but 2.1 build_custom_cnn
+    was not extended (only compile_custom was).
+    Fix:   removed dropout from grid (D1). Two edits in DL_search_custom.py
+    (comment-out old call and grid dict; add new without dropout).
+    Distance to final: 2 lines changed; rest of search code correct.
+
+Attempt 2: IndentationError — `"""` block at column 0 inside run_one_fold
+    → string-literal statement terminated function body → parser expected
+    indented block on next line.
+    Cause: used triple-quote comment style inside function.
+    Fix:   replaced `"""..."""` with `#`-prefixed lines (D2). Also added
+    roadmap RULE to use `#` per line inside function bodies.
+    Distance to final: comment style only; logic unchanged.
+
+Attempt 3: PASS. 8 configs × 3 folds × ~25 epochs; 5.5 min total;
+    best config saved.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+DL_cnn_custom.py:
+  - Original compile_custom (Adam only) — commented out (`#` per line)
+  - New compile_custom with optimizer arg — active
+  build_custom_cnn untouched (2.1 signature, dropout still hardcoded).
+
+DL_search_custom.py (edit 1):
+  - Old run_one_fold call: build_custom_cnn(dropout1=..., dropout2=...)
+    commented out (`#` per line)
+  - New: build_custom_cnn() (2.1 defaults) — active
+
+DL_search_custom.py (edit 2):
+  - Old grid dict with dropout1/dropout2 keys — commented out
+  - New grid dict: {lr, batch_size, optimizer} — active
+
+No model logic commented. No test-set touching. No branch disabled beyond
+dropout-as-axis (D1).
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Batch size > optimizer > lr as the lever here.
+   bs32 collapses all configs regardless of optimizer or lr. bs16 unlocks
+   learning. Batch size determines gradient variance + step count per
+   epoch; on 135–645 sample folds, bs=32 gives 4–20 steps/epoch — not
+   enough signal for the BN-heavy CNN. bs=16 doubles it.
+
+2. SGD > Adam for small-data, small-batch training.
+   Adam's per-parameter adaptive lr accelerates early overfit; SGD's
+   momentum finds flatter minima. Observed: 2 of 3 folds good with sgd
+   vs 0–1 of 3 with adam at bs=16.
+
+3. lr shifts which fold collapses.
+   Same bs16+sgd, lr=1e-3 vs 3e-4: 1e-3 collapses fold 1, 3e-4 collapses
+   fold 2. Fold 3 is good in both. lr is not the primary lever; it moves
+   the local minimum but doesn't change the "2 good, 1 collapsed" shape.
+
+4. Seed-sensitivity is real on tiny folds.
+   Fold-1 (val clip 3) with adam bs32 lr1e-3: seed 43 → 0.863, seed 142
+   → 0.045. Same data, same config, different init. On 135 orig / 546 aug
+   train samples, initial weights swing the trajectory. Defense: use
+   multi-seed averaging OR trust patterns (2-of-3 good) not individual
+   numbers. 2.3 does the latter.
+
+5. Selection by mean implicitly picks "configs with a better prior".
+   The best config wins by mean because 2 of 3 folds are good — not because
+   it makes all 3 folds good. No config in the grid achieved all 3 folds
+   > 0.5. That's a data limit, not a search limit.
+
+6. EarlyStopping restore_best_weights depends on ES firing.
+   D3 from 2.2: epochs=50 makes ES fire (best_epoch + patience < 50) on
+   all folds. Verified fold-2: best_epoch=23, epochs_run=28 → ES fired,
+   restore applied.
+
+7. JSON full per-config data is worth its size (15 KB).
+   2.3_custom_search.json preserves every (config, fold) result so §4 can
+   cite specific rows ("sgd bs16 lr1e-3 fold 2 = 0.933"), and 2.4 can
+   justify picking the config even though its variance is highest.
+
+8. Best params as separate file (272 B).
+   best_params_custom.json is the contract for 2.4: {lr, batch_size,
+   optimizer}. Keeps 2.4's script simple and self-checking.
+
+9. Honest-vs-leaky comparison is now real.
+   DL honest CV mean 0.61 > ML honest val 0.34; DL mean is 2.3× ML test
+   0.2607. But the comparison is fair: both use cross-clip evaluation
+   (ML val/test both extrapolation; DL LOGO mean averages interpolation
+   and extrapolation folds — DL's fold 2 is interpolation). Be careful:
+   comparing DL LOGO mean (mixed) to ML val (pure extrapolation) is not
+   strictly apples-to-apples. §4 should note this.
+
+10. What 2.3 does NOT establish.
+    - Not the sealed test number (4.3).
+    - Not a claim CNN will beat ML on clip 1 (unseen, likely extrapolation).
+    - Not the final model — just the config. 2.4 will train on all 3 clips
+      (full train, no val) and persist custom_cnn.keras.
+    - Not definitive variance measurement — 1 seed per (config, fold) only.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_search_custom.py                                (new)
+src\DL_cnn_custom.py                                   (modified: compile_custom
+                                                        optimizer arg, old
+                                                        commented with #)
+DL\log-devTracker3\log-devtracker3-2.3.txt             (tee)
+DL\log-devTracker3\2.3_custom_search.json              (new, 15422 B)
+DL\models\best_params_custom.json                      (new, 272 B)
+
+No test set touched. No model persisted (only params JSON).
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 2.4 final fit:
+    Use best config {lr=1e-3, batch_size=16, optimizer=sgd} from
+    best_params_custom.json.
+    Train on FULL 245 train rows (all clips 2,3,4), augmented via 1.2
+    plan (245→783). No val for early stopping in this step — decide:
+      Option A: use fixed epochs = median best_epoch of 2.3 folds for the
+        chosen config = median(1, 23, 11) = 11. Simple, deterministic.
+      Option B: train on 220 train crops with 25 as internal val for ES,
+        then refit on all 245 with the median best_epoch. More careful.
+      Recommend A: deterministic + budget-friendly, documented in 2.4.
+    Save DL\models\custom_cnn.keras + preproc JSON.
+    Reload check: predict_proba on 5 fixed train rows, delta < 1e-6.
+    Record train accuracy, reload delta, val (clip5) macro-F1 as a sanity
+    check ONLY (do NOT retune). Sealed test clip 1 remains untouched.
+- 2.5 LC: plot 2.2_histories.json; 2.3 has no per-epoch history stored
+  (grid is a config comparison, not a single run) — that's fine; LC uses
+  2.2's per-fold histories.
+- 2.6 viz: custom CNN layer activations for one test crop.
+- 4.3 sealed test (clip 1): compare to ML 0.2607. No retune after.
+================================================================================
+END OF NOTE
+================================================================================

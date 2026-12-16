@@ -64,9 +64,28 @@ def build_custom_cnn(input_shape=(C.IMG_SIZE_CUSTOM, C.IMG_SIZE_CUSTOM, C.CHANNE
     return model
 
 
+# [2.1] compile_custom: added optimizer arg (adam / sgd) for HP search
+"""
 def compile_custom(model, lr=1e-3):
     model.compile(
         optimizer=tf.keras.optimizers.Adam(learning_rate=lr),
+        loss=tf.keras.losses.SparseCategoricalCrossentropy(),
+        metrics=[tf.keras.metrics.SparseCategoricalAccuracy(name="accuracy"),
+                 MacroF1(num_classes=C.N_CLASSES)],
+    )
+    return model
+"""
+
+# [2.3] CUSTOM CNN HYPERPARAMETER SEARCH: compile model with configurable optimizer (adam | sgd, lr) so HP search (2.3) can grid over optimizer choice; returns compiled model ready for fit(); defaults preserve 2.1/2.2 behavior (adam, lr=1e-3)
+def compile_custom(model, lr=1e-3, optimizer="adam"):
+    if optimizer == "adam":
+        opt = tf.keras.optimizers.Adam(learning_rate=lr)
+    elif optimizer == "sgd":
+        opt = tf.keras.optimizers.SGD(learning_rate=lr, momentum=0.9)
+    else:
+        raise ValueError(f"unknown optimizer: {optimizer}")
+    model.compile(
+        optimizer=opt,
         loss=tf.keras.losses.SparseCategoricalCrossentropy(),
         metrics=[tf.keras.metrics.SparseCategoricalAccuracy(name="accuracy"),
                  MacroF1(num_classes=C.N_CLASSES)],

@@ -87,6 +87,8 @@ upon validating a subsec of devTracker, it's corresponding one of designTracker 
 designTracker always starts with its "PHASE - 0" as the re-clarification/listing out of the objectives of the project in focus.
 devTracker always starts with its "PHASE - 0" as the environment setup & validation of existing data/repo phase. in this project, we have hardware so we need to test it in this phase as well.
 
+no deletion of existing code from previous subsec is acceptable (even if it no particular subsec is pointed via comments). only commenting out of existing code, then replacing it with the new code (along with the previous code as part of the comment), of course with a comment header of the subsec the new edit/insert/mod belongs to
+
 reminder to you, we proceed through the devtracker in sequential order, not jumping off. of course, there could be subsecs that become obsolete or redundant, but this could only be concluded off at that particular subsec, preserve the sequential approach.
 
 

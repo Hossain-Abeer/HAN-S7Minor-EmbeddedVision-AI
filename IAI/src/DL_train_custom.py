@@ -116,8 +116,9 @@ def main():
         y_pred0 = model.predict(X_va, verbose=0).argmax(-1)    # 0..14
         y_pred1 = y_pred0 + 1                                  # 1..15
         y_va1   = y_va + 1                                     # 1..15
-        fold_macro = float(f1_score(y_va1, y_pred1, average="macro",
-                                    zero_division=0))
+        fold_macro = float(f1_score(y_va1, y_pred1,
+                                    labels=list(range(1, 16)),
+                                    average="macro", zero_division=0))
         fold_acc = float(accuracy_score(y_va1, y_pred1))
         per_class = f1_score(y_va1, y_pred1, labels=list(range(1, 16)),
                              average=None, zero_division=0)
