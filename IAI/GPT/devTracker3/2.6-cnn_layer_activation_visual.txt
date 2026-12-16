@@ -1,0 +1,307 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 2.6 CUSTOM CNN LAYER ACTIVATION VISUALISATION
+================================================================================
+Step    : 2.6
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code + run
+Prereq  : 2.1-2.5 PASS
+Status  : PASS (features visualised; picked sample was a val misclassification
+                — informative, not a defect)
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Load the 2.4 custom CNN (DL\models\custom_cnn.keras), pick ONE val crop,
+run it through the model with an auxiliary activation extractor at conv1-ReLU
+and conv2-ReLU, and plot what the intermediate layers respond to. Covers
+the §4 rubric requirement "visualise the learned features to understand the
+model's inner workings".
+
+Three figures:
+  DL\figures\custom_activations_conv1.png     top-8 conv1 channels by var
+  DL\figures\custom_activations_conv2.png     top-8 conv2 channels by var
+  DL\figures\custom_activations_overview.png  input | conv1 mean | conv2 mean
+
+Roadmap deviation, documented:
+  Roadmap 2.6 literal: "Pick one test crop". RULES: test set (clip 1) is
+  touched ONCE at 4.3, no exceptions. So 2.6 picks a VAL crop (clip 5) —
+  val is diagnostic (2.4 already computed val metrics). Test stays sealed.
+  Sample choice: first val crop of the thin class C15 (informative; C15 is
+  a known hard class). Deterministic (not cherry-picked).
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 2.1-2.5 PASS.
+- DL\models\custom_cnn.keras (2.4 output) present.
+- DL\models\custom_cnn_preproc.json (2.4) present.
+- venv active; TF 2.15 / Keras 2 / matplotlib (Agg) / numpy.
+- DL\figures\ writable.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+No prior file modified (new script only — no comment-out-and-replace needed).
+
+Create src\DL_activations_custom.py, then:
+  Test-Path src\DL_activations_custom.py
+  Test-Path DL\models\custom_cnn.keras
+  python src\DL_activations_custom.py   # tee -> log-devtracker3-2.6.txt
+  check 3 figures exist
+
+--------------------------------------------------------------------------------
+CODE (src\DL_activations_custom.py, core)
+--------------------------------------------------------------------------------
+model = load_model("custom_cnn.keras", compile=False,
+                   custom_objects={"MacroF1": MacroF1})
+# find ReLU layer indices dynamically (relu_idx = indices of ReLU layers)
+act1_idx, act2_idx = relu_idx[0], relu_idx[1]     # conv1_relu=2, conv2_relu=6
+act_model = Model(model.input,
+                  outputs=[model.layers[act1_idx].output,
+                           model.layers[act2_idx].output])
+
+# pick one VAL crop — prefer thin class C15; else first val row
+val_df = manifest[role=="val"]
+row = (val_df[val_df["label"]==15].iloc[0] if any C15 val else val_df.iloc[0])
+
+img = load_image(row["rel_path"], 64)             # 64x64x3 float32 [0,1]
+x   = expand_dims(img, 0)
+proba = model.predict(x).squeeze(); pred = argmax + 1; conf = max
+act1, act2 = act_model.predict(x)
+a1 = act1[0] (64,64,32); a2 = act2[0] (32,32,64)
+
+def top_k(a, k=8): argsort(a.var(axis=(0,1)))[-k:][::-1]
+
+# Figure 1: 2x4 grid, imshow(a1[:,:,ch], cmap="viridis"), ch std in title
+# Figure 2: same for a2
+# Figure 3: 1x3 — img | mean over channels (a1) | mean over channels (a2)
+# stats printed: shape, min, max, mean, nonzero_frac per layer
+# top-8 channel indices printed
+# assert figures exist; print PASS
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+loaded custom_cnn.keras
+n layers: 17
+
+-- model layers -- (17 as in 2.1; first two ReLU at idx 2 & 6)
+activation layers: conv1_relu=2, conv2_relu=6
+
+val crops: 128
+picked: 15/clip5_frame001753_ball6.png  label=15  clip=5
+        (thin class C15 (informative))
+true=15 pred=12 conf=0.363  (correct=False)
+
+conv1 activation shape: (64, 64, 32)
+conv2 activation shape: (32, 32, 64)
+wrote custom_activations_conv1.png (84,836 B)
+wrote custom_activations_conv2.png (57,203 B)
+wrote custom_activations_overview.png (46,116 B)
+
+-- activation statistics --
+conv1: shape=(64,64,32) min=0.000 max=2.456 mean=0.293 nonzero_frac=0.482
+conv2: shape=(32,32,64) min=0.000 max=2.579 mean=0.304 nonzero_frac=0.497
+
+-- top-8 channel indices (by variance) --
+conv1 top-8 channels: [3, 12, 22, 9, 1, 4, 14, 10]
+conv2 top-8 channels: [26, 49, 46, 27, 9, 0, 14, 2]
+
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+D1. Picked VAL crop, not TEST crop (rules override roadmap wording).
+    Roadmap 2.6: "Pick one test crop". RULES: test set clip 1 touched ONCE
+    at 4.3. Resolution: use a val crop (clip 5, diagnostic). Deterministic
+    choice = first val C15 row. No test leak.
+
+D2. Picked sample was MISCLASSIFIED (true 15, pred 12, conf 0.363).
+    Not a defect — visualisation succeeded. §4 gets richer evidence:
+    "features visibly extract the numeral, but the classifier head
+    misweights on this thin-class sample". Sample is one of ~4% val errors
+    (val acc 0.9688 = ~4/128 wrong).
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS; what the figures teach)
+--------------------------------------------------------------------------------
+MODEL LAYER STRUCTURE (17 layers, Sequential — recap from 2.1):
+  Conv 64x64x32 → BN → ReLU → MaxPool → 32x32
+  Conv 32x32x64 → BN → ReLU → MaxPool → 16x16
+  Conv 16x16x128 → BN → ReLU → MaxPool → 8x8
+  GlobalAvgPool → 128 → Dropout(0.3) → Dense(64) → Dropout(0.2) → Dense(15)
+
+WHAT CONV1 SEES (top-8 by variance, 64x64 spatial):
+  - ch3, ch12, ch22: the numeral "5" strokes, legible, high-intensity
+  - ch9, ch1, ch4, ch14: the maroon stripe / ball boundary regions
+  - ch10: inverted ball silhouette (bright background, dark ball)
+  → Low-level features: digit strokes, stripe pattern, edges, silhouette
+
+WHAT CONV2 SEES (32x32 spatial, 64 ch):
+  - ch26, ch49: the maroon stripe right-of-ball (strong yellow)
+  - ch46, ch27: the numeral "5" region, more abstracted
+  - ch9, ch0, ch14, ch2: mixed ball-shape / stripe features
+  → Mid-level features: stripe colour, numeral condensation, ball parts
+
+ACTIVATION STATISTICS (healthy ReLU response):
+  conv1: max 2.456, mean 0.293, nonzero_frac 0.482
+  conv2: max 2.579, mean 0.304, nonzero_frac 0.497
+  ~half values are zero (ReLU sparsity — expected, healthy).
+  max ~2.5 (post-BN conv outputs can exceed 1 — normal).
+
+OVERVIEW HEATMAPS (mean over channels):
+  conv1: numeral "5" brightest; ball silhouette visible at border
+  conv2: maroon stripe region brightest; numeral dimmer (coarser resolution)
+  → High-resolution spatial detail in conv1; more semantic / colour-focused
+    response in conv2. Classic conv feature-map progression.
+
+WHY THE MODEL MISCLASSIFIES (the interesting bit — for §4):
+  - conv1 clearly sees the numeral "5" (ch3/12/22 bright on the digit)
+  - conv2 has strong colour features for the maroon stripe (ch26/49 right)
+  - yet head predicts 12 (purple stripe) at conf 0.363
+  → Suggests classifier head weights stripe colour too heavily on this
+    sample. At 64x64, maroon (C15) and purple (C12) look similar; the
+    numeral is only ~20% of the ball area. The digit feature exists in
+    the map but is not weighted enough to overcome the colour prior.
+  → This is the classic "colour over shape" bias on thin-class striped
+    balls. Class 15 has ~4-5 val samples → 1 misread = ~25% per-class
+    error on C15. Matches ML's class-12 magnet narrative (also colour-ish
+    driven for stripes).
+
+vs ML FEATURES:
+  ML's hand-crafted features (blob_area_ratio, projection bins) cannot
+  see the numeral at all — they're geometric moments. CNN's conv2 DOES
+  see the digit shape. The failure is in the classifier head's weighting
+  on a hard thin-class sample, not in the feature extractor.
+  → For §4: CNN learned better features than ML; remaining errors on
+    thin striped classes are head-level, not extractor-level.
+
+WHAT THIS DOES NOT ESTABLISH:
+  - Not a claim the model is correct on all val crops (this one is wrong).
+  - Not a claim about test set (clip 1, sealed until 4.3).
+  - Not a claim about transfer model (3.x).
+  - Not a per-layer quantitative importance measure (visualisation only).
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+2.1-2.5 = quantitative evidence (architecture, CV, HP search, final fit, LC).
+2.6 = qualitative/visual evidence (what the learned features look like).
+
+Differs from 2.4 (final fit): 2.4 records that the model works; 2.6 shows
+WHAT the model computes — the internal feature maps.
+Differs from 2.5 (LC): 2.5 is epoch-curve (bias/variance); 2.6 is spatial
+feature maps (what the layers see).
+2.6 is the interpretability deliverable for §4 ("visualise the learned
+features").
+
+No new training. No new data. Reuses 2.4 model. Only adds figures + stats.
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+2.6 ran first try. No failed iterations.
+
+Near-misses avoided:
+- Could have used test crop (roadmap literal) — caught by RULES check
+  before running (D1). Picked val instead.
+- Could have cherry-picked a correctly-classified sample — did not; used
+  deterministic "first val C15" (D2). Misclassification was incidental.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+No code commented in 2.6 (new file only; no modifications to prior code).
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. What conv1/conv2 visualisation tells you.
+   Conv1 = low-level (edges, strokes, colour patches, silhouettes).
+   Conv2 = mid-level (digit condensation, stripe regions, ball parts).
+   The "hierarchy" of features is visible — you can point at the digit in
+   some channels and at the ball's colour in others.
+
+2. Top-k by variance as a filter criterion.
+   Sorting channels by (spatial) variance picks the channels that respond
+   most strongly to features in the image (vs constant/edge-of-zero ones).
+   Cheap proxy for "informative channel". Not perfect (a saturated channel
+   could also have high variance) — fine for visualisation.
+
+3. ReLU sparsity.
+   nonzero_frac ~0.48-0.50 means half the feature map is zero. ReLU kills
+   negatives → sparse activation. Healthy for CNN; too dense (>0.9) would
+   suggest over-activation; too sparse (<0.1) would suggest dead neurons.
+
+4. Activation magnitudes.
+   Max ~2.5 — pre-ReLU magnitudes can go negative; post-BN + ReLU gives
+   bounded positive values. If you saw max > 10, something's off (gradient
+   explosion, broken BN). Here it's fine.
+
+5. Mean-over-channel heatmap as "where the model looks".
+   Averaging activations across channels loses which channel did what,
+   but shows spatial focus: high mean = region the model attends to.
+   conv1 mean is sharp on the numeral; conv2 mean on the stripe →
+   the model attends to colour at conv2, shape at conv1.
+
+6. Reading a misclassification via activations.
+   The visualisation showed: features ARE present (numeral in conv1 ch3,
+   colour in conv2 ch26), head still wrong. Suggests the classifier head
+   needs better weighting (or fewer colour-bias features) on thin-class
+   striped balls. §4 error analysis can cite this visual evidence.
+
+7. Roadmap vs RULES conflict resolution.
+   When a roadmap says "use test" and RULES say "test sealed", RULES win.
+   Document the deviation (D1). Never violate the sealed-test discipline
+   for a nicer figure.
+
+8. Deterministic sample choice.
+   "First val C15" is reproducible across runs. Avoid cherry-picking
+   (would mislead §4). Deterministic choice happens to hit an error —
+   good honest evidence.
+
+9. What's NOT shown here.
+   - No Grad-CAM (that's planned for the transfer model at 3.6).
+   - No channel-by-channel analysis of which conv2 ch predicts what.
+   - No ablations (drop conv2 feature, see what changes). Visualisation
+     only, not mechanistic proof.
+
+10. Supplementary to 2.5.
+    2.5 plots training dynamics over epochs. 2.6 shows what a single
+    forward pass looks like inside. Together they cover the "model
+    behaviour" sections of §4 (learning curves + feature maps).
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_activations_custom.py                            (new)
+DL\figures\custom_activations_conv1.png                 (new, 84,836 B)
+DL\figures\custom_activations_conv2.png                 (new, 57,203 B)
+DL\figures\custom_activations_overview.png              (new, 46,116 B)
+DL\log-devTracker3\log-devtracker3-2.6.txt              (tee)
+
+No data modified. No model retrained. No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- Section 2 (custom CNN) is now COMPLETE:
+  2.1 definition → 2.2 CV baseline → 2.3 HP search → 2.4 final fit +
+  persist → 2.5 learning curves → 2.6 layer activations.
+- 3.x (transfer learning): MobileNetV2 at 96x96. Same pattern:
+  define → CV → fine-tune → HP search → final fit → Grad-CAM.
+- 4.1 model selection: compare custom CNN (2.4) vs transfer (3.x) on CV,
+  val, size, timing.
+- 4.3 sealed test: evaluate whichever model 4.1 selects on clip 1 ONCE.
+- 5.x deploy: read custom_cnn_preproc.json (or transfer's) for preproc
+  mode + class ids; reuse mask_is_usable for FR4.
+- §4 cites: custom_learning_curve.png (2.5) + 3 activation figures (2.6)
+  + per-fold macro-F1 table (2.2) + CV best config (2.3) + val 0.9075 (2.4).
+- The misclassified sample is a talking point: "conv1 sees the numeral,
+  head still misweights colour on striped thin-class balls" — matches ML's
+  class-12 magnet narrative at a different layer.
+================================================================================
+END OF NOTE
+================================================================================

@@ -242,7 +242,7 @@ SECTION 1 - DATA AUGMENTATION AND PREPROCESSING (DL report Section 3)
 SECTION 2 - CUSTOM CNN: DESIGN, TRAINING, CV (DL report Section 4)
 ================================================================================
 
-[ ] 2.1  DEFINE CUSTOM CNN
+[x] 2.1  DEFINE CUSTOM CNN
     Type: code
     Prereq: 1.4
     Deliver: src\cnn_custom.py
@@ -261,7 +261,7 @@ SECTION 2 - CUSTOM CNN: DESIGN, TRAINING, CV (DL report Section 4)
     Verify: Summary printed; params counted; output 15.
     Save:   ~\dl\logs\2.1_model_summary.txt
 
-[ ] 2.2  WRITE CUSTOM CNN TRAINER
+[x] 2.2  WRITE CUSTOM CNN TRAINER
     Type: code
     Prereq: 2.1
     Deliver: src\train_custom.py
@@ -277,7 +277,7 @@ SECTION 2 - CUSTOM CNN: DESIGN, TRAINING, CV (DL report Section 4)
     Verify: 3 fold reports; mean/std printed.
     Save:   ~\dl\logs\2.2_custom_cv.txt, ~\dl\logs\2.2_histories.json
 
-[ ] 2.3  CUSTOM CNN HYPERPARAMETER SEARCH
+[x] 2.3  CUSTOM CNN HYPERPARAMETER SEARCH
     Type: run
     Prereq: 2.2
     Deliver: ~\dl\logs\2.3_custom_search.txt
@@ -291,7 +291,7 @@ SECTION 2 - CUSTOM CNN: DESIGN, TRAINING, CV (DL report Section 4)
     Verify: best_config JSON saved; CV score recorded.
     Save:   ~\dl\models\best_params_custom.json
 
-[ ] 2.4  FINAL CUSTOM CNN FIT + PERSIST
+[x] 2.4  FINAL CUSTOM CNN FIT + PERSIST
     Type: code + run
     Prereq: 2.3
     Deliver: src\finalize_custom.py
@@ -304,7 +304,7 @@ SECTION 2 - CUSTOM CNN: DESIGN, TRAINING, CV (DL report Section 4)
     Verify: model file; reload delta ~0; CV mean recorded.
     Save:   ~\dl\logs\2.4_custom_final.txt
 
-[ ] 2.5  CUSTOM CNN OVERFIT/UNDERFIT CHECK
+[x] 2.5  CUSTOM CNN OVERFIT/UNDERFIT CHECK
     Type: run
     Prereq: 2.4
     Deliver: ~\dl\figures\custom_learning_curve.png
@@ -314,7 +314,7 @@ SECTION 2 - CUSTOM CNN: DESIGN, TRAINING, CV (DL report Section 4)
     Save:   ~\dl\logs\2.5_custom_overfit.txt
     Record: DL report Section 4 (overfitting, bias/variance).
 
-[ ] 2.6  CUSTOM CNN LAYER VISUALIZATION
+[x] 2.6  CUSTOM CNN LAYER VISUALIZATION
     Type: run
     Prereq: 2.4
     Deliver: ~\dl\figures\custom_activations_*.png
