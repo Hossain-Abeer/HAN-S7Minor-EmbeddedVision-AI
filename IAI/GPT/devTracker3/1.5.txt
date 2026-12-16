@@ -1,0 +1,297 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 1.5 PREPROCESSING SANITY + BEFORE/AFTER
+================================================================================
+Step    : 1.5
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code + run
+Prereq  : 1.1, 1.2, 1.3, 1.4 PASS
+Status  : PASS
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Proves the preprocessing chain on real crops with numbers + a figure, so
+DL report §3 can "explain each step and justify how it improves the image".
+
+For 3 representative classes (C1 fat, C5 thin, C10 thin):
+  raw BGR (disk) -> RGB -> resize 64 -> /255 float -> 1 augmented variant
+
+Deliverables:
+  DL\figures\preprocess_before_after.png  (3 rows x 3 cols)
+  DL\log-devTracker3\1.5_preprocess.txt   (step-by-step pixel stats)
+  teed log-devtracker3-1.5.txt
+
+Nothing is trained. No new pipeline behaviour added; 1.5 validates what
+1.1's DL_data.load_image already does.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 1.1-1.4 PASS (loaders, augmentation, preview, tf.data)
+- config_dl.DL_FIG_DIR / DL_LOGS_DIR / IMG_SIZE_CUSTOM / SEED present
+- venv active; matplotlib (Agg), cv2, numpy, pandas
+- Log: ...\IAI\DL\log-devTracker3\log-devtracker3-1.5.txt
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+Create src\DL_preprocess_sanity.py (code below), then:
+  Test-Path src\DL_preprocess_sanity.py
+  python src\DL_preprocess_sanity.py    # tee -> log-devtracker3-1.5.txt
+  check DL\figures\preprocess_before_after.png (exists + size)
+  check DL\log-devTracker3\1.5_preprocess.txt (exists + size)
+
+--------------------------------------------------------------------------------
+CODE (src\DL_preprocess_sanity.py, core)
+--------------------------------------------------------------------------------
+def load_raw_bgr(path): return cv2.imread(str(path), cv2.IMREAD_COLOR)
+
+def preprocess(bgr, size):
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    res = cv2.resize(rgb, (size, size), interpolation=cv2.INTER_AREA)
+    f   = res.astype("float32") / 255.0
+    return rgb, res, f
+
+main():
+  train = manifest role==train
+  for cid in (1, 5, 10):
+      row  = first train row of cid
+      bgr  = load_raw_bgr(row.rel_path)         # raw BGR uint8, ~45px
+      rgb, res, f = preprocess(bgr, 64)
+      aug  = augment_image(f, default_rng(SEED+cid))
+      print raw shape/mean_bgr, after cvtColor, resize mean_rgb,
+            /255 min/max/mean/std, aug min/max/mean/std
+  figure: 3 rows x 3 cols (raw RGB | preprocessed | augmented)
+  artefact log: header + 3 stat blocks
+  asserts: f/aug shape (64,64,3), dtype float32, range [0,1]
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+C1  raw 46x46 BGR mean_bgr=[102.6,148.7,96.7]
+    cvtColor 46x46 RGB
+    resize 64x64 RGB mean_rgb=[96.6,148.6,102.5]
+    /255  min=0.000 max=1.000 mean=0.455 std=0.281
+    aug   min=0.017 max=0.999 mean=0.448 std=0.254  (seed=43)
+
+C5  raw 46x44 BGR mean_bgr=[74.2,99.1,98.4]
+    resize mean_rgb=[98.3,99.0,74.1]
+    /255  mean=0.355 std=0.259
+    aug   mean=0.424 std=0.282  (seed=47)
+
+C10 raw 45x46 BGR mean_bgr=[137.2,129.8,72.9]
+    resize mean_rgb=[72.8,129.8,137.1]
+    /255  mean=0.444 std=0.286
+    aug   mean=0.459 std=0.317  (seed=52)
+
+wrote preprocess_before_after.png (122321 bytes)
+wrote 1.5_preprocess.txt (1931 bytes)
+PASS
+
+--------------------------------------------------------------------------------
+INTERPRETATION OF OUTPUT (learning)
+--------------------------------------------------------------------------------
+1. BGR->RGB proof. For C1: BGR [B=102.6,G=148.7,R=96.7] -> RGB
+   [R=96.6,G=148.6,B=102.5]. B and R swap positions; G unchanged. If
+   cv2.cvtColor were missing, the CNN would train on yellow/blue swapped
+   images -> colour cue destroyed. Verified numerically, not just visually.
+
+2. Why R is not highest for the yellow ball. The crop includes teal
+   cloth. Yellow ball = high R, high G, low B. Teal cloth = low R, high
+   G, high B. Crop mean: G highest (both add), R medium (ball up, cloth
+   down), B medium (opposite). Observed G=148.7 > B=102.6 > R=96.7.
+   Consistent.
+
+3. Resize is UPSAMPLING. Raw crops are 44-46 px, not the "30-50 px"
+   upper-half guess. 46 -> 64 is 1.39x. INTER_AREA normally downscales;
+   on upsampling it approximates nearest. Figure stays smooth because the
+   game's anti-aliased edges survive. Documented; alternative INTER_LINEAR
+   is possible but would force re-runs of 1.1/1.4/1.5. No blocker.
+
+4. Aspect ratios. Raw 46x44 (1.045), 45x46 (0.978), 46x46 (1.0). Resize
+   to square 64x64 distorts 2-5%. Slight, acceptable; crops are near-square
+   by design (circular ball).
+
+5. Range/dtype chain. uint8 [0,255] -> float32 [0,1] with min=0, max=1
+   for all three. Casting BEFORE /255 is mandatory (uint8 division would
+   give 0). Documented in 1.1 teaching; confirmed numerically here.
+
+6. std as coverage indicator. std ~0.26-0.29 means pixel values spread
+   across ~60% of the [0,1] interval. Neither collapsed to a narrow band
+   (would suggest saturated/corrupt input) nor near 0.5 (would suggest
+   mean-fitted bias).
+
+7. Augmentation effect (per-seed). C1 (seed 43): mean down, std down,
+   min up -> contrast<1 (extremes pulled in). C5 (seed 47): mean up ->
+   brightness boost. C10 (seed 52): std up -> contrast/noise spread.
+   Different seeds -> different draws; same seed -> same draw (proven
+   1.2). Augmentation is reproducible and heterogeneous, as intended.
+
+8. No-flip / no-identity-swap visual. In the 3x3 grid, numerals keep
+   orientation (1 stays 1, 5 stays 5, 10 stays 10). No black border
+   introduced (BORDER_REFLECT_101 confirms).
+
+--------------------------------------------------------------------------------
+VALIDATION (why PASS)
+--------------------------------------------------------------------------------
+- All three stages (raw, preprocessed, augmented) printed for 3 classes;
+  numeric shift is consistent with each transform's definition.
+- BGR->RGB numerically proven (B and R swap, G invariant).
+- float32, shape (64,64,3), range [0,1] for both preprocessed and
+  augmented variants across all classes.
+- Figure written (122 KB) and artefact log written (1.9 KB).
+- Asserts passed; no NaN; no exceptions.
+
+VERDICT: PASS.
+
+--------------------------------------------------------------------------------
+CONTRIBUTION / HOW IT DIFFERS FROM PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+1.1 = loader CONTRACT (returns arrays; asserts shapes).
+1.2 = augmentation POLICY (defines transforms; self-test).
+1.3 = augmentation EVIDENCE (grid, 15 classes, visual only).
+1.4 = DATA-FLOW INFRASTRUCTURE (tf.data pipelines).
+1.5 = PREPROCESSING EVIDENCE + JUSTIFICATION (numeric proof per step).
+
+Unlike 1.1-1.4, 1.5 adds NO code that later steps call. It is an
+evidence/verification deliverable feeding DL report §3 ("explain each
+step"). It proves three things the earlier steps asserted but did not
+show:
+  - the BGR->RGB swap happened (1.1 asserted "returns float32 [0,1]",
+    but not channel order),
+  - the /255 actually normalised to [0,1] with healthy std,
+  - the resize input was actually ~45px (not assumed), and resize is
+    upsampling (new fact).
+
+Also 1.5 surfaces a fact not surfaced before: source crops are ~45 px,
+not "30-50 px" — important for report §3 ("image size choice") and for
+the carry-forward to §6 (data limitation re. source resolution).
+
+Companion to 1.3: 1.3 showed "what augmentation does"; 1.5 shows "what
+preprocessing does" and includes one augmented variant per class as a
+sanity cross-check (same augment_image, same seeds).
+
+--------------------------------------------------------------------------------
+PREVIOUS ITERATIONS / ATTEMPTS THAT DIDN'T WORK
+--------------------------------------------------------------------------------
+Across devtracker3 (1.5 itself ran first try; listed for context):
+
+  0.1 attempt 1: ModuleNotFoundError (pandas/joblib/tf)
+    Cause: venv not activated; system python used.
+    Fix:   Activate.ps1 -> C:\dev\envs\IAI-env\Scripts\python.exe
+    Distance to final: all paths/counts already correct; only the
+    interpreter was wrong.
+
+  0.1 attempt 2: AttributeError tf.keras.__version__
+    Cause: TF 2.15 exposes keras via lazy loader; version lives on
+    top-level keras package.
+    Fix:   import keras; keras.__version__
+    Distance: identical checks + versions; one attribute accessor.
+
+  0.4 attempt 1: AssertionError 1e-6 vs 0.2607/0.260749
+    Cause: report rounds to 4 dp; CSV keeps full float.
+    Fix:   tol 1e-3 / compare at report precision.
+    Distance: all checks correct; one tolerance.
+
+  0.4 attempt 2: NameError DL_LOGS_DIR used DL_TRACKER_LOG_DIR before
+                 defined (regex config patch produced forward reference).
+    Fix:   full rewrite of config_dl.py, single DL_LOGS_DIR.
+    Distance: same intent, ordering bug in the patch.
+
+  0.4 redesign: 0.4_ml_baseline.txt dropped as redundant once log dir
+    unified (tee log is the frozen record; two log dirs = drift).
+    Distance: verification logic unchanged; one file removed.
+
+  0.3 rerun (0.3b): deleting dl\logs orphaned 0.3_manifest.txt;
+    0.3 reran -> regenerated into log-devTracker3. Manifest unchanged
+    (deterministic).
+
+  1.1 attempt 1: rolled back in 0.5b before validation.
+    Cause: naming not settled (dl vs DL; manifest name mismatch; config
+    still referenced lowercase). Not a code bug — a workflow decision to
+    re-issue with settled names.
+    Fix:   0.5b housekeeping -> 1.1 rerun PASS.
+    Distance: loader itself was already correct (it passed on rerun
+    unchanged except for manifest path via config).
+
+  Folder rename dl -> DL via Rename-Item: Access denied (Explorer/
+    terminal handle lock).
+    Fix:   manual rename via File Explorer.
+    Distance: cosmetic only (Windows case-insensitive).
+
+  1.2, 1.3, 1.4, 1.5: first-try passes.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+For 1.5 specifically: no block was commented out during development;
+script ran first try. matplotlib.use("Agg") set (not commented) — avoids
+interactive backend on Windows and keeps teed runs clean.
+
+Branches DEFINED but not EXERCISED in 1.5 (in dependencies):
+  - DL_data.load_image(mode="transfer")  -> MobileNetV2 preprocess_input
+    branch — will fire at 3.x (96 px). 1.5 uses mode="standard" only.
+  - DL_augment.augment_image noise branch (AUG_NOISE_SIGMA>0) — active
+    (sigma=3) but effect is subtle in the printed stats.
+  - DL_dataset_tf.make_dataset shuffle/augment flags — 1.5 does not
+    import DL_dataset_tf; it calls load_image directly.
+  - plan_augmentation cap branch (total>1500) — not triggered (783<1500).
+None are commented out; all conditional, exercised at later steps.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Evidence step, not a functional step. 1.5 exists to justify DL §3.
+   Reading the numbers teaches what each transform does; you don't have
+   to trust the loader docstring.
+2. Prove channel order numerically. B and R swapped values across
+   cvtColor are a proof, not a claim. Cheap and conclusive.
+3. Inspect source size, don't assume. Report text said "30-50px"; actual
+   crops are 45-46px. That changes the interpretation of resize
+   (upsample vs downsample). Would change the choice of INTER flag if
+   we were starting over.
+4. Range/std sanity. mean ~0.4, std ~0.27 -> images are neither
+   saturated nor collapsed. Useful check before trusting a CNN.
+5. Augmentation stats per seed. Mean up/down, std up/down differ by
+   seed. This is exactly why determinism (1.2) matters: you can
+   reproduce the figure and the numbers later.
+6. matplotlib Agg. Same for headless/teed runs. Saves one class of
+   "plot appears as popup and hangs the pipeline".
+7. Three classes chosen as C1 (fat, 43 train), C5 (thin, 5), C10 (thin, 5)
+   — spans the imbalance axis. If preprocessing breaks a thin class, it
+   shows here, not at test time.
+8. Companion to 1.3. 1.3 shows augmentation landscape; 1.5 zooms in on
+   the preprocessing chain + one augmented variant per class. Together
+   they cover §3 "augmentation methods + preprocessing steps + explain".
+9. What not to claim. INTER_AREA vs INTER_LINEAR at 45->64 is a minor
+   choice; not a blocker. Note as observation; don't reopen 1.1/1.4 for
+   a cosmetic flag unless §6 needs it.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_preprocess_sanity.py                                (new)
+DL\figures\preprocess_before_after.png                     (new, 122 KB)
+DL\log-devTracker3\1.5_preprocess.txt                      (new, 1.9 KB)
+DL\log-devTracker3\log-devtracker3-1.5.txt                 (new, tee)
+
+No data modified. No model trained. No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 1.6 (writing): augmentation + balance report; cite 1.2 counts (245->
+  783, imbalance 8.6->4.3), 1.3 grid, 1.5 preprocess_before_after.png +
+  1.5_preprocess.txt, and the source-size finding (~45px crops) for §3.
+- Report §3 will cite: preprocess_before_after.png, 1.5_preprocess.txt,
+  aug_preview_grid.png, policy constants, 1.2 no-flip assert. Together
+  these satisfy "preprocessing steps justified, before/after shown".
+- 2.x custom CNN: uses DL_dataset_tf; input shape 64; classes 15;
+  augmentation already active via plan.
+- 3.x transfer: 96 px, mode="transfer" -> mobilenet_v2.preprocess_input;
+  do not double-scale.
+- Do not re-run 1.1/1.4 to change INTER flag; documented observation only.
+================================================================================
+END OF NOTE
+================================================================================

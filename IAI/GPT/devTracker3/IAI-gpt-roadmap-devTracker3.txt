@@ -52,7 +52,7 @@ CONVENTIONS
 SECTION 0 - PREFLIGHT AND DL FRAMING
 ================================================================================
 
-[ ] 0.1  VERIFY ML ARTEFACTS AND DL ENV
+[x] 0.1  VERIFY ML ARTEFACTS AND DL ENV
     Type: verification
     Prereq: none
     Action: Confirm:
@@ -66,7 +66,7 @@ SECTION 0 - PREFLIGHT AND DL FRAMING
     Save:   ~\dl\logs\0.1_preflight.txt
     Debug:  TF>=2.16 -> wrong Keras line; reinstall per requirements.
 
-[ ] 0.2  CREATE DL CONFIG
+[x] 0.2  CREATE DL CONFIG
     Type: code
     Prereq: 0.1
     Deliver: src\config_dl.py
@@ -76,7 +76,7 @@ SECTION 0 - PREFLIGHT AND DL FRAMING
              AUG params, TEST_ROLE="test".
     Verify: Imports cleanly.
 
-[ ] 0.3  BUILD DL MANIFEST
+[x] 0.3  BUILD DL MANIFEST
     Type: code + run
     Prereq: 0.2
     Deliver: src\dl_manifest.py -> ~\dl\manifest\dl_manifest.csv
@@ -90,7 +90,7 @@ SECTION 0 - PREFLIGHT AND DL FRAMING
     Save:   ~\dl\logs\0.3_manifest.txt
     Debug:  Row mismatch -> splits/crops diverged; halt.
 
-[ ] 0.4  FREEZE ML BASELINE FACTS
+[x] 0.4  FREEZE ML BASELINE FACTS
     Type: writing
     Prereq: 0.3
     Deliver: ~\dl\logs\0.4_ml_baseline.txt
@@ -101,7 +101,7 @@ SECTION 0 - PREFLIGHT AND DL FRAMING
              This is the comparison bar for DL report Section 6.
     Verify: Numbers match Full ML report Sections 6-8.
 
-[ ] 0.5  UPDATE DL PROBLEM STATEMENT + REQUIREMENTS
+[x] 0.5  UPDATE DL PROBLEM STATEMENT + REQUIREMENTS
     Type: writing
     Prereq: 0.4
     Deliver: Docs\dl_problem_statement.md
@@ -127,7 +127,7 @@ SECTION 0 - PREFLIGHT AND DL FRAMING
 SECTION 1 - DATA AUGMENTATION AND PREPROCESSING (DL report Section 3)
 ================================================================================
 
-[ ] 1.1  WRITE DL DATA LOADER
+[x] 1.1  WRITE DL DATA LOADER
     Type: code
     Prereq: 0.5
     Deliver: src\dl_data.py
@@ -139,7 +139,7 @@ SECTION 1 - DATA AUGMENTATION AND PREPROCESSING (DL report Section 3)
     Verify: Imports; shapes correct; value range [0,1].
     Save:   ~\dl\logs\1.1_loader.txt
 
-[ ] 1.2  WRITE AUGMENTATION MODULE
+[x] 1.2  WRITE AUGMENTATION MODULE
     Type: code
     Prereq: 1.1
     Deliver: src\dl_augment.py
@@ -158,7 +158,7 @@ SECTION 1 - DATA AUGMENTATION AND PREPROCESSING (DL report Section 3)
                cap total augmented train ~<=1500.
     Verify: No flipped outputs; label/clip_id unchanged.
 
-[ ] 1.3  GENERATE AUGMENTATION PREVIEW
+[x] 1.3  GENERATE AUGMENTATION PREVIEW
     Type: run
     Prereq: 1.2
     Deliver: ~\dl\figures\aug_preview\*.png
@@ -168,7 +168,7 @@ SECTION 1 - DATA AUGMENTATION AND PREPROCESSING (DL report Section 3)
     Save:   ~\dl\logs\1.3_aug_preview.txt
     Record: DL report Section 3 (before/after examples, why methods).
 
-[ ] 1.4  BUILD AUGMENTED TRAIN SET GENERATOR
+[x] 1.4  BUILD AUGMENTED TRAIN SET GENERATOR
     Type: code
     Prereq: 1.2
     Deliver: src\dl_dataset_tf.py
@@ -180,7 +180,7 @@ SECTION 1 - DATA AUGMENTATION AND PREPROCESSING (DL report Section 3)
     Verify: One batch shapes (B,size,size,3); labels int; no NaN.
     Save:   ~\dl\logs\1.4_tfdata.txt
 
-[ ] 1.5  PREPROCESSING SANITY + BEFORE/AFTER
+[x] 1.5  PREPROCESSING SANITY + BEFORE/AFTER
     Type: run
     Prereq: 1.4
     Deliver: ~\dl\figures\preprocess_before_after.png

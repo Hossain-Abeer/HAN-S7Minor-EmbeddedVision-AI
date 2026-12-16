@@ -1,0 +1,205 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 1.4 TF.DATA PIPELINE
+================================================================================
+Step    : 1.4
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code + run (self-test)
+Prereq  : 1.1, 1.2, 1.3 PASS
+Status  : PASS
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Wrap loaders (1.1) + augmentation (1.2) into tf.data.Dataset for Keras:
+  train(aug=True)  : expanded to per-class plan targets (245 -> 783)
+  train(aug=False) : original 245 (needed for un-augmented val during CV)
+  val / test       : no augmentation; original rows
+Each item: (image, label, clip_id). clip_id retained for group CV (Section 2).
+
+- tf.data is the standard Keras input; prefetch/parallel map keep CPU fed.
+- Augmentation is numpy/cv2 -> not a TF graph op -> wrapped in
+  tf.py_function. set_shape restores static shape (py_function loses it).
+- Determinism: seeds per augmented row = SEED + 100000 + counter (unique);
+  shuffle uses seed=SEED and reshuffle_each_iteration=False.
+- Aug expansion mirrors plan_augmentation exactly: originals passthrough,
+  extras are augmented copies round-robin over that class's source rows.
+- Val/test never augmented (train-only discipline from 1.2).
+
+--------------------------------------------------------------------------------
+PURPOSE
+--------------------------------------------------------------------------------
+Provide the single tf.data entry point make_dataset(role, size, batch_size,
+augment, shuffle) for all training/eval in Sections 2-4. Encapsulates
+loading, resize, /255 scaling, augmentation, batching, prefetch, and
+deterministic ordering. No model code here.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 1.1 PASS: DL_data.py (load_manifest).
+- 1.2 PASS: DL_augment.py (augment_image, plan_augmentation).
+- 1.3 PASS: visual evidence (not a runtime dependency).
+- venv active; TF 2.15 / Keras 2; numpy 1.26.
+- Log: ...\IAI\DL\log-devTracker3\log-devtracker3-1.4.txt
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+Create src\DL_dataset_tf.py, then:
+  Test-Path src\DL_dataset_tf.py
+  python src\DL_dataset_tf.py        # tee -> log-devtracker3-1.4.txt
+
+--------------------------------------------------------------------------------
+CODE (src\DL_dataset_tf.py, core)
+--------------------------------------------------------------------------------
+def _load_resize(path, size):
+    img = tf.io.read_file(path)
+    img = tf.image.decode_png(img, channels=3)
+    img = tf.image.resize(img, [size, size])
+    return tf.cast(img, tf.float32) / 255.0
+
+def _aug_or_passthrough(img, seed):
+    s = int(seed.numpy())
+    return img.numpy() if s == 0 else augment_image(img.numpy(),
+                                                     np.random.default_rng(s))
+
+def build_train_plan():
+    # train rows -> plan target: originals seed=0; extras seed=SEED+100000+i
+    # returns list of (rel_path, label, clip_id, aug_seed)
+
+def make_dataset(role, size, batch_size=32, augment=False, shuffle=False):
+    rows = build_train_plan() if (role=="train" and augment) else manifest role rows
+    ds = tf.data.Dataset.from_tensor_slices((paths, labels, clips, seeds))
+    ds = ds.map(_map, num_parallel_calls=AUTOTUNE)     # load+aug per item
+    if shuffle: ds = ds.shuffle(len(rows), seed=C.SEED,
+                                reshuffle_each_iteration=False)
+    return ds.batch(batch_size).prefetch(AUTOTUNE)
+
+_map: _load_resize -> tf.py_function(_aug_or_passthrough, [img,seed], float32)
+      -> img.set_shape([size,size,3]); return img, label, clip
+
+__main__: batch smoke for roles x sizes (shape/dtype/range/no-NaN) then
+          full label histograms; asserts 783/245/128/119 and thin=30.
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+train size=64 aug=True batch: X=(32,64,64,3) float32 min=0.000 max=1.000
+      y=(32,) int32 clip=(32,) int32
+train size=96 aug=True batch: X=(32,96,96,3) ...
+val   size=64/96 aug=False batch: X=(32,64/96,...,3) ...
+test  size=64/96 aug=False batch: X=(32,64/96,...,3) ...
+
+train aug=True  total=783  hist={1:129,2:42,3:30,4:48,5:30,6:51,7:45,
+                                 8:42,9:36,10:30,11:75,12:84,13:30,
+                                 14:48,15:63}
+train aug=False total=245  (original counts)
+val   aug=False total=128
+test  aug=False total=119
+PASS
+
+TF warnings (oneDNN on, sparse_softmax_cross_entropy deprecation, CPU
+instruction banner) — informational, not errors.
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+None functional. TF prints startup warnings into the log; harmless.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS)
+--------------------------------------------------------------------------------
+- Shapes/dtypes/range correct for both sizes and all roles: (32,H,W,3)
+  float32 [0,1]; y and clip int32. No NaN.
+- Augmented train total 783 matches plan exactly; thin classes C3/C5/C10/C13
+  at 30; C1 129. Aug expansion faithful to 1.2.
+- train(aug=False)=245, val=128, test=119 -> un-augmented counts intact.
+  Val/test histograms equal manifest (e.g. test C7=1) -> no leakage, no
+  reordering errors.
+- clip_id carried through pipeline -> Section 2 LeaveOneGroupOut can group
+  by clip without re-reading manifest.
+- Deterministic: per-row seeds fixed; shuffle seed fixed and no per-epoch
+  reshuffle -> reproducible training order.
+- py_function keeps numpy/cv2 augmentation while still feeding Keras;
+  set_shape restores static (H,W,3) so model input shape is known.
+
+VERDICT: PASS.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. tf.data vs preloading arrays.
+   tf.data streams batches from disk, overlaps load/augment with training
+   (prefetch + parallel map), and keeps RAM low. Arrays would work at 492
+   but this is the habit that scales and is the expected Keras pattern.
+
+2. Why tf.py_function.
+   augment_image uses cv2 + numpy — eager Python, not TF graph ops.
+   py_function bridges Python functions into the graph. Trade-off: a bit
+   slower, but reuses the tested 1.2 code instead of re-implementing
+   augmentation in TF ops (drift risk).
+
+3. set_shape after py_function.
+   py_function returns unknown shape to the graph. set_shape([size,size,3])
+   restores static shape so Conv2D layers build without dynamic-shape
+   errors.
+
+4. /255 in _load_resize; augmentation after.
+   Augmentation works on [0,1] floats (brightness/contrast/noise bounded).
+   Loading first to float, scaling, then augmenting keeps 1.2's contract.
+   py_function passthrough (seed==0) leaves originals untouched.
+
+5. Seed arithmetic.
+   Original rows seed=0 (passthrough). Augmented rows unique seed
+   SEED+100000+counter -> each synthetic row reproducible and distinct.
+   Same dataset rebuild gives identical augmented images.
+
+6. Shuffle with reshuffle_each_iteration=False.
+   Deterministic epoch order. If per-epoch reshuffle is wanted later,
+   flip the flag; but for comparing CV folds/runs, fixed order is easier
+   to reproduce.
+
+7. Labels and clip_id not augmented.
+   Only image is transformed; label/clip are carried from the source row.
+   A synthetic row inherits its source's class and clip -> group CV still
+   correct (no augmented row can pretend to be a different clip).
+
+8. Train-only augmentation.
+   make_dataset enforces: augment only valid for role=='train'. Val/test
+   always pass through. Prevents silent val augmentation / leakage.
+
+9. Class counts check.
+   Histogram asserts are cheap and catch expansion bugs (off-by-one
+   round-robin, wrong target). Thin=30 matches plan; totals match manifest
+   for un-augmented roles.
+
+10. What comes next (1.5 / 2.x).
+    1.5: before/after preprocessing figure (resize + /255), pixel stats.
+    2.x: custom CNN trains on make_dataset("train",64,augment=True) and
+    validates on make_dataset("val",64) (no aug); LeaveOneGroupOut over
+    clip_id for CV folds built from aug=False train subsets.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_dataset_tf.py                               (new)
+...\IAI\DL\log-devTracker3\log-devtracker3-1.4.txt (new, tee)
+
+No data modified. No model trained. No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 1.5: preprocessing before/after figure + pixel stats (resize 64, /255,
+  and one augmented variant); explain each step (resize, RGB, /255).
+- 2.1/2.2: custom CNN uses make_dataset train(aug=True) / val(no aug);
+  group CV via clip_id (LeaveOneGroupOut on aug=False train rows).
+- 3.x transfer: make_dataset(role, size=96) — images are /255 [0,1];
+  MobileNetV2 preprocess_input must be applied (either inside transfer
+  model as a Lambda/Rescaling layer or via build_arrays mode="transfer").
+  Decide at 3.1; document to avoid double-scaling.
+- Do not re-implement augmentation elsewhere: import DL_augment.
+================================================================================
+END OF NOTE
+================================================================================
