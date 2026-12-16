@@ -34,7 +34,12 @@ RULES
   - class_weight balanced / targeted augmentation for thin classes.
   - CPU-only. TF 2.15 / Keras 2 line. Seeds fixed (python, numpy, tf).
   - Every run tees stdout to logs.
-  - One artefact per step, prefixed by step number.
+ - Persist a named artefact per step (most likely a .txt log file of the
+    terminal output), but there can be multiple ones, depending on the
+    situation. The tee log is the record unless a step explicitly needs a
+    separate artefact (figure, CSV, JSON consumed by later code).
+  - Do NOT duplicate the tee log into a second .txt unless a later step or
+    the report cites that file by name.
   - Do NOT re-open ML test results. DL comparison cites ML 0.2607.
 
 NUMBERING
@@ -190,7 +195,7 @@ SECTION 1 - DATA AUGMENTATION AND PREPROCESSING (DL report Section 3)
     Save:   ~\dl\logs\1.5_preprocess.txt
     Record: DL report Section 3 (each preprocessing step justified).
 
-[ ] 1.6  AUGMENTATION + BALANCE REPORT
+[x] 1.6  AUGMENTATION + BALANCE REPORT
     Type: writing
     Prereq: 1.3, 1.5
     Deliver: ~\dl\logs\1.6_aug_balance.txt

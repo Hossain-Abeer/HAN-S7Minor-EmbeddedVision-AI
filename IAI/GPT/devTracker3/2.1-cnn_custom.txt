@@ -1,0 +1,216 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 2.1 CUSTOM CNN DEFINITION
+================================================================================
+Step    : 2.1
+Parent  : Devtracker 3.0 - Phase 3
+Type    : code + run
+Prereq  : 1.1-1.6 PASS (Section 1 closed)
+Status  : PASS
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+First model code in the DL pipeline. Defines the from-scratch CNN for
+64×64×3 input: 3 × [Conv3x3(32/64/128,same) → BN → ReLU → MaxPool2] →
+GlobalAvgPool → Dropout 0.3 → Dense 64 (ReLU) → Dropout 0.2 →
+Dense 15 softmax. Compiled with Adam(1e-3), SparseCategoricalCrossentropy,
+metrics = [accuracy, MacroF1].
+
+No training here (that is 2.2). This step is definition + compile + shape
+smoke. Later steps import build_custom_cnn / compile_custom.
+
+Design rationale:
+  - GAP not Flatten→Dense: Flatten from 8×8×128 = 8192 would blow params
+    to ~500k; GAP pools to 128 → model stays ~400 KB, less memorisation.
+  - BN after every Conv: stabilises small-batch CPU training.
+  - Double dropout (after GAP, after Dense): regularises on 783 train rows
+    (augmented) on top of augmentation.
+  - 15-way softmax: probability vector satisfies FR7.
+  - No class_weight in loss (1.6 decision: augmentation is the lever).
+  - Custom MacroF1 metric (confusion-matrix based) matches sklearn's
+    f1_score(average="macro") for reporting parity with ML.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 1.1-1.6 PASS (loader, augmentation, preview, tf.data, preprocess, balance).
+- venv active; TF 2.15 / Keras 2; numpy 1.26.
+- config_dl: IMG_SIZE_CUSTOM=64, CHANNELS=3, N_CLASSES=15, CLASS_IDS 1..15.
+- Log dir: ...\IAI\DL\log-devTracker3
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+Create src\DL_cnn_custom.py (code below), then:
+  python src\DL_cnn_custom.py     # tee -> log-devtracker3-2.1.txt
+  check log dir: only log-devtracker3-2.1.txt (no duplicate .txt)
+
+--------------------------------------------------------------------------------
+CODE (src\DL_cnn_custom.py, core)
+--------------------------------------------------------------------------------
+class MacroF1(tf.keras.metrics.Metric):
+    # confusion matrix -> per-class F1 -> mean (matches sklearn macro-F1)
+    update_state: cm += confusion_matrix(y_true, y_pred, K)
+    result:       mean( 2*tp / (2*tp + fp + fn + eps) )
+
+def build_custom_cnn(input_shape=(64,64,3), n_classes=15):
+    Sequential([
+        Input(shape),
+        Conv2D(32,3,same), BN, ReLU, MaxPool2,
+        Conv2D(64,3,same), BN, ReLU, MaxPool2,
+        Conv2D(128,3,same), BN, ReLU, MaxPool2,
+        GlobalAvgPool,
+        Dropout(0.3), Dense(64, ReLU), Dropout(0.2),
+        Dense(15, softmax),
+    ], name="custom_cnn")
+
+def compile_custom(model, lr=1e-3):
+    Adam(lr) + SparseCategoricalCrossentropy +
+    [SparseCategoricalAccuracy, MacroF1(15)]
+
+__main__: build -> compile -> model.summary(print_fn=print) ->
+          print config (input_shape, n_classes, params, optimizer, loss,
+          metrics) -> forward-pass shape smoke (2,64,64,3) -> (2,15)
+          row_sum0 ~ 1 -> asserts -> PASS
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+Model: custom_cnn
+Total params: 103375 (403.81 KB)
+Trainable params: 102927 (402.06 KB)
+Non-trainable params: 448 (1.75 KB)
+
+input_shape      : (64, 64, 3)
+n_classes        : 15
+total params     : 103375
+trainable params : 102927
+optimizer        : Adam (lr=0.001)
+loss             : SparseCategoricalCrossentropy
+metrics          : []                              # cosmetic, Keras lazy
+
+input  : (2, 64, 64, 3) float32
+output : (2, 15) float32 row_sum0=1.0000           # softmax verified
+PASS
+
+log dir 2.1 files: log-devtracker3-2.1.txt         # single file (tee only)
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+D1. `metrics : []` in the summary print — Keras lazy behaviour. The compiled
+    metrics are stored in model.compiled_metrics._user_metrics; .metrics
+    populates on first forward/fit. Metrics ARE registered (accuracy,
+    macro_f1) and will fire in 2.2. Cosmetic display, no defect.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS)
+--------------------------------------------------------------------------------
+- Architecture matches devtracker 2.1 spec exactly: 3 conv blocks
+  (32/64/128) → GAP → Dropout 0.3 → Dense 64 → Dropout 0.2 → Dense 15.
+- Params 103,375 (~404 KB) — tiny, fits CPU, TR8 (<200MB) trivially.
+  Trainable 102,927 / non-trainable 448 = BN moving stats (64+128+256).
+- Forward pass (2,64,64,3) → (2,15); row sums 1.0000 → softmax correct.
+  FR7 structural proof: model emits 15-element probability vector.
+- Optimizer Adam lr 1e-3, SparseCategoricalCrossentropy, metrics accuracy
+  + MacroF1 — matches spec (macro-F1 reporting parity with ML).
+- Compilation succeeds; no warnings beyond TF informational (oneDNN,
+  deprecation).
+- No duplicate .txt written — tee is sole log (rule fixed after 1.6/2.1
+  first attempt).
+
+VERDICT: PASS.
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+1.1-1.6 = input side (data load, augmentation, tf.data, preprocessing
+          evidence, balance report). No model exists.
+2.1 = FIRST model in the DL pipeline. Outputs build_custom_cnn() and
+      compile_custom() — these are imported by 2.2 (CV trainer), 2.3
+      (hyperparameter search), 2.4 (final fit), 2.5 (LC), 2.6 (viz).
+      Nothing trains here — definition + compile + shape smoke only.
+Difference: prior steps produced data/evidence; 2.1 produces a Keras
+model object. No artefact consumed downstream beyond the module itself.
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+Attempt 1 (initial 2.1): ran OK, produced expected summary, BUT wrote
+    redundant 2.1_model_summary.txt via write_text — same mistake as 1.6
+    (script-side .txt duplicate of tee log). Flagged.
+    Distance to final: full output was already correct; only an extra file
+    existed.
+
+Attempt 2 (remove write_text): user edited __main__, replaced lines=[] /
+    def cap(s) with `cap = print """comment"""` → Python SyntaxError
+    ("Missing parentheses in call to 'print'"). Ran and failed at line 87.
+    Distance to final: one-line syntax error; content unchanged.
+
+Attempt 3 (fix `cap = print`): compiles, prints summary, forwards pass,
+    PASS. Only log-devtracker3-2.1.txt in log dir. This is the accepted 2.1.
+    metrics:[] remains (cosmetic; Keras lazy — documented D1).
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+- Write block (out=Path(...), write_text) — triple-quoted out (kept as
+  comment-style marker, no longer executed) to prevent duplicate log.
+- lines=[] / def cap(s) — triple-quoted out; replaced with cap = print.
+- metrics print changed from model.metrics to model.compiled_metrics.metrics
+  — still [] (Keras lazy); cosmetic, not fixed further.
+- No model logic commented.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. First model step ≠ training step. Definition/compile/smoke proves the
+   graph builds and shapes flow. No epoch runs here; 2.2 owns training.
+2. GAP over Flatten. Avoids ~500k-param explosion; on 783 train rows,
+   param count is the main overfit lever. GAP→128 → 400 KB model.
+3. BN after every conv. Standard stabiliser; CPU small-batch training
+   benefits. Cost: 448 non-trainable params (moving stats).
+4. Double dropout. 0.3 after GAP, 0.2 after Dense — regularises both
+   representation and head. Combined with 1.2 augmentation, overfit risk
+   reduced without shrinking the model.
+5. Macro-F1 as a Keras metric. Custom Metric class computes a confusion
+   matrix in update_state and returns mean per-class F1 in result().
+   Matches sklearn f1_score(average="macro") used in ML evaluation →
+   direct comparison to ML 0.2607 is apples-to-apples.
+6. Keras lazy metrics. model.metrics / compiled_metrics.metrics are
+   empty until first fit call. That is why `metrics : []` appears.
+   Metrics are compiled (in _user_metrics) and fire on fit. Cosmetic.
+7. Why no class_weight. 1.6 decision: augmentation is the balancing lever;
+   adding class_weight to a CNN loss is a different mechanism (region-based
+   learner). Keep the CNN objective as plain sparse categorical CE.
+8. Shape smoke assert. Verifies (2,15) output and softmax sums to 1 without
+   running training. Catches wiring mistakes early.
+9. Rule fix. After 1.6 and this step's first run, tee is the SOLE log
+   writer. No write_text for logs. Duplicate .txt is dropped.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_cnn_custom.py                                  (new)
+DL\log-devTracker3\log-devtracker3-2.1.txt            (tee, sole log)
+
+No model persisted. No training. No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 2.2 trainer: import build_custom_cnn, compile_custom; LeaveOneGroupOut
+  on clip_id (clips 2,3,4) within train; augmented train via
+  DL_dataset_tf.make_dataset("train",64,augment=True) with a per-fold
+  clip filter (aug=False subset for outer folds, aug=True for inner fit).
+  EarlyStopping on fold-val macro-F1 (patience ~5); no test; clip-5 val
+  not used for stopping.
+- MacroF1 metric already in the compiled model — per-epoch macro-F1
+  available as history['macro_f1'] (or similar key).
+- Model is small (~404 KB) — TR8 trivial; reload check in 2.4 (delta <1e-6).
+- No re-definition in 2.2+: import from DL_cnn_custom. Do not inline the
+  layer stack elsewhere.
+================================================================================
+END OF NOTE
+================================================================================
