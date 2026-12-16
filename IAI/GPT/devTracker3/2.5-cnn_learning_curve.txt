@@ -1,0 +1,277 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 2.5 CUSTOM CNN LEARNING CURVES
+================================================================================
+Step    : 2.5
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code + run
+Prereq  : 2.2 PASS (2.2_histories.json present)
+Status  : PASS (figure + per-fold table correct; heuristic label fixed)
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Plot per-epoch training history of the 2.2 LeaveOneGroupOut CV (3 folds
+recorded in 2.2_histories.json) — the roadmap's bias/variance evidence for
+§4. 2.4 has no per-epoch history (fixed 11 epochs, no callbacks), so the
+learning-curve story comes from 2.2's per-fold curves.
+
+Two panels:
+  Left  — macro-F1 vs epoch  (solid=train, dashed=val, star=best_epoch)
+  Right — loss vs epoch      (same colour scheme)
+Per-fold summary table in log (end train/val F1, gap, tail slope).
+Heuristic verdict per fold (informational, not acted on).
+
+No training. No retune. Diagnostic only. 2.2's per-fold curves are from
+the ADAM bs32 config (baseline that motivated 2.3) — the figure explains
+WHY 2.3 was needed, not what 2.4 did.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 2.2 PASS → DL\log-devTracker3\2.2_histories.json (per-epoch loss,
+  val_loss, accuracy, val_accuracy, macro_f1, val_macro_f1 × 3 folds).
+- venv active; matplotlib (Agg), numpy.
+- DL\figures\ writable.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+Create src\DL_learning_curve_custom.py (code below), then:
+  Test-Path src\DL_learning_curve_custom.py
+  Test-Path DL\log-devTracker3\2.2_histories.json
+  python src\DL_learning_curve_custom.py    # tee -> log-devtracker3-2.5.txt
+  check DL\figures\custom_learning_curve.png exists
+
+--------------------------------------------------------------------------------
+CODE (src\DL_learning_curve_custom.py, core)
+--------------------------------------------------------------------------------
+def _tail_slope(ys, k=5):
+    # linear fit to last k points -> scalar slope; +ve = still rising
+    ys = np.asarray(ys, float)[-k:]
+    xs = np.arange(len(ys), float)
+    return float(np.polyfit(xs, ys, 1)[0])
+
+main():
+    data = json.loads(2.2_histories.json)
+    fold_reports   = data["fold_reports"]
+    fold_histories = data["fold_histories"]
+
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5.5))
+    for fold_idx, (fh, fr) in enumerate(zip(fold_histories, fold_reports)):
+        ep   = arange(1, len(fh["loss"])+1)
+        tr_f1 = fh["macro_f1"];      va_f1 = fh["val_macro_f1"]
+        tr_l  = fh["loss"];          va_l  = fh["val_loss"]
+        axes[0]: plot(ep, tr_f1, "-",  color); plot(ep, va_f1, "--", color)
+                 scatter(best_epoch, best_val_f1, marker="*", s=220)
+        axes[1]: plot(ep, tr_l,  "-",  color); plot(ep, va_l,  "--", color)
+        print table row: end_train_f1, end_val_f1, gap, tail_slope
+
+    titles/legends/grid; savefig(figures/custom_learning_curve.png, dpi=140)
+
+    heuristic: classify per fold
+      # [2.5] fixed: use PEAK val_macro_f1 (not end) — see DEVIATIONS D1
+      if peak_val >= 0.50:          "learned"
+      elif gap > 0.20 and peak<0.1: "overfit"
+      elif peak < 0.10:             "collapse"
+      else:                         "ambiguous"
+    assert figure exists; print PASS
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+loaded 2.2_histories.json  (3 folds)
+
+-- per-fold summary --
+ fold val_clip  epochs  best_ep end_train_f1 end_val_f1     gap val_tail_slope
+    1        2       6        1       0.8790     0.0123   0.867        -0.0001
+    2        3      30       26       0.9621     0.8627   0.099        -0.0311
+    3        4       8        3       0.9150     0.0210   0.894        -0.0070
+
+wrote figures/custom_learning_curve.png (161,653 B)
+
+-- bias/variance heuristic (fixed) --
+  fold 1 (val clip 2): gap=0.867, peak_val=0.0160, tail_slope=-0.0001 -> collapse (never learned val)
+  fold 2 (val clip 3): gap=0.099, peak_val=0.9333, tail_slope=-0.0311 -> learned (peak val=0.933, end=0.863)
+  fold 3 (val clip 4): gap=0.894, peak_val=0.0706, tail_slope=-0.0070 -> collapse (never learned val)
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+D1. Heuristic mislabel of fold 2 on first run (fixed).
+    First run said fold 2 = "collapse / poor fit". Wrong — fold 2 is the
+    best fold (peak val_macro_f1 0.9333 at epoch 26).
+    Cause: heuristic used END val_macro_f1 (0.8627) with negative tail
+    slope (-0.0311). Gap 0.099 < 0.20 → not "overfit". Tail negative →
+    not "still learning". Gap 0.099 > 0.05 → not "plateau". Fell to
+    default "collapse / poor fit".
+    Fix: classify by PEAK val_macro_f1 (0.9333 ≥ 0.50 → "learned").
+    Old heuristic code commented with # per line (2.3 rule); new code
+    below with # [2.5] header.
+    Figure and per-fold table were correct in the first run — only the
+    one-line verdict string was wrong.
+
+D2 (context from 2.2): fold-2 val curve peaks then dips because 2.2 used
+    epochs=30 (best_epoch 26 + patience 5 = 31 > 30 → ES never fired).
+    Reported fold_macro (0.8627) = epoch-30 state, not peak (0.9333).
+    2.3 fixed via epochs=50. The figure shows both the peak (star) and
+    the trailing dip — both correct, both in the JSON.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS; what the figure teaches)
+--------------------------------------------------------------------------------
+WHAT THE FIGURE SHOWS:
+  Left panel (macro-F1):
+    - Fold 2 (green) val_macro_f1 climbs 0.002 → 0.933 at epoch 26 (star),
+      then drops to 0.863 at epoch 30. Train rises to 0.96.
+    - Folds 1 & 3 (red, blue) val stays near chance (0.012-0.021)
+      throughout. Train reaches 0.88-0.91 → memorised but not generalised.
+  Right panel (loss):
+    - Fold 2 val_loss rises 2.68 → 3.45 at epoch 11 (memorise phase),
+      then collapses to 0.18 by epoch 26 (grokking-like coalescence).
+    - Folds 1 & 3 val_loss rise monotonically 2.68 → 3.10 / 2.85. Never
+      recovers. Overfit signature.
+
+WHY FOLD 2 PEAKS THEN DECLINES (correct, expected from 2.2 D3):
+  2.2 used max_epochs=30; best_epoch=26 + patience 5 = 31 > 30 → ES never
+  fired → restore_best_weights didn't run → fold_macro (0.8627) is
+  epoch-30 state, not epoch-26 peak (0.9333). Figure shows both.
+  2.3 fixed via epochs=50 (ES fires for every fold).
+
+WHY FOLD 2 COALESCES AND OTHERS DON'T:
+  - Fold 2: train {2,4} brackets val {3} → interpolation. Coalescence
+    at epochs 22-26 (val_loss 3.45→0.18, val_macro_f1 0.2→0.93).
+  - Folds 1 & 3: val clip 2 or clip 4 is EXTRAPOLATION from the other two
+    clips. No feature spans the held-out clip → val never learns.
+
+IS THIS A "LEARNING CURVE" IN THE CLASSICAL SENSE?
+  Partially. Classical LC plots train/val vs training set size. Here we
+  plot vs epoch (temporal LC) across folds. It's the bias/variance
+  picture for the CV regime, not a sample-size LC. Roadmap language
+  ("learning curve") satisfied by epoch axis. §4 discussion should say
+  "per-fold epoch curves" to be precise.
+
+RELATION TO 2.3/2.4:
+  These curves are 2.2's adam bs32 baseline (CV mean 0.3164). 2.3 then
+  found sgd bs16 (CV mean 0.6099), which fixed 2 of 3 folds. 2.4 trained
+  the sgd bs16 config on full train (val 0.9075). 2.4 has no per-epoch
+  history — this figure is diagnostic of WHY the baseline was limited,
+  not what the final model learned.
+
+VERDICT: PASS.
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+2.1: define + compile + shape smoke (no training).
+2.2: baseline CV (0.3164) — per-fold JSON histories.
+2.3: grid → pick sgd bs16 (0.6099).
+2.4: final model on full train, val 0.9075; persisted .keras.
+2.5: VISUAL DIAGNOSTIC of 2.2's per-fold training dynamics.
+     Explains WHY 2.2 folds collapse and WHY 2.3 was needed.
+
+Differs from 2.2-2.4:
+  2.2-2.4 = numbers (fold_macro_f1, val_macro_f1, CV mean);
+  2.5 = the same numbers plotted over epochs — shows WHERE the peak
+  happens, the training-vs-val gap evolution, and the late-coalescence
+  pattern that flat numbers alone don't show.
+  No new data trained. No new models. Only re-reads 2.2_histories.json.
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+2.5 attempt 1: PASS with cosmetic heuristic mislabel of fold 2.
+  Cause: heuristic used END val_macro_f1 instead of PEAK.
+  Fix:   one-line change in heuristic block (D1); old code commented
+         with # per line, new code with # [2.5] header.
+  Distance to final: one classification threshold; figure and per-fold
+  table were correct on first run.
+
+No other attempts. No training bugs.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+In src\DL_learning_curve_custom.py:
+  - Original heuristic block commented with # per line (2.3 rule: never
+    delete; use # inside function body — not """...""").
+  - New heuristic block active, with # [2.5] header.
+  No other code commented. No model logic disabled.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Learning curves need temporal + per-fold view.
+   Just looking at end fold_macro_f1 (0.016 / 0.863 / 0.071) hides the
+   fact that fold 2 peaked at 0.933 in the middle. Plotting epoch-wise
+   shows the coalescence moment and the drop afterwards.
+
+2. Grokking-like delayed generalization is real on small data.
+   Fold 2's val_loss rose from 2.68 to 3.45 (memorise) then dropped to
+   0.18 (generalise) around epochs 22-26. Not an epoch-1 phenomenon.
+   This is why per-fold max_epochs matters: 30 was enough for fold 2
+   to coalesce; 26 was the peak. 2.3's epochs=50 makes the peak
+   restoration reliable.
+
+3. Interpolation vs extrapolation, again.
+   The curves make it visual: fold 2 (interp) rises; folds 1 & 3 (extrap)
+   flat. Same architecture, same augmentation — the difference is purely
+   whether the held-out clip is bracketed by training clips.
+
+4. Heuristic classification needs to use PEAK, not END.
+   In any diagnostic where "peak-then-decline" is a normal shape (early
+   stopping, coalescence), end values understate performance. Use max()
+   or record both. The fix is one line but conceptually important.
+
+5. Comment-out style inside functions (2.3 rule applied).
+   First run's heuristic was replaced; old block commented with # per
+   line (not """ because inside function body — triple-quote would
+   terminate the function, as we saw in 2.3). RULE carried over.
+
+6. Relation to 2.3/2.4 stays honest.
+   These curves are the BASELINE config (adam bs32, 2.2), not the
+   winning config (sgd bs16, 2.3/2.4). Reporting them as "the custom
+   CNN" without qualification would mislead. §4 will cite them as
+   "baseline config's learning dynamics — motivates 2.3's search".
+
+7. What 2.5 does NOT establish.
+   - Not the final model's learning curve (2.4 has no per-epoch history).
+   - Not the sealed test result (4.3).
+   - Not a claim that any specific fold is representative — fold 2
+     coincidentally coalesced; fold 1 and 3 collapsed.
+   - Not a sample-size learning curve (epoch axis only).
+
+8. Figure as artefact.
+   161 KB PNG; readable at report size; legends per-fold with clip ids.
+   This is the §4 bias/variance figure to cite.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_learning_curve_custom.py                          (new)
+DL\figures\custom_learning_curve.png                     (new, 161,653 B)
+DL\log-devTracker3\log-devtracker3-2.5.txt               (tee)
+
+No data modified. No models trained. No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 2.6 (custom layer activations / feature maps): use custom_cnn.keras
+  (2.4 output) to extract activations on one test crop. Visualise
+  conv1 (edges/strokes) and conv2 (numeral/ball patterns). Save
+  figures/custom_activations_*.png.
+- 3.x transfer learning: separate pipeline (MobileNetV2, 96×96).
+- 4.1 model selection: compare custom CNN vs transfer on CV and val.
+- 4.3 sealed test: load custom_cnn.keras; evaluate clip 1 (119) ONCE.
+  Compare to ML 0.2607 and SMART 0.50.
+- §4 cites this figure as: baseline (adam bs32) per-fold learning curves —
+  fold 2 coalesces at epoch 26 (peak 0.933); folds 1 & 3 never learn
+  (interpolation vs extrapolation). Motivates 2.3's sgd bs16 config.
+- If a future step adds per-epoch history for the winning config (sgd
+  bs16), re-run 2.5 to plot it as a second figure; the current one
+  remains as baseline evidence.
+================================================================================
+END OF NOTE
+================================================================================

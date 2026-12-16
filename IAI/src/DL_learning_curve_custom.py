@@ -92,6 +92,11 @@ def main():
 
     # simple heuristic verdict (informational, NOT acted on)
     print("\n-- bias/variance heuristic (informational) --")
+# [2.5] heuristic fix: use PEAK val_macro_f1 for classification (not end value).
+# A coalescing fold can dip after its peak (e.g. fold 2 peak 0.933 at epoch 26,
+# end 0.863 at epoch 30 due to 2.2's max_epochs cap); end value understates
+# learning. Classify by peak, report both peak and end.
+    """
     for fr, fh in zip(fold_reports, fold_histories):
         gap = float(fh["macro_f1"][-1]) - float(fh["val_macro_f1"][-1])
         ts = _tail_slope(fh["val_macro_f1"], k=5)
@@ -105,6 +110,22 @@ def main():
             v = "collapse / poor fit"
         print(f"  fold {fr['fold']} (val clip {fr['val_clip']}): "
               f"gap={gap:.3f}, tail_slope={ts:+.4f} -> {v}")
+    """
+    for fr, fh in zip(fold_reports, fold_histories):
+        peak_val = float(max(fh["val_macro_f1"]))
+        end_val  = float(fh["val_macro_f1"][-1])
+        gap = float(fh["macro_f1"][-1]) - end_val
+        ts = _tail_slope(fh["val_macro_f1"], k=5)
+        if peak_val >= 0.50:
+            v = f"learned (peak val={peak_val:.3f}, end={end_val:.3f})"
+        elif gap > 0.20 and peak_val < 0.10:
+            v = "overfit (train learned, val failed)"
+        elif peak_val < 0.10 and end_val < 0.10:
+            v = "collapse (never learned val)"
+        else:
+            v = "ambiguous"
+        print(f"  fold {fr['fold']} (val clip {fr['val_clip']}): "
+              f"gap={gap:.3f}, peak_val={peak_val:.3f}, tail_slope={ts:+.4f} -> {v}")
 
     # sanity: figure exists, sizes plausible
     assert out.exists()
