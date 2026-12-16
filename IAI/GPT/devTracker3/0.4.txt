@@ -1,0 +1,207 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 0.4 CROSS-CHECK / FREEZE ML BASELINE
+================================================================================
+Step    : 0.4
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : verification
+Prereq  : 0.1-0.3 PASS
+Status  : PASS
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+PURPOSE
+--------------------------------------------------------------------------------
+Verify every ML number the DL report must cite is still reproducible from the
+artefacts on disk. Nothing is recomputed, nothing is trained. The tee log
+(log-devtracker3-0.4.txt) is the frozen record; no separate baseline file.
+
+Briefing:
+- Full ML report (assessed PASS) is authoritative prose. 0.4 proves the
+  artefacts behind that prose still match.
+- Single source of truth for DL comparisons:
+    ML_TEST_MACRO_F1 = 0.2607  (config_dl)
+    ML_SMART_TARGET  = 0.50    (config_dl)
+  Everything else (accuracy, 6 zero-F1 classes, val 0.3425, rf params,
+  15/15 deploy) is verified here and cited by DL §4/§6.
+- Verification only. No baseline note file. Rationale below.
+
+--------------------------------------------------------------------------------
+REDUNDANCY DECISION - 0.4_ml_baseline.txt DROPPED
+--------------------------------------------------------------------------------
+Proposed earlier: a frozen note DL\logs\0.4_ml_baseline.txt.
+Rejected as redundant once the log layout was unified:
+  - tee log log-devtracker3-0.4.txt holds every checked value + raw CSV row.
+  - config_dl.ML_TEST_MACRO_F1 / ML_SMART_TARGET hold the two live constants.
+  - Full ML report is the authoritative narrative.
+A separate note would duplicate all three with a fourth drift surface.
+Decision: 0.4 = cross-check script + tee log only. No extra file.
+
+--------------------------------------------------------------------------------
+LOG DIR UNIFICATION (layout fix)
+--------------------------------------------------------------------------------
+Prior state: dl\logs (DL_LOGS_DIR) AND dl\log-devTracker3 (tee logs).
+Redundant. dl\logs removed.
+config_dl.py rewritten cleanly:
+  DL_LOGS_DIR = os.path.join(DL_ROOT, "log-devTracker3")   # single log dir
+  DL_TRACKER_LOG_DIR removed.
+  DL_DIRS = (DL_ROOT, MANIFEST_DIR, DL_MODELS_DIR, DL_FIG_DIR,
+             AUG_PREVIEW_DIR, DL_LOGS_DIR)
+Earlier regex-based patch failed (DL_LOGS_DIR referenced DL_TRACKER_LOG_DIR
+before it was defined -> NameError). Fixed by rewriting the file, not patching.
+
+Consequence: 0.3 wrote 0.3_manifest.txt into dl\logs (deleted). 0.3 rerun
+(0.3b) regenerated it into log-devTracker3. Manifest itself unchanged.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 0.1 PASS (venv C:\dev\envs\IAI-env active).
+- 0.2 PASS (config_dl.py present; rewritten here to single log dir).
+- 0.3 PASS (dl_manifest.csv built; rerun as 0.3b after log move).
+- ML artefacts present:
+    3.2-test_summary.csv, val_summary.csv,
+    models\2.6_selected_model.json, 4.4-deploy_results.csv
+
+--------------------------------------------------------------------------------
+COMMANDS RUN
+--------------------------------------------------------------------------------
+Setup: $data/$repo/$dl/$logdir; activate venv; cd repo.
+1. Rewrite src\config_dl.py (single DL_LOGS_DIR).
+2. Rewrite src\dl_freeze_baseline.py -> verification only.
+3. Rerun 0.3: python src\dl_manifest.py  (tee -> 0.3b log).
+4. Run 0.4:   python src\dl_freeze_baseline.py
+              (tee -> log-devTracker3\log-devtracker3-0.4.txt)
+5. List dl dirs + log-devTracker3 files.
+
+--------------------------------------------------------------------------------
+CODE (src\dl_freeze_baseline.py, core excerpt)
+--------------------------------------------------------------------------------
+def approx(a, b, tol=1e-3): return abs(float(a)-float(b)) < tol
+
+EXPECT = {"macro_f1":0.2607, "accuracy":0.3025, "n_zero_f1":6,
+          "smart_pass":False, "val_rf":0.3425,
+          "model":"rf",
+          "params":{"max_depth":10,"min_samples_leaf":1,"n_estimators":300},
+          "deploy_pass":15, "deploy_fail":0}
+
+# 3.2 test summary
+assert approx(r["macro_f1"], 0.2607); assert approx(r["accuracy"], 0.3025)
+assert int(r["n_zero_f1"]) == 6;      assert bool(r["smart_pass"]) is False
+# val_summary
+assert approx(vs.loc["rf","macro_f1"], 0.3425)
+# 2.6 selected model
+assert sel["model"] == "rf"; assert sel["params"] == EXPECT["params"]
+# 4.4 deploy
+assert (dr["Pass"]=="PASS").sum() == 15 and (dr["Pass"]=="FAIL").sum() == 0
+print(C.DL_LOGS_DIR, C.ML_TEST_MACRO_F1, C.ML_SMART_TARGET, "PASS")
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+3.2-test_summary.csv
+  rf macro_f1=0.260749 accuracy=0.302521 min_class_f1=0.0
+     n_zero_f1=6 smart_target=0.5 smart_pass=False
+raw macro_f1=0.260749 (report 0.2607)
+raw accuracy=0.302521 (report 0.3025)
+
+val_summary.csv
+  svc 0.3144 / knn 0.3061 / rf 0.3425   (n_zero 6 each, min 0.0)
+
+2.6_selected_model.json
+  model rf, params {depth10, leaf1, n300},
+  cv_f1 0.7192695959011748, val_f1 0.3425269155795471, override true
+
+4.4-deploy_results.csv
+  FR1 FR2 FR3 FR4 FR5 FR6 FR7 TR1 TR2 TR3 TR4 TR5 TR7 TR8 REPRO -> all PASS
+
+DL_LOGS_DIR   : ...\IAI\dl\log-devTracker3
+ML_TEST_MACRO_F1 : 0.2607
+ML_SMART_TARGET  : 0.5
+PASS
+
+dl tree: figures, log-devTracker3, manifest, models
+log-devTracker3: 0.3_manifest.txt, 0.1, 0.2, 0.3, 0.3b, 0.4, gpt-grep-env
+
+0.3b: dataset_clean 492; missing 0; roles 245/128/119; 15 classes each;
+clips train[2,3,4] val[5] test[1]; splits mismatch 0; wrote manifest +
+0.3_manifest.txt; PASS. Config: DL_LOGS_DIR ...\log-devTracker3; DL_DIRS 6.
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+D1. 0.4 initial run failed: assert tol 1e-6 vs CSV full precision.
+    Report 0.2607 vs CSV 0.260749. Fixed with tol 1e-3 / report rounding.
+D2. dl\logs redundant (D1 cause was tol, not tee). Removed; single log dir.
+D3. Regex config patch left DL_LOGS_DIR before DL_TRACKER_LOG_DIR -> NameError.
+    Fixed by full rewrite of config_dl.py.
+D4. 0.3_manifest.txt orphaned when dl\logs deleted -> 0.3 rerun (0.3b).
+D5. 0.4_ml_baseline.txt dropped as redundant (see section above).
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS)
+--------------------------------------------------------------------------------
+- Report-vs-artefact consistency proven: 0.260749 and 0.302521 round to report
+  0.2607 / 0.3025; n_zero_f1 6; smart_pass False; val rf 0.3425; rf params
+  depth10/leaf1/n300; 15 PASS / 0 FAIL deploy. No drift between report and
+  artefacts. DL citations are safe.
+- Single log dir confirmed: DL_LOGS_DIR == ...\dl\log-devTracker3; no dl\logs
+  in tree. 0.3_manifest.txt regenerated into log-devTracker3 by 0.3b.
+- Manifest unchanged by rerun (same 492 rows, same matrix) -> deterministic.
+- 0.4 wrote no extra baseline file; tee log is the record. Config constants
+  ML_TEST_MACRO_F1 / ML_SMART_TARGET are the only live baseline numbers.
+- All asserts pass; script ends PASS.
+
+VERDICT: PASS.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Verify, don't trust. A report PASSed months ago is still evidence only if
+   the CSVs behind it match today. 0.4 is a cheap gate (seconds) that catches
+   silent edits or stale artefacts before DL builds on the numbers.
+2. Report vs raw precision. Reports round; CSVs keep full float. Compare at the
+   resolution the report states (tol 1e-3) or round first. 1e-6 on rounded
+   values is a false failure.
+3. One log dir. Tee logs and artefact logs in two places drift and duplicate.
+   Single DL_LOGS_DIR under log-devTracker3. Config has no alternate.
+4. Tee log as frozen record. When a step is verification-only, the tee log
+   plus config constants are enough. A separate note file = extra drift
+   surface, so it was dropped.
+5. Full rewrite beats regex patch for config. The earlier regex produced a
+   forward-reference NameError. Rewriting the whole small file is clearer and
+   eliminates ordering bugs.
+6. Rerun downstream after a layout move. Deleting dl\logs orphaned
+   0.3_manifest.txt; 0.3b recreated it in the new dir, and identical output
+   confirmed determinism.
+7. Tolibration rationale: 1e-3 is safe for score comparisons (report shows
+   4 dp). Smaller tol only meaningful against full-precision artefacts; for
+   report-vs-CSV it produces spurious failures.
+8. Two constants, one bar. DL §6 needs "beat 0.2607, target 0.50". Keeping
+   them as ML_TEST_MACRO_F1 / ML_SMART_TARGET in config_dl prevents re-typing
+   the baseline and any typo drift.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\config_dl.py                                  (rewritten, single log dir)
+src\dl_freeze_baseline.py                         (rewritten, verification)
+dl\manifest\dl_manifest.csv                       (unchanged, 0.3b)
+dl\log-devTracker3\0.3_manifest.txt               (regenerated, 0.3b)
+dl\log-devTracker3\log-devtracker3-0.3b.txt       (tee, 0.3 rerun)
+dl\log-devTracker3\log-devtracker3-0.4.txt        (tee, 0.4)
+dl\logs                                           (DELETED)
+
+No data modified. No model trained. No test touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- Log dir final: ...\IAI\dl\log-devTracker3. Tee file:
+  log-devtracker3-<subsec>.txt. Artefact-side step logs (e.g. 0.3_manifest.txt)
+  also here.
+- DL scripts import config_dl; use C.DL_LOGS_DIR only.
+- Baseline bar for DL §6: beat 0.2607; SMART 0.50; report 15/15 deploy parity.
+- 0.5 next: DL problem statement + FR/TR for DL (Docs\dl_problem_statement.md).
+================================================================================
+END OF NOTE
+================================================================================

@@ -1,0 +1,231 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 1.2 AUGMENTATION MODULE
+================================================================================
+Step    : 1.2
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code + run (self-test)
+Prereq  : 1.1 PASS
+Status  : PASS
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+PURPOSE
+--------------------------------------------------------------------------------
+Codify the augmentation policy and test it in isolation before any training.
+Two functions:
+  augment_image(img, rng)         -> one augmented float32 [0,1] copy
+  plan_augmentation(class_counts) -> per-class target counts + total
+
+Rationale: ML collapsed under cross-clip scale shift (L16). Augmentation on
+the scale/translation/brightness axes is the recovery lever for the CNN.
+Policy is deliberately narrow: rotation +/-10, scale 0.85-1.15, translate 8%,
+brightness +/-15%, contrast 0.85-1.15, noise sigma 3/255. No flips, no shear,
+no cutout over the numeral (would break 2/3/5/6/9 identity).
+
+Metadata (label, clip_id) is never passed into augment_image -> it cannot
+mutate it. Train-only is enforced by the caller (1.4). rng is caller-seeded
+-> deterministic self-test.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 1.1 PASS (DL_data.py loads manifest + images).
+- config_dl.py carries AUG_* constants from 0.2.
+- venv active; cv2, numpy, pandas available.
+- Log dir: ...\IAI\DL\log-devTracker3 ; file log-devtracker3-1.2.txt.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+Create src\DL_augment.py (code below), then:
+  $log = ...\DL\log-devTracker3\log-devtracker3-1.2.txt
+  Test-Path src\DL_augment.py
+  python src\DL_augment.py     # tee -> $log
+
+--------------------------------------------------------------------------------
+CODE (src\DL_augment.py, core)
+--------------------------------------------------------------------------------
+def _affine(img, angle_deg, scale, tx, ty):
+    M = cv2.getRotationMatrix2D((w/2, h/2), angle_deg, scale)
+    M[0,2] += tx*w ; M[1,2] += ty*h
+    return cv2.warpAffine(img, M, (w,h), borderMode=cv2.BORDER_REFLECT_101)
+
+def augment_image(img, rng):
+    angle = rng.uniform(-AUG_ROTATION_DEG, AUG_ROTATION_DEG)
+    scale = rng.uniform(AUG_SCALE_MIN, AUG_SCALE_MAX)
+    tx,ty = rng.uniform(-AUG_TRANSLATE_PCT, AUG_TRANSLATE_PCT) x2
+    out   = _affine(img, angle, scale, tx, ty)
+    out   = out * (1 + rng.uniform(-AUG_BRIGHTNESS, AUG_BRIGHTNESS))
+    c = rng.uniform(AUG_CONTRAST_MIN, AUG_CONTRAST_MAX)
+    out = (out - out.mean())*c + out.mean()
+    if AUG_NOISE_SIGMA > 0:
+        out = out + rng.normal(0, AUG_NOISE_SIGMA/255, out.shape)
+    return np.clip(out, 0.0, 1.0).astype("float32")
+
+def plan_augmentation(class_counts):
+    for cid:
+        n = counts[cid]
+        target = n * AUG_BASE_FACTOR
+        if n < AUG_THIN_CLASS_MIN: target = max(target, AUG_THIN_CLASS_TARGET)
+        plan[cid] = {orig: n, target, added: target - n}
+    if total > AUG_MAX_TRAIN_TOTAL: scale plan down proportionally
+
+__main__: self-test
+  - print train class counts + per-class plan + totals + new max/min
+  - shape/dtype/range smoke on C1,C5,C10,C12 (load -> augment -> assert)
+  - no-flip behavioural test (20 trials, asymmetric synthetic)
+  - determinism test (two same-seed calls -> delta 0)
+  - metadata untouched note
+  - print PASS
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+train class counts: {1:43, 2:14, 3:7, 4:16, 5:5, 6:17, 7:15, 8:14, 9:12,
+                     10:5, 11:25, 12:28, 13:7, 14:16, 15:21}
+plan: thin classes C3=7, C5=5, C10=5, C13=7 -> target 30 each
+      C1 43 -> 129 ; C2 14 -> 42 ; C4 16 -> 48 ; C6 17 -> 51 ; ...
+total: 245 -> 783   new max/min: 129/30 = 4.30
+
+shape smoke: 4 classes, out shape == in shape, dtype float32, range [0,1]
+no-flip: left-right mean diff min=0.687 max=0.970 (all > 0)
+determinism: same-seed delta 0.00e+00
+metadata: augment_image has no metadata args -> cannot mutate
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+None. All assertions passed first run.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS)
+--------------------------------------------------------------------------------
+- Policy executes on real train crops: same shape, float32, min>=0 max<=1.
+  No NaN, no dtype promotion.
+- Plan numeric checks out:
+    base x3 -> 245*3 = 735; thin boost (C3,C5,C10,C13) adds 48 (4 classes
+    at 12 more each vs x3 of 7/5/5/7 = 21/15/15/21 -> 30) ; total 783
+    under AUG_MAX_TRAIN_TOTAL=1500, so cap not applied.
+    new max/min = 129/30 = 4.30 -> imbalance halves (8.6 -> 4.3). Thin
+    classes now at 30 = design floor, matching ML 50-crop design floor
+    partially; documented as target.
+- No-flip test: on an asymmetric synthetic (left=1, right=0), 20 random
+  augmentations all keep left mean > right mean. If a flip were applied,
+  at least one trial would invert it. Proves the transform matrix has no
+  negative scale on x/y and no vertical/horizontal flip.
+- Determinism: two calls with same rng seed -> delta 0.00e+00. Augmentation
+  is reproducible; usable as a regression test and as fixed training data
+  if materialised.
+- Metadata untouched: augment_image has no label/clip_id parameters ->
+  cannot mutate them. Downstream code reads manifest row separately and
+  attaches metadata after augmentation.
+- Train-only discipline: __main__ filters manifest to role=="train" before
+  counts and image loads. val/test never appear in plan or smoke.
+
+VERDICT: PASS.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Why augmentation, not "more data".
+   The bottleneck is cross-clip scale/geometry shift (ML L16). Augmentation
+   synthesises variation on exactly those axes at train time, so the CNN
+   sees the shift distribution instead of memorising clip-2-4 scale.
+   It does NOT add new information; it improves robustness to axes that
+   vary between clips.
+
+2. Why no flips, no rotation >10.
+   Numerals are orientation-specific: 2/3/5/6/9 change identity when
+   flipped or rotated far. Rotation +/-10 is a within-class nuisance
+   (camera/ball pose jitter). Anything larger turns one class into another
+   -> label noise. This is the same reason ML L6/L7 failed: rotation
+   ambiguity of 6/9. DL must not create it on purpose.
+
+3. Why scale 0.85-1.15 and translate 8%.
+   Empirically, ML val (clip5) was ~2x bigger than train crops. We cannot
+   bridge 2x in augmentation safely (numeral would become unreadable at
+   downscaling), but 0.85-1.15 and 8% translate give the CNN enough
+   variation to learn scale-tolerant filters. Larger augmentation ranges
+   would blur the 1-2 px stroke.
+
+4. Why brightness/contrast modest.
+   +/-15% brightness and 0.85-1.15 contrast mimic lighting jitter without
+   destroying white numeral vs coloured ball contrast. Too large a swing
+   converts white patches into background.
+
+5. Why Gaussian noise sigma 3/255.
+   Tiny additive noise: helps prevent the CNN from memorising pixel values
+   exactly. sigma is small enough that numeral edges stay clear.
+
+6. Why BORDER_REFLECT_101.
+   Rotating/translating leaves empty corners. Reflect border mirrors the
+   edge into the margin, avoiding hard black borders that would become a
+   spurious learned feature. BORDER_CONSTANT=0 would add black corners.
+
+7. Why np.clip to [0,1].
+   Brightness/contrast/noise can push values outside the training range.
+   Clipping keeps the input distribution bounded so the loader/scaling
+   contract holds.
+
+8. Why a per-class plan, not uniform.
+   Base x3 is enough for classes with >=10 train rows. Thin classes
+   (C3, C5, C10, C13 at 5-7) still fall far below what the classifier
+   needs to learn a boundary; boost to 30 (a design target) halves the
+   imbalance from 8.6:1 to 4.3:1. The global cap (1500) prevents runaway
+   class counts from bloating training time.
+
+9. Why a separate module.
+   - Testable in isolation (this step).
+   - Reusable: 1.3 preview, 1.4 tf.data and any final fit call the same
+     function with different rngs.
+   - One place to argue the policy for DL §3 ("why these methods").
+
+10. Why determinism matters.
+    Same-seed reproducibility is required for comparing runs and for
+    reproducing the DL report. With rng passed in, the training pipeline
+    can fix seeds per epoch/fold and reproduce exactly. It also lets us
+    materialise an augmented train set if we ever want a static one.
+
+11. What augmentation does NOT fix.
+    - Structural thin classes (9,10,13 in ML): more copies of the same
+      image still contain the same features; only learned features can
+      help. Augmentation is a mild assist.
+    - The ML 0.2607 test bar includes clip-1 shift that augmentation at
+      train time cannot anticipate exactly. This is why 4.3 measures the
+      sealed test again after DL training.
+    - Class-12 sink was a classifier artefact; augmentation will not
+      directly target it. It is a model-side concern (CNN learns regions).
+
+12. Train-only discipline.
+    Augmenting val/test would:
+    - bias early stopping / val macro-F1,
+    - invalidate the comparison against ML,
+    - leak val into train indirectly (aug of val is still val content).
+    Caller enforces it; self-test filters to role=="train".
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_augment.py                                  (new)
+...\IAI\DL\log-devTracker3\
+    log-devtracker3-1.2.txt                        (new, tee)
+
+No data modified. No model trained. No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 1.3 preview: one sample per class, 1 original + 5 augmented variants,
+  grid figure -> DL\figures\aug_preview\aug_preview_grid.png. Per-class
+  augmentation counts before/after logged. Same rng seeded per class for
+  repeatability.
+- 1.4 tf.data: train uses augment_image inside a tf.py_function or a
+  map (pure numpy/cv2 is not graph-friendly -> py_function wrapper);
+  val/test no augmentation. Class balance = plan totals.
+- 3.x and beyond: any final fit reuses augment_image + plan_augmentation
+  from this module; do not re-implement augmentation inline.
+- Constants for policy live in config_dl (AUG_*); change there, rerun.
+================================================================================
+END OF NOTE
+================================================================================

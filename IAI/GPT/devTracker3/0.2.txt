@@ -1,0 +1,230 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 0.2 CREATE DL CONFIG
+================================================================================
+Step    : 0.2
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code
+Prereq  : 0.1 (PASS)
+Status  : PASS
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+PURPOSE
+--------------------------------------------------------------------------------
+Single source of truth for DL paths and hyperparameter defaults. Every later
+DL script imports from this module instead of hard-coding paths or magic
+numbers. No artefact produced; only src\config_dl.py plus a smoke log.
+
+Briefing:
+- Scripts live in the REPO (code) tree: ...\HAN-S7Minor-EmbeddedVision-AI\IAI\src
+- Produced artefacts live in the DATA tree: ...\billiards-game-clips\IAI\DL\
+  (manifest, models, logs, figures, log-devTracker3).
+- config_dl.py is constants-only. No training, no I/O at import time.
+  ensure_dirs() is the only side-effecting function and is called only from
+  __main__ / explicitly by later scripts.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 0.1 PASS (venv C:\dev\envs\IAI-env active, ML artefacts present).
+- Repo root: D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IAI
+- Writable DATA tree: D:\HAN\Semester 7 Minor\billiards-game-clips\IAI\DL
+- Log dir: ...\IAI\DL\log-devTracker3
+- Log naming: log-devTracker3-log-devtracker3-<subsec>.txt
+
+--------------------------------------------------------------------------------
+COMMANDS RUN
+--------------------------------------------------------------------------------
+Setup:
+  $data   = D:\HAN\Semester 7 Minor\billiards-game-clips\IAI
+  $repo   = D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IAI
+  $dl     = $data\DL
+  $logdir = $dl\log-devTracker3
+  $log    = $logdir\log-devTracker3-log-devtracker3-0.2.txt
+  New-Item -ItemType Directory -Force -Path $logdir
+  & "C:\dev\envs\IAI-env\Scripts\Activate.ps1"
+  cd $repo
+
+Write src\config_dl.py (here-string -> Set-Content -Encoding UTF8).
+Then smoke:
+  - Test-Path src\config_dl.py
+  - python -c "import config_dl ..." (import + key attrs)
+  - python src\config_dl.py  (ensure_dirs + print resolved paths)
+  - Get-ChildItem $dl -Directory  (confirm tree)
+All output tee'd to $log via Tee-Object.
+
+--------------------------------------------------------------------------------
+CODE (src\config_dl.py, core excerpt)
+--------------------------------------------------------------------------------
+DATA_ROOT = r"D:\HAN\Semester 7 Minor\billiards-game-clips\IAI"
+REPO_ROOT = r"D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IAI"
+
+DL_ROOT         = os.path.join(DATA_ROOT, "DL")
+MANIFEST_DIR    = os.path.join(DL_ROOT, "manifest")
+MANIFEST_CSV    = os.path.join(MANIFEST_DIR, "dl_manifest.csv")
+DL_MODELS_DIR   = os.path.join(DL_ROOT, "models")
+DL_LOGS_DIR     = os.path.join(DL_ROOT, "logs")
+DL_FIG_DIR      = os.path.join(DL_ROOT, "figures")
+AUG_PREVIEW_DIR = os.path.join(DL_FIG_DIR, "aug_preview")
+DL_TRACKER_LOG_DIR = os.path.join(DL_ROOT, "log-devTracker3")
+
+CROP_ROOT         = os.path.join(DATA_ROOT, "unsorted_png")
+SPLITS_CSV        = os.path.join(DATA_ROOT, "splits.csv")
+DATASET_CLEAN_CSV = os.path.join(DATA_ROOT, "dataset_clean.csv")
+
+IMG_SIZE_CUSTOM   = 64
+IMG_SIZE_TRANSFER = 96
+CHANNELS          = 3
+N_CLASSES         = 15
+CLASS_IDS         = list(range(1, 16))
+SEED              = 42
+
+ROLES = ("train", "val", "test")
+TRAIN_ROLE, VAL_ROLE, TEST_ROLE = "train", "val", "test"
+
+AUG_ROTATION_DEG      = 10
+AUG_SCALE_MIN         = 0.85
+AUG_SCALE_MAX         = 1.15
+AUG_TRANSLATE_PCT     = 0.08
+AUG_BRIGHTNESS        = 0.15
+AUG_CONTRAST_MIN      = 0.85
+AUG_CONTRAST_MAX      = 1.15
+AUG_NOISE_SIGMA       = 3.0
+AUG_BASE_FACTOR       = 3
+AUG_THIN_CLASS_MIN    = 10
+AUG_THIN_CLASS_TARGET = 30
+AUG_MAX_TRAIN_TOTAL   = 1500
+
+ML_TEST_MACRO_F1 = 0.2607
+ML_SMART_TARGET  = 0.50
+
+DL_DIRS = (DL_ROOT, MANIFEST_DIR, DL_MODELS_DIR, DL_LOGS_DIR,
+           DL_FIG_DIR, AUG_PREVIEW_DIR, DL_TRACKER_LOG_DIR)
+
+def ensure_dirs():
+    for d in DL_DIRS:
+        os.makedirs(d, exist_ok=True)
+# __main__: ensure_dirs(); print all resolved paths + dirs-exist bool
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+script path : True
+import ok
+DL_ROOT D:\HAN\Semester 7 Minor\billiards-game-clips\IAI\DL
+MANIFEST_CSV ...\IAI\DL\manifest\dl_manifest.csv
+DL_TRACKER_LOG_DIR ...\IAI\DL\log-devTracker3
+IMG_SIZE_CUSTOM 64
+IMG_SIZE_TRANSFER 96
+N_CLASSES 15
+SEED 42
+
+run main:
+DL_MODELS_DIR      : ...\IAI\DL\models
+DL_LOGS_DIR        : ...\IAI\DL\logs
+DL_FIG_DIR         : ...\IAI\DL\figures
+AUG_PREVIEW_DIR    : ...\IAI\DL\figures\aug_preview
+dirs exist         : True
+
+DL tree: figures, log-devTracker3, logs, manifest, models
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+D1. Layout changed mid-step. Initial 0.2 used DL_ROOT = ...\IAI\dl and an
+    external log dir. User renamed dl -> DL and moved log-devTracker3 inside
+    DL. config_dl.py reissued with DL_ROOT = ...\IAI\DL and
+    DL_TRACKER_LOG_DIR = DL_ROOT\log-devTracker3. Old "log" folder deleted.
+    Non-blocking; corrected config is the one validated here.
+
+D2. (earlier) log path typo fixed to
+    log-devTracker3\log-devTracker3-log-devtracker3-0.2.txt.
+    Naming convention now stable.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS)
+--------------------------------------------------------------------------------
+- Script exists in repo src/, not in DATA tree: code/artefact separation holds.
+- Import is side-effect free: "import ok" prints without creating anything.
+- Resolved paths all point under ...\IAI\DL. No stray "dl" lowercase path.
+- ensure_dirs() created all 7 dirs; tree shows figures, log-devTracker3,
+  logs, manifest, models. aug_preview under figures.
+- Constants match the devtracker plan:
+    IMG 64 (custom) / 96 (transfer), 15 classes, SEED 42,
+    augmentation policy block = 1.2 spec (rotation ±10, scale 0.85-1.15,
+    translate 8%, brightness 0.15, contrast 0.85-1.15, noise σ3,
+    base ×3, thin-class target 30, cap 1500).
+- ML baseline constants carried forward: 0.2607 test macro-F1, 0.50 SMART.
+  DL scripts can compare against the bar without re-reading the ML report.
+- Keras/TF versions from 0.1 unchanged; no new deps added.
+
+VERDICT: PASS.
+
+--------------------------------------------------------------------------------
+TEACHING (what and why)
+--------------------------------------------------------------------------------
+1. Code vs artefact separation.
+   Code in repo (versioned, portable). Outputs in DATA tree (large, not
+   versioned). config_dl.py encodes this once; later scripts never hard-code.
+
+2. Constants module, not a script.
+   A config module with no import-time side effects is safe to import anywhere
+   (tests, notebooks, other scripts). ensure_dirs() is explicit, so importing
+   config does not mutate disk unexpectedly.
+
+3. Why 64 and 96.
+   64 is a compact custom-CNN input: 1-2 px numeral strokes survive modest
+   resizing, keeps params small, CPU-trainable. 96 matches MobileNetV2-friendly
+   size for transfer learning; 3-channel RGB required by ImageNet weights.
+
+4. Why SEED = 42 everywhere.
+   Deterministic splits, augmentation, and training. Reproducibility is a
+   rubric/TR7 concern; seed also matches ML phase so experiments are comparable.
+
+5. Why augmentation constants live in config, not inline.
+   The policy is a design decision to be argued in DL §3. Centralising it means
+   the report cites one place; changing rotation or scale bounds is a one-line
+   edit, and the same policy drives 1.2/1.3/1.4.
+
+6. Why ML constants are carried in DL config.
+   DL must compare against ML 0.2607 and SMART 0.50 in §4/§6. Keeping them as
+   named constants avoids re-typing the baseline and prevents drift.
+
+7. Why os.path.join, not raw strings.
+   Composable paths; single source for DL_ROOT; no accidental "dl" vs "DL"
+   case mismatch on Windows-insensitive but case-sensitive-on-Linux systems.
+
+8. ensure_dirs() idempotent.
+   exist_ok=True means reruns are safe. No "directory already exists" crash.
+
+9. Naming discipline.
+   Step-prefixed artefacts (0.2-..., 1.3-...), log filename
+   log-devTracker3-log-devtracker3-<subsec>.txt. Traceability from log to step.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\config_dl.py                                (new, repo tree)
+...\IAI\DL\manifest\                            (created)
+...\IAI\DL\models\                              (created)
+...\IAI\DL\logs\                                (created)
+...\IAI\DL\figures\                             (created)
+...\IAI\DL\figures\aug_preview\                 (created)
+...\IAI\DL\log-devTracker3\                     (existing, holds log)
+...\IAI\DL\log-devTracker3\
+    log-devTracker3-log-devtracker3-0.2.txt     (new, tee)
+
+No data modified. No model trained. No test touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- Every later DL script: `import config_dl as C` (sys.path insert src first).
+- Call C.ensure_dirs() once at script start if writing artefacts.
+- 0.3 dl_manifest.py: join C.SPLITS_CSV rows to C.CROP_ROOT images; assert
+  492 rows, 245/128/119, 15 classes, clip ids train{2,3,4} val{5} test{1};
+  write C.MANIFEST_CSV; log to DL\logs\0.3_manifest.txt.
+- Keep role/clip mapping fixed for ML-vs-DL comparability.
+================================================================================
+END OF NOTE
+================================================================================

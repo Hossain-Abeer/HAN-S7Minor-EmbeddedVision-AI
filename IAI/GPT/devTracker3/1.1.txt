@@ -1,0 +1,227 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 1.1 DL DATA LOADER
+================================================================================
+Step    : 1.1
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code + run
+Prereq  : 0.1-0.5 PASS
+Status  : PASS
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+PURPOSE
+--------------------------------------------------------------------------------
+Single reader for the DL dataset. Reads DL\manifest\DL_manifest.csv, loads
+each PNG, converts to RGB, resizes, normalizes, returns arrays per role.
+No training. Proves images load and arrays are correct before any model.
+Later scripts import build_arrays from here; never re-read the CSV directly.
+
+Briefing:
+- DL pipeline must consume the SAME 492 crops the ML pipeline used. Loader
+  reads the manifest (built in 0.3) so role/label/clip_id come from one
+  source.
+- Two resolutions, two preprocessing modes:
+    64 x 64, mode=standard  -> custom CNN (Section 2)
+    96 x 96, mode=transfer  -> MobileNetV2 (Section 3; preprocess_input)
+- Images are BGR by OpenCV default -> must convert to RGB before Keras.
+- Scaling: standard = /255 -> [0,1]; transfer = mobilenet_v2.preprocess_input
+  (scales to [-1,1] the way ImageNet weights expect).
+- Loader is intentionally dumb: no augmentation (that lives in 1.2), no
+  shuffling, no batching (1.4 tf.data). Deterministic order = manifest order.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 0.1-0.5 PASS: venv C:\dev\envs\IAI-env, config_dl.py, manifest built,
+  baseline frozen, problem statement written.
+- Manifest present: ...\IAI\DL\manifest\DL_manifest.csv (492 rows)
+- Crops on disk: ...\IAI\unsorted_png\<1..15>\*.png (492 referenced)
+- cv2, numpy, pandas, tensorflow available in venv.
+- Log dir: ...\IAI\DL\log-devTracker3
+- Log naming: log-devtracker3-<subsec>.txt
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+Setup:
+  $data   = D:\HAN\Semester 7 Minor\billiards-game-clips\IAI
+  $repo   = D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IAI
+  $dl     = $data\DL
+  $logdir = $dl\log-devTracker3
+  $log    = $logdir\log-devtracker3-1.1.txt
+  New-Item -ItemType Directory -Force -Path $logdir
+  & "C:\dev\envs\IAI-env\Scripts\Activate.ps1"
+  cd $repo
+
+Command block (tee to $log):
+  Test-Path $repo\src\DL_data.py
+  python -c "import sys; sys.path.insert(0,'src'); import config_dl as c;
+             print('MANIFEST_CSV', c.MANIFEST_CSV)"
+  python src\DL_data.py
+
+Script written earlier via here-string -> Set-Content -Encoding UTF8.
+
+--------------------------------------------------------------------------------
+CODE (src\DL_data.py, core)
+--------------------------------------------------------------------------------
+def load_manifest():
+    return pd.read_csv(C.MANIFEST_CSV)
+
+def load_image(path, size, mode="standard"):
+    img = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    if img is None: raise FileNotFoundError(path)
+    img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+    img = cv2.resize(img, (size, size), interpolation=cv2.INTER_AREA)
+    img = img.astype("float32")
+    if mode == "standard":
+        img /= 255.0
+    elif mode == "transfer":
+        from tensorflow.keras.applications.mobilenet_v2 import preprocess_input
+        img = preprocess_input(img)
+    else:
+        raise ValueError(mode)
+    return img
+
+def build_arrays(role, size, mode="standard"):
+    df = load_manifest()
+    sub = df[df["role"] == role].reset_index(drop=True)
+    X = np.stack([load_image(p, size, mode) for p in sub["rel_path"]], axis=0)
+    y = sub["label"].to_numpy(dtype=np.int64)
+    clip_id = sub["clip_id"].to_numpy(dtype=np.int64)
+    return X, y, clip_id
+
+# __main__: print manifest summary + loop sizes {64,96} x roles {train,val,test}
+#           print shape/dtype/min/max/classes/clips, then PASS
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (from log)
+--------------------------------------------------------------------------------
+script path True
+MANIFEST_CSV D:\HAN\Semester 7 Minor\billiards-game-clips\IAI\DL\manifest\DL_manifest.csv
+
+manifest rows: 492
+roles: {'test': 119, 'train': 245, 'val': 128}
+classes/role: {'test': 15, 'train': 15, 'val': 15}
+clips/role: {'train': [2, 3, 4], 'val': [5], 'test': [1]}
+
+--- size 64 (mode=standard) ---
+train: shape=(245, 64, 64, 3) dtype=float32 min=0.000 max=1.000 classes=15 clips=[2, 3, 4]
+val:   shape=(128, 64, 64, 3) dtype=float32 min=0.000 max=1.000 classes=15 clips=[5]
+test:  shape=(119, 64, 64, 3) dtype=float32 min=0.000 max=1.000 classes=15 clips=[1]
+
+--- size 96 (mode=standard) ---
+train: shape=(245, 96, 96, 3) dtype=float32 min=0.000 max=1.000 classes=15 clips=[2, 3, 4]
+val:   shape=(128, 96, 96, 3) dtype=float32 min=0.000 max=1.000 classes=15 clips=[5]
+test:  shape=(119, 96, 96, 3) dtype=float32 min=0.000 max=1.000 classes=15 clips=[1]
+
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+None. Every load succeeded; no assertion fired.
+
+Prior 1.1 attempt was rolled back in 0.5b (see IAI-gpt-devtracker3-0.5b.txt):
+naming/layout fixes (DL case, single log dir, manifest DL_manifest.csv) done
+before this rerun. This is the accepted 1.1.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS)
+--------------------------------------------------------------------------------
+- Manifest resolves correctly after rename: config_dl.MANIFEST_CSV points
+  to DL\manifest\DL_manifest.csv, and the file is read with 492 rows.
+- Role counts 245/128/119 and classes-per-role 15/15/15 match 0.3 manifest
+  and ML dataset. DL uses identical data to ML 0.2607 -> comparison valid.
+- Clip ids per role unchanged: train [2,3,4], val [5], test [1]. Group
+  structure preserved for LeaveOneGroupOut CV (Section 2).
+- Arrays are (N,H,W,3) float32 in [0,1]. H=W is 64 and 96 as configured.
+  Channels last. Keras-ready.
+- Min 0.000 max 1.000 across all three roles at both sizes: standard
+  /255 scaling applied uniformly, no unnormalised image snuck in, no NaN.
+- Both sizes load from same manifest in same order. No missing-file errors
+  = every manifest rel_path exists on disk.
+- Final PASS printed. Loader reproducible.
+
+VERDICT: PASS.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Why a manifest, not re-read dataset_clean.
+   Manifest carries rel_path + clip_id already resolved at 0.3. Loader
+   cannot silently diverge from the manifest the rest of the pipeline reads.
+   Single source of truth per data access.
+
+2. Why cv2 -> RGB.
+   cv2.imread returns BGR. Keras models (and preprocess_input) expect RGB.
+   Skipping cvtColor silently swaps red and blue channels — colours wash
+   and accuracy dies with no error. Cheap bug, loud fix.
+
+3. INTER_AREA vs INTER_LINEAR.
+   INTER_AREA averages pixels — good for downsampling (505 crops have
+   varying crop sizes; shrinking them, averaging avoids aliasing).
+   INTER_LINEAR is for upsampling. Using the right flag matters when
+   numerals are 1-2 px thick.
+
+4. Why two sizes.
+   64 for the custom CNN: cheap parameters, CPU-trainable, strokes survive.
+   96 for MobileNetV2: matches the ImageNet-input expectation, still small.
+   Same underlying 505 crops; the loader is size-agnostic via `size`.
+
+5. Standard vs transfer preprocessing.
+   /255 -> [0,1] works with from-scratch CNN.
+   mobilenet_v2.preprocess_input -> [-1,1] is what the pretrained weights
+   expect. Feeding [0,1] to a [-1,1]-trained backbone degrades transfer
+   quality silently. Branch in load_image prevents that.
+
+6. Why float32, not uint8.
+   Keras default. /255 of uint8 would stay integer division -> all zeros.
+   Casting to float32 before /255 is mandatory.
+
+7. Determinism.
+   build_arrays returns manifest order (no shuffle). Augmentation (1.2)
+   and tf.data (1.4) handle randomness. Keeping the loader deterministic
+   means every run produces bit-identical arrays — usable as a regression
+   test.
+
+8. Why no augmentation here.
+   Separation: 1.1 = "load what exists". 1.2 = "make new training images".
+   Keeping them apart means (a) val/test never accidentally augmented,
+   (b) build_arrays is a stable contract for other scripts.
+   val/test arrays stay raw -> honest evaluation later.
+
+9. Why clip_id included in the return.
+   Section 2 uses LeaveOneGroupOut on train clips (2,3,4). Clip is the
+   group axis that avoids the ML L19 leak (row-level KFold on grouped data).
+   Loader surfaces it so CV scripts can group without re-deriving it.
+
+10. Why load_image raises FileNotFoundError.
+    Silent skip on missing file would hide data drift (e.g. moved crops).
+    Fail-loud on any missing path keeps the 492 guarantee.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_data.py                                     (new)
+...\IAI\DL\log-devTracker3\
+    log-devtracker3-1.1.txt                       (new, tee)
+
+No data modified. No model trained. No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 1.2 DL_augment.py: augment_image(img, rng) using AUG_* constants; train
+  only, no flips, rotation +/-10 deg, scale 0.85-1.15, brightness/contrast,
+  noise; clip_id preserved via manifest (never via filename rewrite).
+- 1.3 preview grid: 1 orig + 5 aug per class -> figures\aug_preview\
+  aug_preview_grid.png + per-class counts before/after.
+- 1.4 tf.data: train uses augment + shuffle + batch; val/test no aug.
+  build_arrays from 1.1 provides raw arrays; 1.4 wraps for Keras.
+- transfer mode not exercised here; will fire at 3.1 (MobileNetV2 build).
+  build_arrays(role, 96, mode="transfer") callers must pass mode explicitly.
+- Reuse: build_arrays is the only supported way for later scripts to get
+  X/y/clip_id. No re-reading manifest in model code.
+================================================================================
+END OF NOTE
+================================================================================

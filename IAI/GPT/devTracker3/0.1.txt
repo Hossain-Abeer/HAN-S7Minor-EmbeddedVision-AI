@@ -1,0 +1,154 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 0.1 VERIFY ML ARTEFACTS AND DL ENV
+================================================================================
+Step    : 0.1
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : verification
+Prereq  : none (gate into Section 0)
+Status  : PASS
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+PURPOSE
+--------------------------------------------------------------------------------
+Gate before DL work. Confirms ML baseline deliverables + pinned DL stack are
+present and consistent. No code deliverable; only a log. Blocks Section 0 if
+any check fails.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- Venv activated. Venv location: C:\dev\envs\IAI-env\
+  Activate: C:\dev\envs\IAI-env\Scripts\Activate.ps1
+- PowerShell, from repo root:
+    D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IAI
+- ML artefacts on disk (dataset_clean.csv, splits.csv, unsorted_png, joblib).
+- Log dir exists / will be created:
+    D:\HAN\Semester 7 Minor\billiards-game-clips\IAI\log-devTracker3\
+- Log naming convention: log-devTracker3-log-devtracker3-<subsec>.txt
+
+--------------------------------------------------------------------------------
+COMMANDS RUN
+--------------------------------------------------------------------------------
+Setup:
+  $data   = D:\HAN\Semester 7 Minor\billiards-game-clips\IAI
+  $repo   = D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IAI
+  $logdir = $data\log-devTracker3
+  $log    = $logdir\log-devTracker3-log-devtracker3-0.1.txt
+  New-Item -ItemType Directory -Force -Path $logdir
+  & "C:\dev\envs\IAI-env\Scripts\Activate.ps1"
+  cd $repo
+
+Run (tee to $log): python executable, path existence, row counts, splits role
+counts, dataset_clean role/class counts, clip ids per role, joblib reload
+smoke, python version, TF/keras/numpy/sklearn/cv2/torch versions.
+
+Env recheck (appended): small import block to capture versions missing after
+keras print aborted the first run.
+
+All terminal output tee'd to the log (Tee-Object -FilePath $log).
+Env recheck tee'd with -Append.
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extracts)
+--------------------------------------------------------------------------------
+python      : C:\dev\envs\IAI-env\Scripts\python.exe
+paths       : 6/6 True (dataset_clean.csv, splits.csv,
+              retained_features_correlations.txt,
+              models\3.1-final_pipeline.joblib, requirements.txt,
+              unsorted_png)
+lines       : dataset_clean 493 (1 header + 492)
+              splits 506 (1 header + 505)
+              unsorted_png *.png = 505
+              retained features = 15
+
+splits role counts (pre-mask):
+  train 255 / val 128 / test 122
+
+dataset_clean role counts (post-mask):
+  train 245 / val 128 / test 119
+  classes per role: 15 / 15 / 15
+
+clip ids per role:
+  train [2, 3, 4]   val [5]   test [1]
+
+joblib:  Pipeline 2 steps ['scaler','clf']
+
+env:
+  py 3.11.9 | tf 2.15.1 | keras 2.15.0 | numpy 1.26.4
+  sklearn 1.4.2 | cv2 4.11.0 | torch 2.2.2+cpu
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+D1. First run: `tf.keras.__version__` raised AttributeError
+      (module 'keras.api._v2.keras' has no attribute '__version__').
+    Cause: TF 2.15 exposes keras via lazy_loader; version lives on top-level
+    `keras` package, not `tf.keras`.
+    Resolution: recheck block imports `keras` directly and prints
+    keras.__version__. Captured in appended section.
+    Non-blocking; no reinstall, no code change.
+
+D2. TF/oneDNN stderr warnings printed into log (informational only):
+      oneDNN custom operations are on.
+      sparse_softmax_cross_entropy deprecation.
+    Cause: TF 2.15 default on CPU; deprecation from internal import.
+    Resolution: none. Warnings are noise, not errors.
+    Optional later: set TF_ENABLE_ONEDNN_OPTS=0 / TF_CPP_MIN_LOG_LEVEL=2
+    to silence. Not needed for correctness.
+
+D3. Path typo in prior run: log was written as
+      log-devTracker3log-devtracker3-0.1.txt (no dir separator).
+    Corrected to dir log-devTracker3\ + filename
+      log-devTracker3-log-devtracker3-0.1.txt.
+    Current log at the corrected path. Convention fixed for all future steps.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why this earns validation)
+--------------------------------------------------------------------------------
+- Venv is active: python executable resolves inside C:\dev\envs\IAI-env\
+  (not global C:\dev\python311\python.exe). Prior failures were venv-inactive
+  ModuleNotFoundError on pandas/joblib/tensorflow — resolved by activation.
+- All 6 artefacts present, counts consistent:
+    505 crops on disk = 505 splits rows -> 13 crops dropped at 6.1 mask
+    rejection -> 492 dataset_clean rows. Matches ML devtracker2 3.x chain
+    (splits 255/128/122 pre-mask -> dataset_clean 245/128/119 post-mask).
+- 15/15 classes present in every role. No zero cells in dataset_clean.
+- Role-to-clip mapping exactly matches ML split policy:
+    train = clips 2,3,4 ; val = clip 5 ; test = clip 1.
+  This is the baseline grouping DL must preserve for comparable evaluation
+  against ML 0.2607.
+- Persisted ML pipeline loads: Pipeline, 2 steps in order ['scaler','clf'].
+  Confirms the DL comparison bar (ML sealed test macro-F1 0.2607) is
+  reproducible from artefacts, not just a number in prose.
+- Pinned DL stack matches requirements.txt exactly:
+    py 3.11.9, TF 2.15.1 (Keras 2.15.0), numpy 1.26.4 (<2.0 ABI pin),
+    sklearn 1.4.2, cv2 4.11.0 (backtracked from 5.x), torch 2.2.2+cpu.
+  This is the env the entire DL devtracker assumes.
+- Net: ML baseline is present and reproducible; DL env is correct. Proceed to
+  0.2 (create src\config_dl.py).
+
+VERDICT: PASS.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+D:\HAN\Semester 7 Minor\billiards-game-clips\IAI\log-devTracker3\
+  log-devTracker3-log-devtracker3-0.1.txt
+
+No data modified. No models trained. No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- Venv: always activate C:\dev\envs\IAI-env\Scripts\Activate.ps1 first.
+- Log convention: log-devTracker3-log-devtracker3-<subsec>.txt under
+  ...\IAI\log-devTracker3\.
+- DL manifest (0.3) must reproduce the role counts shown here from
+  splits.csv (255/128/122) and map to 492 rows via dataset_clean (245/128/119).
+- Keep role-to-clip mapping fixed (train {2,3,4}, val {5}, test {1}) for
+  ML-vs-DL comparison.
+- Keras version read from `import keras`, not tf.keras.
+================================================================================
+END OF NOTE
+================================================================================

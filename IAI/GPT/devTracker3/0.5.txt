@@ -1,0 +1,88 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 0.5 DL PROBLEM STATEMENT + FR/TR
+================================================================================
+Step    : 0.5
+Prereq  : 0.1-0.4 PASS
+Status  : PASS
+Type    : writing
+Deliver : Docs\DL_problem_statement.md
+
+--------------------------------------------------------------------------------
+PURPOSE
+--------------------------------------------------------------------------------
+DL report Section 2 input: SMART objective + FR/TR for the DL pipeline,
+aligned with ML FR1-FR7 / TR1-TR8 so DL and ML deploy are comparable.
+
+--------------------------------------------------------------------------------
+CONTENT
+--------------------------------------------------------------------------------
+SMART : macro-F1 >= 0.50 on sealed 119-crop test (clip 1) AND strictly
+        > ML baseline 0.2607; per-class precision/recall/F1 reported;
+        CPU-only; no network; fixed viewpoint, single cloth.
+Why 0.50: 15 classes, 8.6:1 imbalance; 0.50 = 7.5x random; floor, real
+        bar = beat ML 0.2607.
+Baseline cited: ML test 0.2607 / acc 0.3025 / 6 zero-F1 classes;
+        CV 0.7193 leaky; val 0.3425.
+FR (7): FR1 classify 1..15; FR2 CM; FR3 per-class report; FR4 reject
+        non-numeral (mask_unusable, label -1); FR5 CPU/no-network (AST);
+        FR6 reproducible split; FR7 15-prob vector.
+TR (8): TR1 crop PNG load; TR2 viewpoint/cloth montage; TR3 env pins
+        (py3.11/TF2.15/numpy1.26/sklearn1.4); TR4 min 1/class 15/15;
+        TR5 inference <=1000 ms/crop; TR6 no cloud; TR7 reload delta
+        <1e-6; TR8 model <=200 MB.
+Basis: every FR/TR paired with measurement + pass criterion; executed
+        in Section 5 dl_deploy_test.py; SMART judged once at 4.3.
+
+--------------------------------------------------------------------------------
+CLI / CHECKS
+--------------------------------------------------------------------------------
+$log = ...\DL\log-devTracker3\log-devtracker3-0.5.txt
+Set-Content Docs\DL_problem_statement.md (here-string, UTF8)
+Tee:
+  Test-Path doc          -> True
+  lines                  -> 51
+  head                   -> SMART objective block
+  FR rows                -> 7
+  TR rows                -> 8
+  config baseline/target -> 0.2607 / 0.5
+  PASS
+
+--------------------------------------------------------------------------------
+DEVIATION
+--------------------------------------------------------------------------------
+Doc renamed DL_problem_statement.md (capital DL), folder DL\ (capital DL).
+Naming rule going forward: DL (uppercase) in paths, file names, script
+prefixes (DL_*), config constants (DL_ROOT, DL_LOGS_DIR).
+
+--------------------------------------------------------------------------------
+INTERPRETATION
+--------------------------------------------------------------------------------
+- 7/7 FR, 8/8 TR present; SMART floor + ML baseline both stated.
+- config_dl values match doc: baseline 0.2607, target 0.5.
+- Every requirement has a test method and pass criterion -> rubric
+  "basis for practical evaluation" satisfied.
+- IDs identical to ML report -> DL vs ML deploy comparison direct.
+- 51 lines, concise; suitable for DL report Section 2 (max 1 A4).
+
+VERDICT: PASS.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+- FR = what system must do. TR = technical constraints. Both prioritised.
+- Pass criterion is what makes a requirement testable (rubric: SMART).
+- Aligning IDs with ML lets a reader diff DL vs ML requirement by
+  requirement; only thresholds/methods change.
+- "Beat 0.2607" is the honest bar; 0.50 is the SMART floor, not target.
+- Writing step: doc is the deliverable, tee log is the evidence.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 1.1 DL data loader consumes DL\manifest\dl_manifest.csv (note: manifest
+  file name stays dl_manifest.csv; only folder/script prefix becomes DL_).
+  Confirm or rename manifest to DL_manifest.csv at 1.1 start.
+- 1.2 augmentation constants from config_dl (AUG_*), train-only.
+- 4.3 sealed test: compare against ML_TEST_MACRO_F1 (0.2607) and
+  ML_SMART_TARGET (0.50).
+================================================================================

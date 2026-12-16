@@ -1,0 +1,214 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 0.3 BUILD DL MANIFEST
+================================================================================
+Step    : 0.3
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code + run
+Prereq  : 0.1, 0.2 (PASS)
+Status  : PASS
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+PURPOSE
+--------------------------------------------------------------------------------
+Build the one CSV every DL script reads: one row per surviving crop with
+filename, rel_path, label, role, clip_id. Source of truth is dataset_clean.csv
+(492 rows, post-mask). Cross-checked against splits.csv and asserted to the
+exact ML split. Guarantees DL is evaluated on the same data as ML 0.2607.
+
+Briefing:
+- dataset_clean.csv already encodes role (train/val/test), label (1..15),
+  and filename ("<class>/<clip...>.png"). splits.csv holds the pre-mask 505
+  roles. Manifest reconciles both and adds clip_id parsed from filename.
+- rel_path is resolved to the actual PNG on disk under unsorted_png/ so later
+  loaders do not re-join paths. Missing-file check prevents silent skips.
+- Manifest is the only accepted input for train/val/test arrays in Section 1+.
+  No script may re-read dataset_clean.csv directly after this step.
+- clip_id is essential: DL must preserve group-by-clip comparability with ML
+  (train clips 2,3,4; val 5; test 1) and use it for group-aware CV.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 0.1 PASS: venv active at C:\dev\envs\IAI-env, ML artefacts present.
+- 0.2 PASS: src\config_dl.py present; DL tree exists under ...\IAI\DL.
+- Inputs present:
+    ...\IAI\dataset_clean.csv        (492 rows)
+    ...\IAI\splits.csv               (505 rows, pre-mask)
+    ...\IAI\unsorted_png\1..15\*.png (505 crops)
+- Log dir: ...\IAI\DL\log-devTracker3
+- Log naming: log-devTracker3-log-devtracker3-<subsec>.txt
+
+--------------------------------------------------------------------------------
+COMMANDS RUN
+--------------------------------------------------------------------------------
+Setup:
+  $data   = D:\HAN\Semester 7 Minor\billiards-game-clips\IAI
+  $repo   = D:\HAN\Semester 7 Minor\HAN-S7Minor-EmbeddedVision-AI\IAI
+  $dl     = $data\DL
+  $logdir = $dl\log-devTracker3
+  $log    = $logdir\log-devTracker3-log-devtracker3-0.3.txt
+  New-Item -ItemType Directory -Force -Path $logdir
+  & "C:\dev\envs\IAI-env\Scripts\Activate.ps1"
+  cd $repo
+
+Write src\dl_manifest.py (here-string -> Set-Content -Encoding UTF8).
+Smoke:
+  Test-Path src\dl_manifest.py
+  python src\dl_manifest.py
+  Get-Content manifest -TotalCount 5
+  (Get-Content manifest | Measure-Object -Line).Lines
+All tee'd via Tee-Object to $log.
+
+--------------------------------------------------------------------------------
+CODE (src\dl_manifest.py, core excerpt)
+--------------------------------------------------------------------------------
+import config_dl as C
+import pandas as pd
+
+df = pd.read_csv(C.DATASET_CLEAN_CSV)
+assert len(df) == 492
+
+df["clip_id"]  = df["filename"].str.extract(r"clip(\d+)_", expand=False).astype(int)
+df["rel_path"] = df["filename"].apply(
+    lambda f: os.path.join(C.CROP_ROOT, *f.split("/"))
+)
+assert not [p for p in df["rel_path"] if not os.path.exists(p)]
+
+rc = df.groupby("role").size().to_dict()
+assert rc == {"train":245, "val":128, "test":119}
+
+cr = df.groupby("role")["label"].nunique().to_dict()
+assert all(v == 15 for v in cr.values())
+
+clips = {r: sorted(df[df.role==r]["clip_id"].unique().tolist()) for r in C.ROLES}
+assert clips == {"train":[2,3,4], "val":[5], "test":[1]}
+
+# cross-check roles vs splits.csv (inner-join on filename)
+sp = pd.read_csv(C.SPLITS_CSV)
+m  = df.merge(sp, on="filename", how="left", suffixes=("","_splits"))
+assert int((m["role"] != m["role_splits"]).sum()) == 0
+
+out = df[["filename","rel_path","label","role","clip_id"]]
+out.to_csv(C.MANIFEST_CSV, index=False)
+# also writes DL\logs\0.3_manifest.txt (full matrix + PASS)
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+script path : True
+dataset_clean rows: 492
+missing crop files: 0
+role counts: {'test': 119, 'train': 245, 'val': 128}
+classes per role: {'test': 15, 'train': 15, 'val': 15}
+clip ids per role: {'train': [2,3,4], 'val': [5], 'test': [1]}
+splits role mismatch: 0
+wrote ...\IAI\DL\manifest\dl_manifest.csv
+wrote ...\IAI\DL\logs\0.3_manifest.txt
+PASS
+manifest line count: 493
+head:
+filename,rel_path,label,role,clip_id
+1/clip1_frame000003_ball1.png,...\unsorted_png\1\clip1_frame000003_ball1.png,1,test,1
+1/clip1_frame000029_ball2.png,...\unsorted_png\1\clip1_frame000029_ball2.png,1,test,1
+...
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+None. Every assertion passed first run. Log dir path and naming already
+aligned with 0.1/0.2 conventions.
+
+(Note only, non-blocking: rel_path is absolute on Windows. Portability is
+out of scope for this module; DATA_ROOT is a fixed course-machine path.
+Later loaders can re-join from filename if a portable build is ever needed.)
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS)
+--------------------------------------------------------------------------------
+- 492 rows exactly = dataset_clean. No silent drop.
+- 0 missing crop files -> every manifest row is loadable. Prevents later
+  tf.data generators from silently skipping.
+- Role counts 245/128/119 and classes-per-role 15/15/15 -> identical to the
+  ML split. DL is evaluated on the same data as ML 0.2607.
+- Clip mapping train[2,3,4]/val[5]/test[1] -> group-by-clip preserved. This
+  is what enables LeaveOneGroupOut CV inside train and keeps the DL sealed
+  test (clip 1) comparable to the ML sealed test.
+- splits role mismatch = 0 -> dataset_clean and splits.csv agree at row level
+  (after 13 mask rejections). No hidden divergence.
+- Per-role/per-class matrix matches ML 1.6.1 balance report exactly. Class
+  imbalance unchanged: train max/min = 43/5 = 8.6:1 (C1 vs C5/C10).
+- Manifest written with the five agreed columns; head shows one test row per
+  file; line count 493 = header + 492 rows.
+
+VERDICT: PASS.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Manifest = contract.
+   One CSV defines the dataset for the whole DL pipeline. Downstream code
+   reads manifest only; this prevents "which file list is current?" drift and
+   makes data changes visible (diff on manifest, not on hard-coded loops).
+
+2. Why dataset_clean as truth, not splits.csv.
+   splits.csv is pre-mask (505 rows). 13 crops were rejected at 6.1. DL must
+   train/evaluate on the same 492 crops the ML pipeline used, otherwise the
+   ML 0.2607 comparison is apples-to-oranges. splits.csv is only used here
+   as a role cross-check (0 mismatches).
+
+3. Why clip_id is parsed, not looked up.
+   Filename convention is clip{id}_frame{idx}_ball{k}.png (from 1.3.2).
+   Regex extraction gives clip_id deterministically and is asserted, so a
+   malformed name would fail loudly here rather than surface as "missing
+   group" later.
+
+4. Assertions over assumptions.
+   Every count is asserted. If the data changes, the manifest step fails at
+   the gate rather than producing a silently-wrong manifest. This is the same
+   discipline as ML load_dataset.py (asserts 245/128/119) — DL inherits it.
+
+5. rel_path resolution.
+   Manifest stores the resolved absolute path. Later tf.data generators call
+   load_image(row.rel_path) with no re-join. If CROP_ROOT ever moves, one
+   place to edit (config_dl) + rerun 0.3.
+
+6. Class imbalance stays visible.
+   Matrix shows C1=43 train, C5=5, C10=5. DL must address this via augmentation
+   (1.2: base ×3; thin-class target 30) and/or class weights. Manifest does not
+   resample — the imbalance is documented, not hidden.
+
+7. Group structure carried, not just roles.
+   clip_id column lets Section 2 use LeaveOneGroupOut inside train
+   (clips 2,3,4). This avoids the row-level KFold leak documented in ML L19.
+
+8. Manifest log is separate from terminal log.
+   DL\logs\0.3_manifest.txt is the artefact-side log (regenerable); the
+   terminal tee lives in DL\log-devTracker3. Keeps a durable per-step record
+   in the DL tree while traceability logs stay organised by devtracker.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\dl_manifest.py                                        (new)
+...\IAI\DL\manifest\dl_manifest.csv                       (new, 493 lines)
+...\IAI\DL\logs\0.3_manifest.txt                          (new)
+...\IAI\DL\log-devTracker3\
+    log-devTracker3-log-devtracker3-0.3.txt               (new, tee)
+
+No data modified. No model trained. No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 0.4 freeze ML baseline facts: cite ML 0.2607, 0.3025, 6 F1=0 classes,
+  CV 0.7193 leaky, val 0.3425, class-12 sink, structural {9,10,13},
+  shift-only {5,7,15}, val-only {2,4,8}, 15/15 deploy PASS, 78.2/89.6 ms.
+- 1.1 dl_data.py consumes MANIFEST_CSV (never dataset_clean directly).
+- 1.2 augmentation: train-only, clip_id preserved via manifest; thin classes
+  defined from manifest train counts (5,10,3,13 < 10 -> target 30).
+- 2.2 group CV: groups=clip_id on train rows; do not fall back to row KFold.
+- Test role = clip 1 (119) remains sealed until 4.3.
+================================================================================
+END OF NOTE
+================================================================================

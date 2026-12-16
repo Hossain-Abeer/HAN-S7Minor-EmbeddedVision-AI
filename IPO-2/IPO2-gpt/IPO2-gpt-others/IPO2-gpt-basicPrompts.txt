@@ -126,7 +126,7 @@ i don't understand it. and for you need to interpret the output & teach me about
 
 
 [1.6]
-brief about it (helping me learn). mention preqrequisits. provide a step-by-step walkthrough (code, CLI commands, etc whatever is suitable) to get it done. wait for me to upload results then validate results. to help me upload results, make sure to 'tee' the terminal outputs to "log-devtracker-[subsec].txt". 
+brief about it (helping me learn). mention preqrequisits. provide a step-by-step walkthrough (code, CLI commands, etc whatever is suitable) to get it done. when code & cli command exists, provide them separately so I could do each one at a time - create the new file(s), copy-paste the code, then copy-paste the CLI on terminal. wait for me to upload results then validate results. to help me upload results, make sure to 'tee' the terminal outputs to ""D:\HAN\Semester 7 Minor\billiards-game-clips\IAI\dl\log-devTracker3"log-devtracker[n]-[subsec].txt". 
 if needed, specify filenames with path that you might need to enumerate.
 
 
@@ -134,7 +134,8 @@ if needed, specify filenames with path that you might need to enumerate.
 
 
 [0.7]
-if valid, sufficient discussion. do the txt writeup of all that's being discussed about & related to the subsection, including whichever or all is appropriate - briefing about the subsec and prerequisits, CLI commands executed/used, relevant codeblocks, tiny snippets from log to justify the conclusion, interpretation of output that earned validation, everything you taught. also include how this subsec made a difference/contribution to the pipeline, differing it from a few previous subsecs. also, mention previously iterations/attempts that didn't work and why exactly they didn't work, and how close those got us to the final working one in steps. also, what codeblocks got commented in/out and why. if not valid, prompt for data.
+if valid, sufficient discussion. do the txt writeup of all that's being discussed about & related to the subsection, including whichever or all is appropriate - briefing about the subsec and prerequisits, CLI commands executed/used, relevant codeblocks, tiny snippets from log to justify the conclusion, interpretation of output that earned validation, everything you taught. if not valid, prompt for data.
+also include how this subsec made a difference/contribution to the pipeline, differing it from a few previous subsecs. also, mention previously iterations/attempts that didn't work and why exactly they didn't work, and how close those got us to the final working one in steps. also, what codeblocks got commented in/out and why. if not valid, prompt for data.
 
 
 

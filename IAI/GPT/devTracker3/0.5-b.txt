@@ -1,0 +1,119 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 0.5b NAMING, LAYOUT, AND 1.1-UNDO CONSOLIDATED NOTE
+================================================================================
+Step    : 0.5b (housekeeping between 0.5 and 1.1 rerun)
+Parent  : Devtracker 3.0 - Phase 3
+Type    : writing + housekeeping
+Prereq  : 0.5 PASS
+Status  : COMPLETE (pending cosmetic folder-case rename)
+
+--------------------------------------------------------------------------------
+PURPOSE
+--------------------------------------------------------------------------------
+Record every naming and layout fix made after 0.4/0.5: DL-case convention,
+single log dir, manifest/script renames, and the 1.1 rollback. One note so
+future steps do not re-discover these.
+
+--------------------------------------------------------------------------------
+NAMING CONVENTION (final, locked)
+--------------------------------------------------------------------------------
+  Uppercase "DL" everywhere humans read:
+    folder          ...\IAI\DL\
+    manifest        DL\manifest\DL_manifest.csv
+    scripts         src\DL_*.py
+    config consts   DL_ROOT, DL_LOGS_DIR, DL_MODELS_DIR, MANIFEST_CSV, ...
+
+  Exception, retained lowercase:
+    ...\IAI\dl   -> folder on disk is lowercase "dl" (cosmetic; Windows
+                    case-insensitive, config resolves to DL either way).
+                    Manual Explorer rename failed (handle lock). Optional.
+
+  Log naming (fixed):
+    dir   ...\IAI\DL\log-devTracker3\
+    file  log-devtracker3-<subsec>.txt   (n=3, subsec numeric)
+
+--------------------------------------------------------------------------------
+CHANGES BY ITEM
+--------------------------------------------------------------------------------
+1. dl\logs REMOVED (redundant with log-devTracker3).
+   - config_dl.py rewritten: single log dir
+       DL_LOGS_DIR = os.path.join(DL_ROOT, "log-devTracker3")
+       DL_TRACKER_LOG_DIR removed
+       DL_DIRS = (DL_ROOT, MANIFEST_DIR, DL_MODELS_DIR,
+                  DL_FIG_DIR, AUG_PREVIEW_DIR, DL_LOGS_DIR)
+   - 0.3_manifest.txt orphaned when dl\logs deleted -> 0.3 rerun (0.3b)
+     regenerated it into log-devTracker3. Manifest unchanged.
+
+2. 0.4_ml_baseline.txt DROPPED as redundant.
+   - tee log log-devtracker3-0.4.txt is the frozen record.
+   - config_dl.ML_TEST_MACRO_F1 / ML_SMART_TARGET are the live constants.
+   - 0.4 script (dl_freeze_baseline.py) is verification-only, no note file.
+   - Renamed -> src\DL_freeze_baseline.py (DL convention).
+
+3. 0.4 assertion tolerance fixed.
+   - FAIL cause: tol 1e-6 vs report-rounded CSV. Report 0.2607 vs CSV
+     0.260749. Fixed with tol 1e-3 / rounding at report precision.
+   - Rerun PASS.
+
+4. 0.3 manifest script renamed:
+     src\dl_manifest.py -> src\DL_manifest.py
+   Manifest file renamed:
+     dl_manifest.csv -> DL_manifest.csv
+   config_dl.py MANIFEST_CSV updated to DL_manifest.csv.
+
+5. DL_ROOT case fix in config_dl.py:
+     os.path.join(DATA_ROOT, "dl") -> os.path.join(DATA_ROOT, "DL")
+
+6. [1.1] UNDONE (before validation):
+   - src\DL_data.py            deleted
+   - log-devtracker3-1.1.txt   deleted
+   - manifest DL_manifest.csv  renamed (had been dl_manifest.csv after
+                               partial revert; final: DL_manifest.csv)
+   - config_dl MANIFEST_CSV    set to DL_manifest.csv
+
+   Undo evidence log:
+     ...\IAI\DL\log-devTracker3\log-devtracker3-1.1-undo.txt
+     (appended across the case/rename checks)
+
+7. Scripts NOT part of 1.1 (survive undo):
+     src\config_dl.py            -> step 0.2
+     src\DL_manifest.py          -> step 0.3
+     src\DL_freeze_baseline.py   -> step 0.4
+   Their roles:
+     config_dl.py     constants module imported by every later DL script
+     DL_manifest.py   one-time manifest build with assertions; re-runnable
+     DL_freeze_baseline.py  one-time ML-artefact cross-check; re-runnable
+
+--------------------------------------------------------------------------------
+FINAL VERIFIED STATE (from last check)
+--------------------------------------------------------------------------------
+  folder on disk      : dl  (lowercase; cosmetic, optional rename)
+  manifest            : DL_manifest.csv
+  scripts manifest    : DL_manifest.py
+  freeze script       : DL_freeze_baseline.py  (True)
+  config DL_ROOT      : D:\HAN\Semester 7 Minor\billiards-game-clips\IAI\DL
+  config MANIFEST_CSV : D:\HAN\Semester 7 Minor\billiards-game-clips\IAI\DL\manifest\DL_manifest.csv
+  DL_LOGS_DIR         : ...\IAI\DL\log-devTracker3
+  log-devTracker3/    : 0.3_manifest.txt, log-devtracker3-0.1..0.5,
+                        gpt-grep-env, 1.1-undo
+
+--------------------------------------------------------------------------------
+VERDICT
+--------------------------------------------------------------------------------
+VALID (functionally). Folder case 'dl' is cosmetic only; Windows resolves
+to DL. Proceed to 1.1 rerun after confirming.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 1.1 rerun: src\DL_data.py reads DL\manifest\DL_manifest.csv
+  (config MANIFEST_CSV), loads PNGs via rel_path, returns
+  (X, y, clip_id) per role; size 64 standard and 96 transfer.
+- Keep uppercase DL in new file names and script prefixes.
+- Keep single log dir DL_LOGS_DIR = DL\log-devTracker3.
+- Log naming: log-devtracker3-<subsec>.txt.
+- If folder-case rename wanted later: close Explorer/VSCode handles to dl,
+  then `cmd /c ren ...\dl DL`.
+================================================================================
+END OF NOTE
+================================================================================
