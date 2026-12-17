@@ -1,0 +1,358 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 3.4 TRANSFER LEARNING HP SEARCH
+================================================================================
+Step    : 3.4
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code + run
+Prereq  : 1.1-1.6, 2.1-2.6, 3.1-3.3 PASS
+Status  : PASS (best: unf=50 lr=1e-5, mean 0.7283)
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Grid search over fine-tune lr and unfreeze depth on LeaveOneGroupOut CV.
+Stage 1 (frozen base) fixed at 3.2/3.3 config (adam 1e-3, bs=16). Stage 2
+varies:
+  unfreeze_last_n ∈ {30, 50}
+  fine_tune_lr    ∈ {1e-6, 1e-5, 3e-5}
+
+Grid = 6 fine-tune configs + 1 frozen baseline (reference) = 7 configs.
+Selection: best mean 15-class macro-F1 across folds.
+
+Why these axes (roadmap's original grid dropped):
+  - Transfer head is fixed (GAP → Dropout(0.3) → Dense(15)). No hidden
+    layer to vary — adding one would change architecture (out of scope
+    for HP search).
+  - 3.3 already showed fine-tune lr is ~1/100 of head lr (1e-5), so grid
+    uses the ACTUAL fine-tune range (1e-6 to 3e-5) not 1e-3..1e-4.
+  - Unfreeze depth untested beyond 30 — {30, 50} checks if more base
+    adaptation helps or overfits.
+
+Efficiency: stage 1 cached per fold (identical across all stage-2 configs
+— same seed, same data, same frozen config). Only run once per fold →
+~5× speedup.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 1.1-1.6, 2.1-2.6, 3.1-3.3 PASS.
+- DL_transfer_mobilenet.py with build_transfer_model(unfreeze_last_n=...)
+  (3.1 supports it).
+- MobileNetV2 weights cached (~/.keras/models/).
+- venv active; TF 2.15 / Keras 2 / sklearn.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+No prior file modified (new file only).
+
+Create src\DL_search_transfer.py, then:
+  Test-Path src\DL_search_transfer.py
+  python src\DL_search_transfer.py   # tee -> log-devtracker3-3.4.txt
+  check 3.4_transfer_search.json + DL\models\best_params_transfer.json
+
+--------------------------------------------------------------------------------
+CODE (src\DL_search_transfer.py, core)
+--------------------------------------------------------------------------------
+UNFREEZE_GRID = [30, 50]
+LR_GRID = [1e-6, 1e-5, 3e-5]
+
+main():
+    logo = LeaveOneGroupOut() over clip_id
+    config_results = {"frozen": []}
+    for g in grid: config_results[(g.unf, g.lr)] = []
+
+    for each fold:
+        build_fold_arrays(96x96, per-fold aug) -> X_tr, y_tr, X_va, y_va
+        # Stage 1 (frozen) — ONCE per fold
+        set_seeds(SEED + fold_idx)
+        m1 = build_transfer_model(unfreeze_last_n=0)
+        h1 = run_stage(m1, lr=1e-3, adam, epochs=50, patience=8)
+        record -> config_results["frozen"]
+        stage1_weights = m1.get_weights()          # cache for reuse
+
+        # Stage 2 for each (unf, lr)
+        for g in grid:
+            set_seeds(SEED + fold_idx + 100 + g.unf)
+            m2 = build_transfer_model(unfreeze_last_n=g.unf)
+            m2.set_weights(stage1_weights)
+            h2 = run_stage(m2, lr=g.lr, adam, epochs=50, patience=8)
+            eval_fold -> record -> config_results[(unf, lr)]
+
+    aggregate: mean/std per config, sort by mean, pick best
+    write 3.4_transfer_search.json (full grid + config_results + summary)
+    write DL\models\best_params_transfer.json (config + mean + std + folds)
+
+__main__: print per-fold, per-config results; best config; PASS
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+train rows: 245  clips: [2, 3, 4]
+grid: 6 fine-tune configs + 1 frozen baseline = 7 configs total
+  unfreeze_last_n: [30, 50]
+  fine_tune_lr   : [1e-06, 1e-05, 3e-05]
+
+=== FOLD 1/3 : val_clip=2 ===
+  [stage1 frozen]  fold_macro=0.7289  best_ep=11  ep=19  44s
+  [unf=30 lr=1e-6] fold_macro=0.7416  best_ep=7   ep=15  51s
+  [unf=30 lr=1e-5] fold_macro=0.7499  best_ep=13  ep=21  62s
+  [unf=30 lr=3e-5] fold_macro=0.7854  best_ep=18  ep=26  77s
+  [unf=50 lr=1e-6] fold_macro=0.7416  best_ep=3   ep=11  40s
+  [unf=50 lr=1e-5] fold_macro=0.8016  best_ep=8   ep=16  56s  ← highest
+  [unf=50 lr=3e-5] fold_macro=0.7845  best_ep=8   ep=16  58s
+
+=== FOLD 2/3 : val_clip=3 ===
+  [stage1 frozen]  fold_macro=0.7255  best_ep=14  ep=22  45s
+  [unf=30 lr=1e-6] fold_macro=0.7078  best_ep=1   ep=9   28s
+  [unf=30 lr=1e-5] fold_macro=0.7398  best_ep=1   ep=9   29s
+  [unf=30 lr=3e-5] fold_macro=0.6540  best_ep=2   ep=10  31s
+  [unf=50 lr=1e-6] fold_macro=0.7255  best_ep=1   ep=9   32s
+  [unf=50 lr=1e-5] fold_macro=0.7319  best_ep=1   ep=9   32s
+  [unf=50 lr=3e-5] fold_macro=0.6564  best_ep=1   ep=9   32s
+
+=== FOLD 3/3 : val_clip=4 ===
+  [stage1 frozen]  fold_macro=0.6513  best_ep=7   ep=15  33s
+  [unf=30 lr=1e-6] fold_macro=0.6900  best_ep=6   ep=14  44s
+  [unf=30 lr=1e-5] fold_macro=0.6705  best_ep=1   ep=9   30s
+  [unf=30 lr=3e-5] fold_macro=0.5831  best_ep=3   ep=11  36s
+  [unf=50 lr=1e-6] fold_macro=0.6865  best_ep=10  ep=18  63s
+  [unf=50 lr=1e-5] fold_macro=0.6513  best_ep=1   ep=9   35s
+  [unf=50 lr=3e-5] fold_macro=0.5609  best_ep=6   ep=14  49s
+
+=== AGGREGATE (LeaveOneGroupOut) ===
+ rank  config                                  mean      std  folds
+    1  unf=50 lr=1e-05                       0.7283   0.0614  [0.8016, 0.7319, 0.6513]
+    2  unf=30 lr=1e-05                       0.7201   0.0353  [0.7499, 0.7398, 0.6705]
+    3  unf=50 lr=1e-06                       0.7178   0.0231  [0.7416, 0.7255, 0.6865]
+    4  unf=30 lr=1e-06                       0.7131   0.0214  [0.7416, 0.7078, 0.69]
+    5  frozen (unf=0, stage1 lr=1e-3)        0.7019   0.0358  [0.7289, 0.7255, 0.6513]
+    6  unf=30 lr=3e-05                       0.6742   0.0838  [0.7854, 0.654, 0.5831]
+    7  unf=50 lr=3e-05                       0.6673   0.0916  [0.7845, 0.6564, 0.5609]
+
+=== BEST CONFIG ===
+  unf=50 lr=1e-05
+  mean=0.7283  std=0.0614
+  folds=[0.8016, 0.7319, 0.6513]
+
+wrote 3.4_transfer_search.json (9877 B)
+wrote best_params_transfer.json (303 B)
+total wall time: 943.1s
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+D1. Stage 2 seed convention changed from 3.3.
+    - 3.3 used set_seeds(SEED + fold_idx + 100)
+    - 3.4 uses set_seeds(SEED + fold_idx + 100 + unf) — per-unf seed
+    Impact: 3.4 unf=30 lr=1e-5 got mean 0.7201 vs 3.3's same-config 0.7168
+    (+0.003 difference = seed variance). Intentional — stage 2 needs
+    distinguishable seeds per unf value otherwise dropout pattern is
+    identical across unf. 3.4 is the official HP search; 3.3 was pilot.
+    Documented; §4 cites 3.4's numbers.
+
+D2. Roadmap's original grid (lr {1e-3, 1e-4} + dense units + dropout) dropped.
+    - Transfer head has no hidden layer (GAP → Dropout(0.3) → Dense(15)) —
+      no "dense units" to vary.
+    - 3.3 already established fine-tune lr is ~1/100 of head lr. Grid
+      uses actual fine-tune range (1e-6 to 3e-5), not 1e-3.
+    - Dropout stayed fixed 0.3 (2.1 default).
+    Replaced with unfreeze-depth + fine-tune-lr grid. Documented.
+
+D3. Stage 1 seeds unchanged (SEED + fold_idx) → matches 3.2 exactly.
+    Verified: frozen stage 1 [0.7289, 0.7255, 0.6513] == 3.2 [0.7289,
+    0.7255, 0.6513] to 4 decimals. Reproducibility confirmed.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS; what the grid teaches)
+--------------------------------------------------------------------------------
+THREE CLEAR PATTERNS:
+
+1. lr=1e-5 IS THE SWEET SPOT (top 2 configs both use it).
+   - lr=1e-6 barely beats frozen (+0.011 mean best case) — too conservative.
+   - lr=3e-5 loses to frozen by 0.03-0.04 — too aggressive.
+   - Rule of thumb confirmed: fine-tune lr ≈ 1/100 of head lr
+     (1e-3 ÷ 100 = 1e-5).
+
+2. lr=3e-5 COLLAPSES VARIANCE + CLASS COVERAGE.
+   Std for lr=3e-5 configs: 0.084 / 0.092 (highest two).
+   n_zero_f1 hits 4-5 for folds 2/3 (normally 3). High lr doesn't just
+   hurt macro-F1 — it drops more classes to F1=0. Classic aggressive
+   fine-tune failure.
+
+3. unf=50 > unf=30 AT SAFE LR, MARGINALLY.
+   lr=1e-5: unf=50 0.7283 vs unf=30 0.7201 (+0.008)
+   lr=1e-6: unf=50 0.7178 vs unf=30 0.7131 (+0.005)
+   lr=3e-5: unf=30 0.6742 vs unf=50 0.6673 (unf=30 wins at high lr)
+   Deeper unfreeze helps at safe lr; at aggressive lr everything collapses
+   anyway.
+
+VARIANCE TRADE-OFF:
+  unf=30 lr=1e-5  mean=0.7201 std=0.0353 folds=[0.7499, 0.7398, 0.6705]
+  unf=50 lr=1e-5  mean=0.7283 std=0.0614 folds=[0.8016, 0.7319, 0.6513]
+  Best config (unf=50) has higher mean but 2× the spread. Fold 1 jumped
+  to 0.8016 (highest transfer fold ever — beaten only by 2.3 custom CNN
+  fold 2's 0.933). Fold 3 stayed at 0.6513 (same as frozen). More capacity
+  to adapt → higher peak but also larger inter-fold gap.
+  §4 should note both mean and std for the selected config.
+
+STAGE 1 REPRODUCIBILITY — EXACT:
+  Frozen stage 1 [0.7289, 0.7255, 0.6513] == 3.2 same to 4 decimals.
+  Stage 1 seeds unchanged (SEED + fold_idx) between 3.2/3.3/3.4 → correct.
+
+POSITION VS CUSTOM CNN:
+  Transfer best (3.4): mean 0.7283, std 0.0614
+  Custom CNN best (2.3): mean 0.6099, std 0.4112
+  Delta +0.118 mean, 6.7× lower std.
+  Transfer is now decisively the winner (both mean AND variance).
+
+PREDICTS SEALED TEST (4.3):
+  If clip 1 behaves like clips 2/3/4 → test ≈ 0.73 ± 0.06.
+  SMART 0.50 PASS; ML 0.2607 beaten by ~2.8×.
+  BUT clip 1 is unseen — could be harder. Do NOT retune before 4.3.
+
+VERDICT: PASS.
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+3.1: transfer model definition (frozen base, head, rescaling).
+3.2: transfer CV baseline (frozen) → 0.7019.
+3.3: fine-tune pilot (unf=30 lr=1e-5) → 0.7168 (+0.015).
+3.4: HP search over {unf, lr} → best 0.7283 (unf=50 lr=1e-5).
+
+Differs from 3.3: 3.3 was a single-config pilot; 3.4 systematically
+searches unf × lr grid, caches stage 1 (5× faster), identifies sweet spot.
+
+Differs from 2.3 (custom CNN HP search):
+  - 2.3 grid: lr × bs × optimizer (8 configs, needed because 2.2 baseline
+    was 0.3164 — desperate improvement).
+  - 3.4 grid: unf × lr (6 configs, no improvement needed — baseline 0.7019
+    is good; grid is marginal polish).
+  - 3.4 also caches stage 1 (single epoch-once run) → 15 min vs 2.3's
+    full re-training per config (~5.5 min for 24 trainings — different
+    scale/efficiency pattern because 2.3's dataset was 64×64 not 96×96).
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+3.4 ran first try. No failed iterations.
+
+Related prior failures (context):
+- 2.1: label 15 out of range → shift -1
+- 2.2: macro denominator fix (labels=range(1,16))
+- 2.3: dropout kwargs TypeError + IndentationError (triple-quote inside
+       function body) → # per line
+- 2.4, 2.5 (heuristic fix), 2.6, 3.1, 3.2, 3.3: clean.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+No code commented in 3.4 (new file only).
+
+Carried from 2.3:
+- DL_cnn_custom.py: original compile_custom commented with # (2.3 update).
+- DL_search_custom.py: dropout kwargs commented with # (2.3 fix).
+3.4 does not touch those files.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. HP search is marginal after a good baseline.
+   3.3 baseline (unf=30 lr=1e-5) was 0.7168. 3.4 found unf=50 lr=1e-5 at
+   0.7283 (+0.011). The bulk of the win (0.7019 frozen → 0.7283) is from
+   fine-tune itself; grid search adds marginal polish. Contrast with 2.3:
+   custom CNN needed +0.294 from HP search to be competitive.
+
+2. Stage 1 caching is efficient and honest.
+   Frozen stage 1 is identical across all 6 fine-tune configs (same seed,
+   same data, same config). Cache once per fold, reuse weights. 5× faster
+   than re-running. This is legitimate — no cheating; the cached result
+   would be identical if recomputed.
+
+3. lr is the sensitive axis, unf is the mild axis.
+   lr=3e-5 destroyed (mean 0.67, std 0.09); lr=1e-6 barely adapted
+   (mean 0.72). unf=30 vs unf=50 at lr=1e-5 is +0.008 — small.
+   Sensible defaults: lr=1e-5 (Rule: 1/100 of head lr), unf=30-50.
+
+4. Per-unf seed choice.
+   Using different seeds for unf=30 vs unf=50 avoids identical dropout
+   patterns across the two configs (which would make them appear more
+   similar than they really are). Standard practice; trade-off: can't
+   strict-compare 3.4's unf=30 to 3.3's unf=30 (documented deviation).
+
+5. Selection by mean — trade-off with std.
+   unf=50 lr=1e-5 wins by mean (+0.008) but std is 2× unf=30. Selection
+   rule = mean (spec). If production stability mattered, unf=30 might
+   be the better operational choice. §4 should note both.
+
+6. n_zero_f1 as a signal.
+   High lr configs had n_zero_f1 4-5 (vs 3 for safe lr). n_zero_f1 is a
+   useful secondary metric: fewer classes F1=0 is better. High lr doesn't
+   just reduce macro-F1 numerically — it kills class coverage.
+
+7. Fold 1 highest (0.8016) but fold 3 unchanged (0.6513).
+   Best config (unf=50 lr=1e-5) improved fold 1 (+0.073 over frozen) but
+   fold 3 didn't move. Fold 3 (val clip 4) is the hardest — clip 4 is
+   unlike clips 2+3. Fine-tune helps where features are near-optimal;
+   can't fix fold 3's fundamental domain gap.
+
+8. Why unf=50 > unf=30.
+   Last 50 MobileNetV2 layers = last ~4 inverted residual blocks.
+   Includes more of the "high-level" ImageNet features (which learned
+   object-part detectors — exactly what numeral recognition needs).
+   Unfreezing more lets the head adapt those part detectors.
+
+9. What 3.4 does NOT establish.
+   - Not sealed test (4.3).
+   - Not the final model (3.5 persists).
+   - Not Grad-CAM (3.6).
+   - Not a claim that unf=50 lr=1e-5 is globally optimal — grid was
+     small (6 configs); could try unf=100, lr=2e-5, etc. Diminishing
+     returns — 0.73 is near the ceiling for frozen+fine-tune with 245
+     train crops.
+
+10. Deployment implication.
+    Model size with unf=50 lr=1e-5: same as unf=30 — 8.69 MB (weights
+    don't change). Only training-time complexity differs (50 vs 30 layers
+    backprop). Inference time identical (forward pass = all layers anyway).
+    So unf=50 lr=1e-5 is free at deploy time.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_search_transfer.py                                (new)
+DL\log-devTracker3\log-devtracker3-3.4.txt               (tee)
+DL\log-devTracker3\3.4_transfer_search.json              (new, 9877 B)
+DL\models\best_params_transfer.json                      (new, 303 B)
+
+No data modified. No model persisted (3.5 will save). No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 3.5 (final fit): load best_params_transfer.json → unf=50 lr=1e-5.
+  2-stage: stage 1 frozen + stage 2 unf=50 lr=1e-5.
+  Train on FULL 245 (aug) → 783. Median best_epoch from 3.4 best config
+  folds ([8, 1, 1]) = 1? Or use stage-specific epochs. Careful: best_epoch
+  from ES is per-fold; median across folds for this config = 1 (unf=50
+  lr=1e-5 best_ep=[8,1,1]). But that's the fine-tune stage; stage 1
+  needs its own epoch count from 3.2/3.4-frozen (best_ep=[11,14,7], median 11).
+  Recommended: run stage 1 for 11 epochs (median frozen) → save stage-1
+  weights. Then stage 2 for ~8 epochs (median fine-tune, since [8,1,1]
+  median 1 is odd — fold 1 needed 8, others 1; use median of [8,1,1]=1
+  or 3 as compromise? 1 is too few; 8 (fold 1) might overfit others).
+  → 3.5 walkthrough will decide. Documented.
+  Save DL\models\transfer_model.keras + DL\models\transfer_preproc.json.
+  Reload delta < 1e-6 check. Val (clip 5) diagnostic.
+- 3.6 (Grad-CAM): attention maps on a val crop.
+- 4.1 (model selection): transfer (3.4 CV 0.7283) vs custom CNN (2.3 CV
+  0.6099). Transfer wins on mean AND variance. Predicts transfer wins.
+- 4.3 (sealed test): load transfer_model.keras; evaluate clip 1 (119) ONCE.
+  Compare to ML 0.2607 and SMART 0.50.
+- 5.x deploy: transfer_preproc.json (96 input, rescale inside model).
+================================================================================
+END OF NOTE
+================================================================================
