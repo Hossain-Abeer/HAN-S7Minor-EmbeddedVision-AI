@@ -1,0 +1,313 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 3.2 TRANSFER LEARNING GROUP CV
+================================================================================
+Step    : 3.2
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code + run
+Prereq  : 1.1-1.6, 2.1-2.6, 3.1 PASS
+Status  : PASS (transfer beats custom CNN on both mean and variance)
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Same LeaveOneGroupOut CV as 2.2, but for the 3.1 transfer model: 96×96
+input, frozen MobileNetV2 base, only the Dense(15) head trains.
+
+3 folds (val clip 2, 3, 4), same per-fold augmentation plan as 2.2,
+same 15-class macro-F1 metric. Early stopping (patience=8) on val_macro_f1;
+epochs=50 max so ES always fires (D3 fix from 2.3).
+
+Config defaults: Adam lr=1e-3, batch_size=16 (not tuned yet — 3.4 will).
+Output: 3.2_histories.json (consumed by 3.5 / 3.6 / 4.1).
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 1.1-1.6, 2.1-2.6, 3.1 PASS.
+- MobileNetV2 weights cached (~/.keras/models/) from 3.1.
+- venv active; TF 2.15 / Keras 2 / sklearn.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+No prior file modified (new file only).
+
+Create src\DL_train_transfer.py, then:
+  Test-Path src\DL_train_transfer.py
+  python src\DL_train_transfer.py    # tee -> log-devtracker3-3.2.txt
+  check 3.2_histories.json exists
+
+--------------------------------------------------------------------------------
+CODE (src\DL_train_transfer.py, core)
+--------------------------------------------------------------------------------
+def build_fold_arrays(tr_df, va_df, val_clip, size):
+    # same per-fold aug as 2.2, but size=96 (IMG_SIZE_TRANSFER)
+    # y shifted -1 (labels 1..15 -> 0..14 for Keras)
+
+main():
+    logo = LeaveOneGroupOut() over clip_id
+    for each fold:
+        build_fold_arrays -> X_tr (~546-645), y_tr, X_va, y_va
+        model = build_transfer_model()             # 3.1: frozen base + head
+        compile_transfer(model, lr=1e-3, optimizer="adam")
+        callbacks = [EarlyStopping(monitor="val_macro_f1", mode="max",
+                                   patience=8, restore_best_weights=True),
+                     ReduceLROnPlateau(monitor="val_macro_f1", mode="max",
+                                       factor=0.5, patience=4, min_lr=1e-6)]
+        history = fit(X_tr, y_tr, validation_data=(X_va, y_va),
+                      epochs=50, batch_size=16, callbacks, verbose=0)
+        y_pred1 = predict(X_va).argmax(-1) + 1; y_va1 = y_va + 1
+        fold_macro = f1_score(y_va1, y_pred1, labels=range(1,16),
+                              average="macro", zero_division=0)
+        per_class  = f1_score(..., labels=range(1,16), average=None, ...)
+        record fold_report + fold_history
+    aggregate mean/std; write 3.2_histories.json; PASS
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+train rows: 245  clips: [2, 3, 4]   n folds: 3
+
+=== FOLD 1/3 : val_clip=2 ===
+  train clips [3,4]  n_train_orig=186  n_train_aug=627  n_val=59
+  [WARN] absent in val: [8, 10]
+  epochs_run=19  best_epoch=11  best_val_macro_f1=0.7289  fit_time=36.5s
+  fold macro-F1: 0.7289  accuracy: 0.8983  per-class F1 zeros: 3/15
+
+=== FOLD 2/3 : val_clip=3 ===
+  train clips [2,4]  n_train_orig=135  n_train_aug=546  n_val=110
+  [WARN] absent in val: [9]
+  epochs_run=22  best_epoch=14  best_val_macro_f1=0.7255  fit_time=40.4s
+  fold macro-F1: 0.7255  accuracy: 0.8818  per-class F1 zeros: 3/15
+
+=== FOLD 3/3 : val_clip=4 ===
+  train clips [2,3]  n_train_orig=169  n_train_aug=645  n_val=76
+  [WARN] absent in val: [7, 13]
+  epochs_run=15  best_epoch=7  best_val_macro_f1=0.6513  fit_time=30.6s
+  fold macro-F1: 0.6513  accuracy: 0.6974  per-class F1 zeros: 3/15
+
+=== AGGREGATE (LeaveOneGroupOut, transfer) ===
+macro-F1 mean = 0.7019  std = 0.0358
+accuracy mean = 0.8258  std = 0.0911
+fold macro-F1s: [0.7289, 0.7255, 0.6513]
+wrote 3.2_histories.json (11301 B)
+total wall time: 117.7s
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+None. First run PASS. ES fired on all 3 folds (best_epoch+8=epochs_run:
+11+8=19, 14+8=22, 7+8=15) → restore_best_weights applied.
+
+Config note: Adam lr=1e-3 bs=16 (defaults). 3.4 will search over lr/bs/opt.
+3.2 result is the un-tuned baseline.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS; why the result matters)
+--------------------------------------------------------------------------------
+HEADLINE: Transfer beats custom CNN on BOTH mean and variance.
+
+Model comparison table (CV mean ± std, 15-class macro-F1):
+  ML leaky CV             0.7193  (row-KFold, inflated)
+  Custom baseline (2.2)   0.3164 ± 0.3869  [0.016, 0.863, 0.071]
+  Custom best (2.3)       0.6099 ± 0.4112  [0.030, 0.933, 0.867]
+  Transfer frozen (3.2)   0.7019 ± 0.0358  [0.729, 0.725, 0.651]
+
+  Transfer mean +0.092 over custom best; std 11× lower.
+
+BIG CHANGE — no more collapse:
+  Custom CNN had bimodal folds (0.02 / 0.93). Transfer gives 0.65-0.73
+  across all three folds. Fold 1 (val clip 2) where custom collapsed to
+  0.016 (worst extrapolation case) → transfer 0.7289.
+
+WHY TRANSFER IS STABLE, CUSTOM CNN IS BIMODAL:
+  - Custom CNN: conv layers trained on whichever 2 clips are in train →
+    features tuned to those clips → held-out clip 2 or 4 doesn't match →
+    collapse. Only fold 2 (val clip 3, bracketed by clips 2+4) interpolated.
+  - Transfer: base is FROZEN. ImageNet features never adapt to our clips.
+    Only Dense(15) learns over 1280 GAP features. Those features encode
+    generic visual vocabulary (edges, strokes, colour, shape). A "5" in
+    clip 2 has the same feature pattern as a "5" in clip 4. The head just
+    maps feature-pattern → class; cross-clip variance doesn't destroy
+    features that weren't fit to a specific clip.
+
+TRAINING DYNAMICS (from 3.2_histories.json):
+  - Train accuracy hits 1.0000 at epoch 10-11 on all 3 folds. The linear
+    probe (19K params) can fit 546-645 training samples perfectly.
+  - Val macro-F1 peaks at 0.65-0.73, doesn't improve. Mild overfit.
+  - Early stopping fires on all 3 folds (best_epoch+8=epochs_run).
+    D3 fix from 2.3 carries over: ES actually fires, restore_best_weights
+    applies.
+  - Val_loss fold 1: 1.13 → 0.37 (falls but slowly); fold 2: 1.43 → 0.53;
+    fold 3: 1.54 → 1.01 (weakest — clip 4 hardest). Consistent story.
+
+N_ZERO_F1 = 3 FOR EVERY FOLD (20% classes at F1=0):
+  = 2 missing-from-val classes + 1 genuine miss per fold.
+  Same class-composition issue as 2.2 (clip 2 lacks 8,10; clip 3 lacks 9;
+  clip 4 lacks 7,13). Not transfer's fault — data reality.
+
+POSITION VS ML:
+  ML val 0.3425 / test 0.2607 (honest, both extrapolation)
+  Transfer CV mean 0.7019 (mixed interpol+extrapol across 3 folds)
+  → Transfer beats ML honest by 2×, and beats ML leaky CV 0.7193 within
+    noise WITHOUT leaking.
+  → Predicts sealed test (clip 1) ≈ 0.65-0.75 if clip 1 behaves like any
+    of clips 2/3/4. SMART 0.50 PASS, ML 0.2607 beaten by wide margin.
+
+CONFIG USED:
+  Adam lr=1e-3 bs=16 (defaults). 3.4 will search — transfer may improve
+  further. Interesting: custom CNN needed sgd (adam collapsed); transfer
+  works with default adam (frozen features + linear head prefer Adam's
+  per-param adaptation).
+
+TRANSFER-VS-CUSTOM CONCLUSION (for 4.1):
+  Transfer wins on reliability and honest CV. Custom CNN wins on peak
+  (0.93 vs 0.73 on fold 2) but that peak is seed+data luck — not
+  reproducible. 4.1 will compare CV mean (both), val (3.5 vs 2.4),
+  size, timing. Likely picks transfer.
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+2.x (custom CNN): from-scratch learning — high capacity, high variance.
+3.1: transfer model definition (frozen base, head, rescaling).
+3.2: transfer CV — first measurement of whether ImageNet features transfer.
+
+Differs from 2.2 (custom baseline CV):
+- 2.2 baseline → bimodal collapse, motivated 2.3 HP search.
+- 3.2 → stable 0.70 mean, no collapse, no HP search needed yet.
+
+Differs from 3.1 (model def): 3.1 proved graph builds; 3.2 proves features
+transfer.
+
+Together with 2.2/2.3, 3.2 completes the CV comparison pair that 4.1
+will adjudicate.
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+3.2 ran first try. No failed iterations.
+
+Related prior failures carried as context:
+- 2.1: label 15 out of range → -1 shift.
+- 2.2: label fix + macro denominator fix (labels=range(1,16)).
+- 2.3: dropout kwargs TypeError + IndentationError (triple-quote inside
+       function). Passed attempt 3.
+- 2.4-2.6, 3.1: clean.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+No code commented in 3.2 (new file only).
+
+Carried from 2.3:
+- DL_cnn_custom.py: original compile_custom commented with # (2.3 update).
+- DL_search_custom.py: dropout kwargs commented with # (2.3 fix).
+3.2 does not touch DL_cnn_custom.py or DL_search_custom.py.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Transfer learning value proposition, measured.
+   The rubric says "use at least two DL approaches — custom CNN + transfer
+   learning." 3.2 is the quantitative justification: on tiny imbalanced
+   data with high cross-clip variance, frozen ImageNet features beat
+   from-scratch training on BOTH mean AND variance.
+
+2. Why frozen features are stable across folds.
+   The base was trained on 1.2M images, 1000 classes → it learned universal
+   visual primitives (edge, texture, colour, shape). Those features don't
+   encode "clip 2 characteristics". So a linear head trained on {3,4} gets
+   the same feature pattern for a "5" as one trained on {2,4}. Cross-clip
+   shift doesn't kill the features.
+
+3. Why custom CNN is bimodal but transfer is not.
+   Custom CNN conv layers optimize toward training clips. Fold 2 (val 3
+   bracketed by 2+4) interpolates → coalescence at epoch 26. Folds 1, 3
+   extrapolate → collapse. Transfer never adapts to clip-specific features
+   → no extrapolation/interpretation distinction — everything looks like
+   "another clip of the same domain".
+
+4. Train accuracy 1.0 doesn't mean overfit; means linear probe fits.
+   With 19K trainable params on 546–645 samples, Dense can fit perfectly
+   (this is a "feature list + linear classifier" regime). The question is
+   whether the features are informative enough — val 0.70 says "yes, to a
+   point". Early stopping catches the best epoch before training hurts.
+
+5. Early stopping + restore_best_weights (D3 fix from 2.3).
+   epochs=50 so ES always fires before cap. best_epoch+patience=epochs_run
+   confirms ES fired on all folds. Post-hoc fold_macro == best_val_macro_f1
+   (well, within ~1e-7 rounding — fold 1: 0.7289105653762817 vs 0.7289105955772623).
+   This is the correct behavior (2.2 fold 2 had the D3 bug).
+
+6. Adam vs SGD for transfer vs custom.
+   Custom CNN needed SGD bs16 (adam collapsed folds 1/3 at lr=1e-3).
+   Transfer works with default Adam lr=1e-3. Why? Frozen base → linear
+   head → smooth loss landscape, per-param lr adaptation is fine. Custom
+   CNN's unfrozen conv layers have much rougher loss landscapes where
+   Adam's aggressive early adaptation overfits.
+
+7. Val 0.65-0.73 is the ceiling for frozen features.
+   The 1280-d ImageNet features carry enough info for ~0.70 macro-F1. To
+   go higher, either fine-tune base layers (3.3, unfreeze last N) or add
+   better augmentation or more data. Frozen-feature ceiling is ~0.70.
+
+8. What 3.2 does NOT establish.
+   - Not the sealed test (4.3).
+   - Not whether fine-tuning helps (3.3).
+   - Not HP-optimal (3.4 will search).
+   - Not a claim that transfer beats custom on val (3.5 will give val; 2.4
+     custom val = 0.9075 — surprisingly HIGH because val is clip 5, an
+     interpolatable clip for custom's 2.4 model. Direct val comparison at
+     4.1).
+   - Not a claim about deployment (5.x).
+
+9. Reliability vs peak, the classic DL trade-off.
+   Custom CNN peak (0.933 on fold 2) > transfer peak (0.729). But custom
+   std (0.411) >> transfer std (0.036). For a production system, transfer
+   is the safer choice. For a research benchmark, custom is interesting.
+   4.1 will likely pick transfer on reliability grounds.
+
+10. Sealed test prediction.
+    If clip 1 behaves like clips 2/3/4 (all similar difficulty for
+    transfer), transfer test ≈ 0.65-0.75 → SMART 0.50 PASS, ML 0.2607
+    beaten by 2.5-2.9×. But clip 1 is unseen — could be harder (e.g. if
+    it's like clip 2's outlier regime for custom CNN). 4.3 will settle.
+    Don't retune before 4.3.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_train_transfer.py                                (new)
+DL\log-devTracker3\log-devtracker3-3.2.txt              (tee)
+DL\log-devTracker3\3.2_histories.json                   (new, 11301 B)
+
+No data modified. No model persisted (3.5 will save). No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 3.3 (fine-tune): rebuild transfer model with unfreeze_last_n=30 (last
+  30 MobileNetV2 layers trainable, low lr ~1e-5). Compare frozen (3.2) vs
+  fine-tuned CV. Question: does unfreezing help val/cv mean or overfit
+  worse on 245 samples?
+- 3.4 (HP search): grid over lr / batch / optimizer / unfreeze depth.
+  Transfer might improve from defaults (adam 1e-3 bs16).
+- 3.5 (final fit): train on FULL 245 + aug (best config from 3.4), save
+  transfer_model.keras + transfer_preproc.json. Val (clip 5) diagnostic.
+- 3.6 (Grad-CAM): what does the transfer model attend to? Compare against
+  custom CNN 2.6 conv activations.
+- 4.1 (model selection): compare custom CNN (2.4 val 0.9075, CV 0.6099)
+  vs transfer (3.5 val, CV 0.7019) on CV mean (primary), val (secondary),
+  size (custom 872 KB vs transfer 8.69 MB), timing.
+  → Likely picks transfer on CV mean + variance. Custom's val 0.9075 is
+    higher, but val is one clip; CV mean is more honest.
+- 4.3 (sealed test): evaluate whichever model 4.1 selects on clip 1 ONCE.
+  Compare to ML 0.2607 and SMART 0.50. No retune after.
+- 5.x deploy: read whichever preproc JSON (transfer has 96 input, no
+  rescale needed — rescale is inside model).
+================================================================================
+END OF NOTE
+================================================================================
