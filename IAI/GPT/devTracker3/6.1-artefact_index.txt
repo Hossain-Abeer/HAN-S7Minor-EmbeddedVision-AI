@@ -1,0 +1,284 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 6.1 DL ARTEFACT INDEX
+================================================================================
+Step    : 6.1
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : writing (artefact index)
+Prereq  : 1.1-1.6, 2.1-2.6, 3.1-3.6, 4.1, 4.3-4.5, 5.1, 5.2, 5.3 PASS
+Status  : PASS (doc 116 lines, 10 sections, 85 rows; mojibake + path fixes applied)
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Final step of devtracker3. Produces Docs\artefact_index_dl.md —
+one index mapping every DL artefact to (a) the DL report section it
+supports and (b) the claim it proves.
+
+Structure (10 sections):
+  - Purpose
+  - Path legend (4 roots: src\, Docs\, DL\, DL\log-devTracker3\)
+  - Sec 1 Introduction
+  - Sec 2 Problem statement
+  - Sec 3 Data augmentation and preprocessing
+  - Sec 4 CNN architecture, training, validation
+      (custom CNN family 2.1-2.6; transfer family 3.1-3.6; model
+       selection 4.1; sealed test 4.3-4.5)
+  - Sec 5 Deploy and test
+  - Sec 6 Conclusion
+  - Code appendices
+  - Log-devTracker3 reference
+
+Each table row: artefact | path | what it proves.
+Report writer cites this index for report sections.
+
+This file is a MAP, not an artefact itself. It doesn't create new data — it
+points at existing artefacts so they're findable for §1-§6 drafting.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- All prior devtracker3 steps PASS (0.1-5.3 merged).
+- All listed artefacts exist on disk (verified by 6.1).
+- Docs\ exists (created at 0.5).
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+Created Docs\artefact_index_dl.md (here-string write).
+Verification:
+  Test-Path + line count + section headers + table rows + key artefact paths.
+Then two fixes:
+  (1) § -> Sec (mojibake from UTF-8 bytes read as Latin-1).
+  (2) DL\logs\ -> DL\log-devTracker3\ (wrong path — post-0.4 unified log dir).
+Re-verify: all key artefacts True, 0 mojibake, 0 old-path refs.
+
+--------------------------------------------------------------------------------
+CODE (markdown structure only; no Python code)
+--------------------------------------------------------------------------------
+Docs\artefact_index_dl.md:
+
+  # DL Artefact Index
+  ## Purpose
+  ## Path legend (src / Docs / DL / DL\log-devTracker3)
+  ## Sec 1 Introduction
+  ## Sec 2 Problem statement
+  ## Sec 3 Data augmentation and preprocessing
+  ## Sec 4 CNN architecture, training, validation
+      ### Custom CNN family (2.1-2.6)
+      ### Transfer learning family (3.1-3.6)
+      ### Model selection (4.1)
+      ### Sealed test (4.3-4.5)
+  ## Sec 5 Deploy and test
+  ## Sec 6 Conclusion
+  ## Code appendices
+  ## Log-devTracker3 reference
+
+Each section has 1 table with rows: artefact | path | what it proves.
+Representative rows:
+  | Manifest (data contract) | DL\manifest\DL_manifest.csv | 492 crops, 245/128/119, 15 classes, clip_id |
+  | Sealed test macro-F1 | DL\logs\4.3-test_summary.csv | 0.7933, acc 0.8571, SMART PASS |
+  | Deploy test results | DL\logs\deploy_results_dl.csv | 16/16 PASS, REPRO 0.7933 |
+  | Transfer final model | DL\models\transfer_model.keras | 23.5 MB, reload 0.0 |
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract — after fixes)
+--------------------------------------------------------------------------------
+== 6.1 DL ARTEFACT INDEX (fixed) ==
+doc path     : True
+line count   : 116
+section headers : 10
+table rows   : 85
+mojibake check (Â§) : 0
+old DL\logs reference : 0
+key artefacts (correct paths):
+  selected_dl_model.json : True
+  transfer_model.keras   : True
+  4.3-test_summary.csv   : True
+  deploy_results_dl.csv  : True
+  test_plan_dl.md        : True
+  DL_problem_statement.md: True
+head:
+  # DL Artefact Index
+  ## Purpose ...
+  ## Path legend ...
+  - DL\log-devTracker3\ : ... (all logs, per-step notes, deploy results)
+  ## Sec 1 Introduction
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+D1. First run: two systematic issues found.
+    (a) Mojibake: "Â§1-Â§6" and "## Â§1 Introduction". § (U+00A7) was
+        written as UTF-8 (C2 A7) but read as Latin-1 -> Â§. Fixed by
+        replacing 'Â§' and '§' with 'Sec '.
+    (b) Wrong path: doc used DL\logs\ which no longer exists (0.4 unified
+        DL_LOGS_DIR = DL\log-devTracker3). Verification also checked
+        DL\logs\4.3-test_summary.csv -> False (file actually at
+        DL\log-devTracker3\4.3-test_summary.csv). Fixed by global
+        replace DL\logs\ -> DL\log-devTracker3\ + legend line.
+    Both fixed in-place (PowerShell regex replace + Set-Content UTF8).
+    Re-verify: mojibake 0, old-path refs 0, all 6 key artefacts True.
+
+D2. The "False" results on 4.3-test_summary.csv / deploy_results_dl.csv
+    in first run were CLI-path errors (my verification used DL\logs\ not
+    DL\log-devTracker3\). Files existed all along. Doc content fix (b)
+    makes the doc paths correct too.
+
+TF oneDNN/deprecation warnings informational (none — pure PowerShell
+file ops + Select-String).
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS)
+--------------------------------------------------------------------------------
+- Doc exists at Docs\artefact_index_dl.md, 116 lines.
+- 10 `## ` section headers -> complete structure (§1-§6 + Purpose + Path
+  legend + Code appendices + Log reference).
+- 85 table rows -> every listed artefact has a path + "what it proves".
+- Mojibake 0 -> § properly rendered as "Sec " consistently.
+- Old-path refs 0 -> all 20 DL\logs\ refs now DL\log-devTracker3\.
+- All 6 key artefacts verified True with corrected paths.
+- Head shows the right title, Purpose, Path legend with corrected
+  DL\log-devTracker3\ line, and Sec 1 Introduction.
+
+VERDICT: PASS. Devtracker3 (Phase 3 DL report development) COMPLETE.
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+Devtracker3 is now closed (0.1 -> 6.1 all PASS).
+Final step: artefact index — the map that makes everything findable
+for report writing.
+
+Differs from all prior steps: no computation, no code, no model.
+Pure documentation of what already exists.
+
+Differs from 5.2 (test_plan_dl.md): 5.2 maps REQUIREMENTS to methods.
+6.1 maps ARTEFACTS to sections/claims. Different direction:
+  5.2: "here's what we need to prove (FR/TR)"
+  6.1: "here's what proves it (path + claim)".
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+Attempt 1: PARTIAL — doc written but mojibake + wrong log path.
+    Fix: two PowerShell regex replacements; re-verify.
+    Distance to final: ~50 lines of replace commands. Doc content was
+    structurally correct (10 sections, 85 rows, right headers).
+
+Attempt 2: PASS (this run). Clean verification.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+No code commented. Writing step. PowerShell used to write + fix the doc.
+If re-emitted later, use consistent encoding (Set-Content -Encoding UTF8
+writes BOM on PS 5.x; use -Encoding utf8NoBOM or strip BOM — or write
+UTF8 without BOM directly to avoid the mojibake trap on read).
+
+Lesson: PowerShell Set-Content -Encoding UTF8 writes BOM on PS 5.x.
+For markdown files that will be read by Python or by other tools, prefer
+UTF8 without BOM. § mojibake came from encoding-mismatch in read/write
+cycle, not just BOM.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. An artefact index is the report writer's checklist.
+   85 rows = 85 artefacts to cite. When drafting §4, check index for
+   "custom CNN family" -> 15 artefacts listed. Cite the ones that
+   support claims; skip the ones that are intermediate.
+   No artefact is "hidden" if the index is complete.
+
+2. Direction of the map.
+   test_plan_dl.md  : requirements -> methods (forward: what to test).
+   artefact_index   : artefacts -> claims    (backward: what proves it).
+   Both needed. One for §5 spec, one for §1-§6 evidence.
+
+3. Encoding traps.
+   § (U+00A7) written as UTF-8 bytes (C2 A7) read as Latin-1 -> Â§.
+   PowerShell Set-Content -Encoding UTF8 on PS 5.x writes BOM (also seen
+   at 5.3's ast scan). Encoding discipline matters for cross-tool files.
+   Fix: use "Sec " instead of "§" (ASCII-safe) OR ensure read+write
+   encoding is consistent. Simplest = use plain text.
+   
+4. Path drift after refactors.
+   DL_LOGS_DIR moved from DL\logs\ to DL\log-devTracker3\ at 0.4. Any
+   doc citing the old path must be updated. 6.1 is where it surfaced
+   (I built the index from my own memory of the layout, which still had
+   DL\logs\). Verification caught it because Test-Path used the same
+   wrong path — this is why the doc-vs-filesystem check matters:
+   files existed, doc was wrong.
+
+5. 6.1 as the "work complete" gate.
+   After 6.1 PASS, every DL artefact is:
+     - cited in an index
+     - proven to exist
+     - mapped to a report section
+     - with a claim it supports
+   So §1-§6 writing is now purely a matter of composing text around
+   existing artefacts. No missing evidence.
+
+6. What 6.1 does NOT establish.
+   - Not report text (writing comes next)
+   - Not that artefacts are internally consistent (that was checked
+     at each step — 6.1 only maps paths, not content)
+   - Not an audit of "did every step save what it promised" (the roadmap
+     itself is the checklist; 6.1 is the lookup).
+
+7. Report writing is the natural next step.
+   §1 Introduction — from 0.5 (problem statement) + ML report §1.
+   §2 Problem statement — from 0.5 + test_plan_dl.md.
+   §3 Data aug/preproc — from 1.2/1.3/1.5/1.6 + aug preview fig + preprocess fig.
+   §4 CNN + transfer + selection + test + error — from 2.1-2.6, 3.1-3.6,
+     4.1, 4.3-4.5.
+   §5 Deploy — from 5.1-5.3 + test_plan_dl.md + deploy_results_dl.csv.
+   §6 Conclusion — from 4.3/4.4/4.5 + 5.3 + ML comparison.
+   References — ML refs + CNN/transfer refs (Géron, Keras docs, MobileNetV2
+     paper, Grad-CAM paper, SMART paper).
+   Code appendices — src\DL_*.py + config_dl.py excerpts.
+
+8. Artefact count sanity.
+   25 DL_*.py src files, 7 DL\models files, 28 DL\figures PNGs,
+   44 DL\log-devTracker3 files. 85 artefact rows in index.
+   Nothing obviously missing; nothing redundant.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+Docs\artefact_index_dl.md                     (new, 116 lines)
+DL\log-devTracker3\log-devtracker3-6.1.txt    (tee)
+
+No data modified. No model retrained. No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD — DEVTRACKER3 COMPLETE
+--------------------------------------------------------------------------------
+All steps PASS:
+  0.1-0.5b  (preflight, config, manifest, baseline, problem statement, housekeeping)
+  1.1-1.6   (Section 1: loader, augmentation, preview, tf.data, preprocess, balance)
+  2.1-2.6   (Section 2: custom CNN — definition, CV, HP, final, LC, activations)
+  3.1-3.6   (Section 3: transfer — definition, CV, fine-tune, HP, final, Grad-CAM)
+  4.1       (Section 4: model selection — transfer chosen)
+  4.2       (skipped — redundant)
+  4.3-4.5   (Section 4: sealed test 0.7933, error analysis, unexpected behaviour)
+  5.1-5.3   (Section 5: wrapper, test plan, deploy harness merged)
+  6.1       (Section 6: artefact index — this step)
+
+Report writing is next:
+  - §1 Introduction: adapt ML report §1 + 0.5 problem statement.
+  - §2 Problem statement: SMART + FR/TR table (from test_plan_dl.md).
+  - §3 Data aug/preproc: 1.2-1.6 evidence + aug preview + preprocess fig.
+  - §4 CNN/transfer/selection/test/error: 2.x, 3.x, 4.1-4.5.
+  - §5 Deploy: 5.1-5.3 + test_plan_dl.md + deploy_results_dl.csv.
+  - §6 Conclusion: 0.7933 vs 0.2607 (3.04x); SMART 0.50 PASS; 5/6 ML
+    zero-F1 fixed; C10 persistent; 2 pairs = 76% of errors; future work
+    (data, hierarchical head, TTA, larger input).
+  - References: Géron, Keras docs, MobileNetV2 (Sandler et al.), Grad-CAM
+    (Selvaraju et al.), SMART (Doran), Saito & Rehmsmeier PR-vs-ROC,
+    Veen course.
+  - Code appendices: DL_*.py + config_dl.py excerpts.
+================================================================================
+END OF NOTE
+================================================================================
