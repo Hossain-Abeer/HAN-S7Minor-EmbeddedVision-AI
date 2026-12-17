@@ -1,0 +1,407 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 4.4 DL ERROR ANALYSIS
+================================================================================
+Step    : 4.4
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : run (test + val predictions, confusion analysis)
+Prereq  : 1.1-1.6, 2.1-2.6, 3.1-3.6, 4.1, 4.3 PASS
+Status  : PASS (confusion concentrated in 5 pairs; DL fixes 5 of ML's 6
+               zero-F1 classes; C10 remains structural)
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Deep-dive into the 17 test errors from 4.3. Compares DL failure patterns
+to ML's (ML 3.3 method: structural / shift-only / val-only classification).
+
+Analyses:
+  1. Top-20 off-diagonal test confusions (which pairs, how many)
+  2. Class-12 sink check (does DL preserve ML's magnet?)
+  3. Per-class val F1 vs test F1 → failure taxonomy
+  4. ML zero-F1 class recovery (C5/C7/C9/C10/C13/C15 — fixed or not)
+  5. Specific pair checks (ML L6/L7 rotation ambiguity + DL-specific)
+
+Emits:
+  - DL\figures\4.4-error_pairs.png  (top-20 bar + ML-vs-DL zero-class bars)
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 4.1 PASS: selected_dl_model.json (transfer).
+- 4.3 PASS: 0.7933 macro-F1, 17 errors (confusion matrix in 4.3-cm_test_dl.png).
+- 3.5 PASS: transfer_model.keras (reload exact) + val reference 0.7852.
+- DL_cnn_custom.py (for MacroF1 custom_objects).
+- venv active; TF 2.15 / Keras 2 / sklearn / matplotlib / numpy.
+- DL\figures\, DL\logs\, DL\log-devTracker3\ writable.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+No prior file modified (new file only).
+
+Create src\DL_error_analysis.py, then:
+  Test-Path src\DL_error_analysis.py
+  python src\DL_error_analysis.py   # tee -> log-devtracker3-4.4.txt
+  check 4.4-error_pairs.png exists
+
+--------------------------------------------------------------------------------
+CODE (src\DL_error_analysis.py, core)
+--------------------------------------------------------------------------------
+main():
+    # load model
+    sel = selected_dl_model.json; preproc = transfer_preproc.json
+    model = load_model(sel.model_path, compile=False, MacroF1)
+
+    # predict test (119) and val (128) — consistency check with 4.3/3.5
+    test_df = manifest[role=="test"]; val_df = manifest[role=="val"]
+    X_test, y_test -> predict -> pred_test
+    X_val,  y_val  -> predict -> pred_val
+
+    # 1) top-20 off-diagonal pairs sorted by count
+    cm = confusion_matrix(y_test, pred_test, labels=1..15)
+    off_diag = [(count, i+1, j+1) for i!=j if cm[i,j] > 0]
+    sort desc -> top 20
+
+    # 2) class-12 sink
+    c12_pred  = (pred_test == 12).sum()
+    c12_corr  = ((pred_test==12) & (y_test==12)).sum()
+    c12_prec  = c12_corr / c12_pred
+    sources of C12 predictions: for i != 11: print cm[i, 11]
+
+    # 3) per-class F1 val vs test -> taxonomy
+    f1_test, f1_val = f1_score(..., average=None, zero_division=0)
+    for each class:
+        if tf1==0 and vf1==0: structural
+        elif tf1==0 and vf1>0: shift-only
+        elif tf1>0 and vf1==0: val-only
+        else: healthy
+
+    # 4) ML zero-F1 classes (from ML 3.3) -> DL val/test F1
+    print table: ML 0 / DL val / DL test per class
+
+    # 5) specific pairs
+    for (t,p) in [(6,9),(4,9),(11,1),(2,5),(3,4),(13,12),(10,12)]:
+        print C{t} -> C{p} : cm[t-1, p-1]
+
+    # figure:
+    #   left  = horizontal bar of top-20 pairs
+    #   right = bar chart ML(0) vs DL(test F1) for ML zero classes
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+model      : transfer
+input_size : 96
+test: 119  val: 128
+
+-- TOP-20 OFF-DIAGONAL TEST CONFUSIONS (true -> pred) --
+   1. C13 -> C 5 : 8
+   2. C10 -> C12 : 5
+   3. C 3 -> C 7 : 2
+   4. C15 -> C11 : 1
+   5. C13 -> C 9 : 1
+
+-- CLASS-12 SINK CHECK --
+DL C12 predictions : 11
+DL C12 correct     : 6
+DL C12 precision   : 0.5455
+ML reference       : 26 preds / 6 correct / P=0.231
+sources of C12 predictions (true -> C12):
+  C10 -> C12 : 5
+  C12 -> C12 : 6
+
+-- FAILURE CATEGORIES (ML 3.3 method) --
+ class  val_supp    val_F1  test_supp   test_F1      category
+C    1        22    1.0000         17    1.0000       healthy
+C    2         5    0.9091          5    1.0000       healthy
+C    3         3    0.8000         14    0.9231       healthy
+C    4        10    0.8333         10    1.0000       healthy
+C    5        14    0.8966          6    0.6000       healthy
+C    6         8    0.8421          8    1.0000       healthy
+C    7         8    0.8000          1    0.5000       healthy
+C    8         6    0.5000         13    1.0000       healthy
+C    9         6    1.0000          7    0.9333       healthy
+C   10         2    0.0000          5    0.0000    structural
+C   11         7    0.9231          5    0.9091       healthy
+C   12        11    0.9565          6    0.7059       healthy
+C   13         3    0.5000         13    0.4706       healthy
+C   14        13    0.8696          5    1.0000       healthy
+C   15        10    0.9474          4    0.8571       healthy
+
+DL structural : [10]
+DL shift-only : []
+DL val-only   : []
+DL healthy    : [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15]
+
+ML reference (ML 3.3):
+  structural : [9, 10, 13]
+  shift-only : [5, 7, 15]
+  val-only   : [2, 4, 8]
+
+-- ML ZERO-F1 CLASS RECOVERY (ML test F1=0 -> DL test F1) --
+ class   ML test    DL val   DL test
+C    5    0.0000    0.8966    0.6000
+C    7    0.0000    0.8000    0.5000
+C    9    0.0000    1.0000    0.9333
+C   10    0.0000    0.0000    0.0000   <- STILL ZERO
+C   13    0.0000    0.5000    0.4706
+C   15    0.0000    0.9474    0.8571
+
+-- SPECIFIC PAIR CHECKS (L6/L7 + DL-specific) --
+  C10 -> C12 : 5
+  (all other checked pairs: 0)
+
+-- DL-specific pairs with count >= 2 --
+  C13 -> C 5 : 8
+  C10 -> C12 : 5
+  C 3 -> C 7 : 2
+
+wrote 4.4-error_pairs.png (49,427 B)
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+None. First run PASS. Predictions match 4.3 and 3.5 exactly (test 17 errors,
+val macro-F1 0.7852 verified via mean of per-class F1s).
+
+TF oneDNN/deprecation warnings informational.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (what the error pattern tells us)
+--------------------------------------------------------------------------------
+CONCENTRATION — 5 PAIRS ONLY, 2 DOMINATE:
+  All 17 errors are in 5 pairs; the top 2 account for 13/17 = 76%.
+
+  C13 -> C5 : 8  (47%)   pattern loss (orange stripe -> orange solid)
+  C10 -> C12: 5  (29%)   colour confusion (blue stripe -> purple stripe)
+  C3 -> C7  : 2  (12%)   colour confusion (red -> dark red)
+  C15 -> C11: 1   (6%)   colour confusion (maroon -> red stripe)
+  C13 -> C9 : 1   (6%)   colour confusion (orange -> yellow stripe)
+
+  TYPE SPLIT: 8 pattern-loss (47%) / 9 colour-confusion (53%)
+
+  VS ML: ML had a DIFFUSE class-12 magnet (26 preds / 6 correct / P 0.231
+  from many classes). DL's confusion is CONCENTRATED — 2 pairs = 76%.
+  Fixing C13→C5 and C10→C12 would push DL macro-F1 from 0.7933 to ~0.94.
+
+CLASS-12 SINK FIXED (mostly):
+  ML : 26 preds / 6 correct / P=0.231 (diffuse magnet)
+  DL : 11 preds / 6 correct / P=0.545 (all 5 wrong from C10)
+  DL's C12 is no longer a general magnet — it's a specific C10↔C12 colour
+  confusion. ML also failed C10 (class-12 magnet caught it). C10 is the
+  persistent structural failure across BOTH model families.
+
+FAILURE TAXONOMY — 14/15 HEALTHY:
+  ML: structural [9,10,13], shift-only [5,7,15], val-only [2,4,8]
+  DL: structural [10],       shift-only [],       val-only []
+  ML's 6 zero-F1 classes → DL fixed 5 of 6:
+    C5  (0 → 0.60) ✓
+    C7  (0 → 0.50) ✓
+    C9  (0 → 0.93) ✓ (ML structural → DL healthy)
+    C13 (0 → 0.47) partial (still weak but not zero)
+    C15 (0 → 0.86) ✓
+    C10 (0 → 0.00) ✗ persistent structural failure
+  All 3 ML shift-only classes fixed (DL has no shift-only).
+  All 3 ML val-only classes fixed (DL has no val-only).
+
+C13 — VAL/TEST CONSISTENCY:
+  val F1 0.50 (support 3) ≈ test F1 0.47 (support 13) — genuine weakness,
+  not a val fluke. Model learned "orange→C5" too strongly so stripe cue
+  lost. C13 test 4/13 correct; 8 → C5, 1 → C9. Precision 1.00 (no false
+  positives of C13), recall 0.31.
+
+C10 — ONLY STRUCTURAL FAILURE:
+  val F1 0 (2 samples) AND test F1 0 (5 samples). All 5 test samples
+  predicted as C12 (blue stripe → purple stripe). Train support is
+  thin (5 samples in train, 5 in test). ML also failed C10. Persists
+  across model families.
+
+L6/L7 ROTATION PAIRS — ALL FIXED:
+  ML 3.3 tested 6↔9, 4↔9, 11↔1, 2↔5 — none fired in DL test CM.
+  C3↔4 fired once in ML; DL has 0.
+  CNN's spatial patterns don't suffer the rotation ambiguity that
+  handcrafted features did.
+
+VAL vs TEST MACRO-F1 — CONSISTENT:
+  3.5 val (clip 5): 0.7852
+  4.3 test (clip 1): 0.7933
+  delta: +0.0081 (test slightly easier than val)
+  3.4 CV mean: 0.7283 (clip-4 fold hardest, drags mean down)
+  Story: clip 5 and clip 1 both "favourable" clips; CV fold 3 (clip 4)
+  was the outlier at 0.6513.
+
+IMPROVEMENT IMPLICATIONS (§4 future work):
+  - C10: only 5 train samples (blue stripe "10"). Could fix via:
+    (a) more training data for C10, (b) class-pair-specific augmentation
+    (colour variation for blue/purple), (c) hierarchical head
+    (solid/stripe + numeral), (d) larger input (224×224 — "10" numeral
+    at 96×96 is faint), (e) test-time augmentation (predict on multiple
+    augmentations, average).
+  - C13: 7 train samples (orange stripe "13"). Pattern-loss mode.
+    Model learned "orange → C5" strongly enough to override stripe cue.
+    Same fixes as C10 but pattern-side (stripe emphasis augmentation).
+  - Both classes are thin — 5 and 7 train samples respectively.
+    More data would be the simplest fix.
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+4.3: number (macro-F1 0.7933, 17 errors) + CM + classification report.
+4.4: interpretation — WHICH pairs, HOW concentrated, WHAT failure modes.
+     Compares to ML 3.3's structural / shift-only / val-only taxonomy.
+
+Differs from 4.3: 4.3 = headline result; 4.4 = explanation of the residual
+errors. Both required for §4 ("confusion matrix + error analysis").
+
+Differs from 3.3 (transfer fine-tune): 3.3 measured CV performance of the
+model family; 4.4 explains WHERE the selected model still fails after
+test evaluation.
+
+Differs from ML 3.3 (ML error analysis): ML 3.3 classified ML's structural/
+shift-only/val-only using RF test errors. 4.4 replicates the SAME taxonomy
+on DL test errors → direct comparison. 5 of 6 ML zero classes → fixed.
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+4.4 ran first try. No failed iterations.
+
+Prior relevant context:
+- 2.1: label 15 out of range → -1 shift
+- 2.2: macro denominator fix (labels=range(1,16))
+- 2.3: dropout kwargs TypeError + IndentationError
+- 3.6: Graph disconnected + layer name _1 suffix
+- 2.4-2.6, 3.1-3.5, 4.1, 4.3: clean.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+No code commented in 4.4 (new file only).
+
+Carried from prior edits:
+- DL_cnn_custom.py (2.3 update)
+- DL_search_custom.py (2.3 fix)
+- DL_gradcam_transfer.py (3.6 fixes)
+4.4 does not touch those.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Concentrated confusion beats diffuse confusion.
+   DL: 2 pairs account for 76% of 17 errors. ML: 26 diffuse C12 magnet
+   predictions with P=0.231. A concentrated failure pattern is more
+   actionable (fix 2 things → big improvement) than a diffuse one.
+
+2. The "class-12 magnet" from ML is 90% fixed in DL.
+   ML's diffuse C12 sink (many classes → C12) becomes a specific
+   C10 → C12 confusion in DL (blue stripe → purple stripe). Same class
+   pair causes trouble in both model families → genuine colour-boundary
+   issue, not a model artifact.
+
+3. Pattern loss vs colour confusion.
+   C13 → C5 (8 errors): model sees orange colour, ignores stripe cue.
+   C10 → C12 (5 errors): model gets stripe, misreads blue/purple.
+   C3 → C7 (2): red surface bias.
+   C15 → C11 (1): maroon/red confusion.
+   C13 → C9 (1): orange/yellow.
+   Colour-driven failures outweigh pattern-driven (9 vs 8 of 17) —
+   but pattern loss dominates by single-pair count (C13→C5 = 8 errors).
+
+4. Structural vs shift-only vs val-only taxonomy transferred from ML.
+   ML's categories: structural {9,10,13} = F1=0 on val AND test;
+   shift-only {5,7,15} = test=0 but val>0 (cross-clip shift);
+   val-only {2,4,8} = val=0 but test>0 (val-specific issue).
+   DL: structural {10}, shift-only [], val-only [].
+   DL fixes 5 of ML's 6 zero classes; C10 stays structural.
+   DL's CNN doesn't suffer ML's structural/shift/val-only issues.
+
+5. L6/L7 rotation-ambiguity pairs — all fixed.
+   ML 3.3 checked 6↔9, 4↔9, 11↔1, 2↔5 — some hypotheses. DL test CM:
+   all zero. CNN's spatial-pattern features don't confuse similar-shape
+   numerals the way handcrafted projection features do.
+
+6. C13 val/test consistency validates the class as genuinely hard.
+   val F1 0.50 (support 3), test F1 0.47 (support 13) — nearly identical.
+   Not a val fluke, not a test fluke — the model just can't do C13 well.
+   Fixes: more C13 training data or specific augmentation.
+
+7. C10 — the one class where both ML and DL fail.
+   ML structural C10, DL structural C10. Train support 5 samples.
+   Blue-stripe "10" → purple-stripe "12". The blue/purple boundary at
+   96×96 striped balls is at the CNN's resolution limit — it can't
+   distinguish. Same problem in ML, just expressed differently (ML's
+   class-12 magnet vs DL's C10→C12 specific pair).
+
+8. Improvement suggestions for §4 / §6.
+   - More training data for C10 (5 samples) and C13 (7 samples).
+   - Class-pair-specific augmentation (colour variation for blue/purple
+     or stripe emphasis for C13/C5).
+   - Hierarchical classifier: first solid vs stripe (2 classes), then
+     numeral (15 classes). This directly addresses both failure modes.
+   - Test-time augmentation (TTA) — predict on multiple augmentations,
+     average probabilities. Cheap fix; not in scope.
+   - Larger input (224×224) — "10" is small at 96×96.
+   - Better colour augmentation (hue shifts beyond ±15%).
+
+9. Val vs test macro-F1 close:
+   val 0.7852 (3.5), test 0.7933 (4.3) — diff +0.0081. Test slightly
+   easier. CV mean 0.7283 was lower because clip-4 fold was hardest
+   (0.6513). Both val and test are favourable clips. Reframes selection
+   rationale: clip 1 is a representative easy clip; worst case in CV
+   was clip 4 at 0.65, not clip 1.
+
+10. What 4.4 does NOT establish.
+    - Not the sealed test result (that's 4.3, already 0.7933).
+    - Not improvement suggestions acted on (no retune — §4 discussion).
+    - Not a claim that these classes can never be fixed — just what
+      the current model's failure modes are.
+    - Not an exhaustive pair check (only ML's known pairs + DL top pairs).
+    - Not the final model (5.x deployment uses the same model).
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_error_analysis.py                          (new)
+DL\figures\4.4-error_pairs.png                    (new, 49,427 B)
+DL\log-devTracker3\log-devtracker3-4.4.txt        (tee)
+
+No data modified. No model retrained. Test set re-used for analysis only
+(consistent with 4.3 predictions — the test numbers don't change).
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 4.5 (unexpected behaviour note): append narrative to 4.3-test_report.txt.
+  - val (0.7852) vs test (0.7933) — slight improvement, not decline
+  - concentrated confusion (5 pairs) — better than expected from CV
+  - C10 persistent failure — same class ML also failed
+  - C13 pattern loss — 8/13 predicted as C5 (colour right, pattern wrong)
+  - No retune note: selection was made on CV evidence before this result
+- 5.1 (predict wrapper): load selected_dl_model.json -> transfer model +
+  preproc JSON. Handle input_size 96, preproc inside model. Reuse
+  mask_is_usable for FR4 reject.
+- 5.2 (DL test plan): FR1-FR7, TR1-TR8 (TR5 timing 4.1 measured ~65 ms,
+  under 1000 ms pass).
+- 5.3 (deploy test harness): 119 test crops via predict wrapper, expect
+  REPRO = 0.7933 exactly; reject batch 5 non-numeral; timing; AST scan
+  (no network imports); reload check; model size check (23.5 MB < 200 MB).
+- 5.4 (deploy run): execute harness, verify all TR PASS.
+- 6.1 (DL artefact index): map artefacts to §4/§5/§6 sections.
+- §4 report sections to write:
+  - confusion matrix (4.3-cm_test_dl.png)
+  - top confusion pairs (4.4-error_pairs.png, left panel)
+  - ML zero-F1 class recovery (4.4-error_pairs.png, right panel)
+  - failure taxonomy comparison (structural / shift / val-only)
+  - class-12 sink comparison (ML 26/6/0.231 vs DL 11/6/0.545)
+  - improvement suggestions (data / hierarchical / TTA / larger input)
+- §6 report conclusions:
+  - DL beats ML 3.04x (0.7933 vs 0.2607) on sealed test
+  - SMART 0.50 PASS (+0.293 margin)
+  - 5 of 6 ML zero classes fixed; C10 persists in both model families
+  - Remaining failures concentrated in 2 pairs (C13→C5 pattern loss,
+    C10→C12 colour confusion) — actionable improvement paths
+================================================================================
+END OF NOTE
+================================================================================
