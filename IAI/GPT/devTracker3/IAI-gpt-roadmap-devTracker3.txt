@@ -382,7 +382,7 @@ SECTION 3 - TRANSFER LEARNING (DL report Section 4)
              Reload check delta < 1e-6. Record CV mean/std.
     Save:   ~\dl\logs\3.5_transfer_final.txt
 
-[ ] 3.6  TRANSFER MODEL VISUALIZATION
+[x] 3.6  TRANSFER MODEL VISUALIZATION
     Type: run
     Prereq: 3.5
     Deliver: ~\dl\figures\transfer_gradcam_*.png

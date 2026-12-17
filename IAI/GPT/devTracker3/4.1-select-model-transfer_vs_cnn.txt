@@ -1,0 +1,366 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 4.1 MODEL SELECTION: CUSTOM CNN vs TRANSFER
+================================================================================
+Step    : 4.1
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : decision + run (loads 2 models, times inference, writes selection)
+Prereq  : 1.1-1.6, 2.1-2.6, 3.1-3.6 PASS
+Status  : PASS (transfer selected: CV mean 0.7283 > custom 0.6099 by +0.118)
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Decision step: compare the two trained DL models (custom CNN 2.4, transfer
+3.5) and select one for sealed test (4.3) and deployment (5.x).
+
+Reads:
+  - DL\logs\2.3_custom_search.json     (best custom CNN config + CV results)
+  - DL\logs\3.4_transfer_search.json   (best transfer config + CV results)
+  - DL\models\custom_cnn.keras         (2.4 persisted)
+  - DL\models\transfer_model.keras     (3.5 persisted)
+  - DL\models\custom_cnn_preproc.json  (config + input shape)
+  - DL\models\transfer_preproc.json    (config + input shape)
+
+NEW in 4.1: per-crop inference timing (median + p95, batch=1). Was the
+only missing column — needed for TR5 validation (≤1000 ms/crop) and as a
+potential tie-break if CV means were within 0.01.
+
+Selection rule (roadmap): higher CV mean macro-F1; tie-break smaller size
+/ faster inference.
+
+Writes:
+  - DL\models\selected_dl_model.json   (single source of truth for 4.3/5.x:
+                                         selected name, model_path,
+                                         preproc_path, all metrics, full
+                                         comparison block)
+
+Val recomputation is included as a CORRECTNESS CHECK: running the loaded
+models on val should reproduce 2.4's 0.9075 (custom) and 3.5's 0.7852
+(transfer) to 4 decimals. If not → load or preproc pipeline drifted.
+
+No retraining. No sealed test touched (clip 1).
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 1.1-1.6, 2.1-2.6, 3.1-3.6 PASS.
+- 2.3_custom_search.json, 3.4_transfer_search.json in DL\logs.
+- custom_cnn.keras + custom_cnn_preproc.json (2.4).
+- transfer_model.keras + transfer_preproc.json (3.5).
+- venv active; TF 2.15 / Keras 2 / sklearn / numpy.
+- DL\models\ writable.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+No prior file modified (new file only).
+
+Create src\DL_model_selection.py, then:
+  Test-Path src\DL_model_selection.py
+  Test-Path DL\models\{custom_cnn,transfer_model}.keras
+  Test-Path DL\logs\{2.3_custom_search,3.4_transfer_search}.json
+  python src\DL_model_selection.py   # tee -> log-devtracker3-4.1.txt
+  check DL\models\selected_dl_model.json exists
+
+--------------------------------------------------------------------------------
+CODE (src\DL_model_selection.py, core)
+--------------------------------------------------------------------------------
+def load_models():
+    custom = load_model(custom_cnn.keras,   compile=False,
+                        custom_objects={"MacroF1": MacroF1})
+    transfer = load_model(transfer_model.keras, compile=False,
+                          custom_objects={"MacroF1": MacroF1})
+    return custom, transfer
+
+def time_per_crop(model, X, warmup=3):
+    # warmup predictions (oneDNN warmup, TF tracing)
+    for i in range(warmup): model.predict(X[i:i+1], verbose=0)
+    times = []
+    for i in range(len(X)):
+        t0 = perf_counter()
+        model.predict(X[i:i+1], verbose=0)   # batch=1 -> deployment path
+        times.append((perf_counter()-t0)*1000)
+    return median(times), p95(times)
+
+main():
+    # CV evidence from 2.3 and 3.4 JSONs
+    c_best = 2.3_custom_search.json["best"]; c_cv_mean, c_cv_std = ...
+    t_best = 3.4_transfer_search.json["best"]; t_cv_mean, t_cv_std = ...
+    # sizes from .keras files; input_shape from preproc JSONs
+    # load both models
+    # val arrays at each input size (64 / 96)
+    # val macro-F1 recomputation (correctness check)
+    # inference timing per crop (median, p95)
+    # print comparison table (8 rows)
+    # selection rule:
+    #   if |t_cv_mean - c_cv_mean| > 0.01 -> pick higher
+    #   else -> tie-break smaller size / faster
+    # write selected_dl_model.json:
+    #   selected, reason, model_path, preproc_path,
+    #   cv_mean, cv_std, val_macro_f1, timing, size, input_size,
+    #   comparison block with BOTH models' full metrics + configs
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+CV evidence:
+  custom  : mean=0.6099  std=0.4112  folds=[0.0296, 0.9333, 0.8667]
+  transfer: mean=0.7283  std=0.0614  folds=[0.8016, 0.7319, 0.6513]
+
+custom config  : lr=0.001 bs=16 sgd
+transfer config: unfreeze_last_n=50 lr=1e-5 adam
+custom size    : 0.85 MB
+transfer size  : 23.53 MB
+
+val (clip 5) diagnostic (recomputed):
+  custom  : macro-F1=0.9075  acc=0.9688   <- matches 2.4 exactly
+  transfer: macro-F1=0.7852  acc=0.8828   <- matches 3.5 exactly
+
+per-crop inference timing (batch=1, 128 val crops):
+  custom  : median=52.02 ms  p95=57.04 ms
+  transfer: median=65.10 ms  p95=70.51 ms
+
+COMPARISON TABLE:
+  metric                         custom CNN         transfer
+  CV mean macro-F1                   0.6099           0.7283
+  CV std macro-F1                    0.4112           0.0614
+  val clip5 macro-F1                 0.9075           0.7852
+  val clip5 acc                      0.9688           0.8828
+  model size MB                        0.85            23.53
+  inference median ms                 52.02            65.10
+  inference p95 ms                    57.04            70.51
+  input size                             64               96
+
+SELECTION:
+  rule: higher CV mean; tie-break size/timing
+  custom  CV mean: 0.6099
+  transfer CV mean: 0.7283
+  difference: +0.1184 (> 0.01 -> no tie-break)
+
+SELECTED: transfer
+REASON  : transfer CV mean 0.7283 > custom 0.6099 (+0.1184)
+
+wrote DL\models\selected_dl_model.json (1534 B)
+total wall time: 25.5s
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+None. First run. Val recomputation matches 2.4 / 3.5 exactly (correctness
+check passed).
+
+Note on 4.2 (roadmap "final DL model lock + preproc JSON"):
+  Largely redundant now — 2.4 and 3.5 saved .keras + preproc JSONs,
+  4.1 wrote selected_dl_model.json which references the chosen model +
+  preproc by path. Options: (a) skip 4.2 (selected_dl_model.json IS the
+  lock), (b) do 4.2 as a copy to final_dl_*.keras/json, (c) fold into
+  4.3's load. Recommend (a) — skip 4.2, proceed to 4.3.
+
+TF oneDNN/deprecation warnings informational.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS; what the comparison teaches)
+--------------------------------------------------------------------------------
+TRANSFER SELECTED on CV mean +0.1184 (>0.01 threshold -> no tie-break).
+
+FULL SIGNAL BREAKDOWN (custom wins 3 of 8, transfer wins 2):
+
+  metric             custom   transfer   winner    margin
+  CV mean macro-F1   0.6099   0.7283     transfer  +0.1184
+  CV std macro-F1    0.4112   0.0614     transfer  6.7x lower
+  val clip5 mF1      0.9075   0.7852     custom    +0.1223
+  val clip5 acc      0.9688   0.8828     custom    +0.0860
+  model size MB      0.85     23.53      custom    27.7x smaller
+  inference median   52.02ms  65.10ms    custom    +13ms
+  inference p95      57.04ms  70.51ms    custom    +13ms
+  input size         64       96         custom    smaller input
+
+FINDING 1 — TRANSFER IS ONLY SLIGHTLY SLOWER (65 vs 52 ms).
+  Unexpected: 150 layers at 96x96 vs 10 layers at 64x64 -> expected 5-10x
+  slower. Reality: +25% (13 ms).
+  Cause: per-crop latency is dominated by Keras predict() Python overhead
+  (wrapper + oneDNN warmup + numpy round-trips), not compute. On a single
+  96x96 input, MobileNetV2 forward is ~100-200 MFLOPs (~<5 ms CPU); the
+  50-65 ms is overhead. At batch>1 the compute gap would show up, but
+  deployment (5.1) is per-crop.
+  => For TR5 (<=1000 ms), BOTH models pass with 15x headroom.
+
+FINDING 2 — VAL RECOMPUTATION MATCHES EXACTLY.
+  custom   0.9075 == 2.4's 0.9075
+  transfer 0.7852 == 3.5's 0.7852
+  Verifies: loaded .keras files are 2.4/3.5 models (no drift), input
+  pipeline correct (preproc JSON read correctly: 64 for custom, 96 for
+  transfer), MacroF1 custom object loaded (no metric error).
+
+FINDING 3 — SELECTION IS UNAMBIGUOUS BUT TRADE-OFF IS REAL.
+  CV mean is the honest metric — averages 3 folds (clips 2/3/4 held out
+  once each). Val (clip 5) is ONE observation.
+  Custom's std 0.41 means its val 0.91 is potentially an outlier; typical
+  is 0.61. Transfer's std 0.06 means its 0.79 is representative.
+  If the rule were "higher val" instead, custom would win. Then at 4.3
+  sealed test (clip 1): ~50% chance custom collapses to 0.02-0.08 (its
+  bimodal distribution). Transfer's ~0.06 std means ~0.65-0.80 with much
+  higher confidence. CV mean selection is the safer bet — standard ML
+  practice.
+
+FINDING 4 — SIZE PENALTY OF TRANSFER IS 27x BUT UNDER TR8.
+  23.53 MB vs 0.85 MB. TR8 = 200 MB -> transfer passes with 8.5x headroom.
+  If TR8 were tight (e.g. 1 MB), custom would be the only valid choice.
+  Current spec allows either.
+
+PREDICTION FOR 4.3 SEALED TEST (clip 1, transfer):
+  If clip 1 ~ clip 5 (val pattern)      : ~0.78
+  If clip 1 ~ CV fold 1 (clip 2)         : ~0.80
+  If clip 1 ~ CV fold 3 (clip 4, hardest): ~0.65
+  Range estimate 0.65-0.80 -> clears SMART 0.50, beats ML 0.2607 ~2.8x.
+  Note: custom CNN would have been the riskier pick — potential 0.02-0.08
+  collapse if clip 1 is an extrapolation clip.
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+3.5: final transfer model (val 0.7852, reload exact).
+2.4: final custom CNN model (val 0.9075, reload exact).
+4.1: DECISION — compares the two on 8 metrics, measures inference timing
+     (new), applies rule, writes selected_dl_model.json as source of truth.
+
+Differs from 2.4 / 3.5: those PERSISTED the models; 4.1 PICKS between
+them and records the rationale. Selected model is what 4.3 and 5.x
+actually consume.
+
+Differs from 2.3 / 3.4 (HP searches): those picked the best config for
+EACH model family; 4.1 picks the model family. Decision hierarchy:
+  per-family: 2.3/3.4 HP search → best config per family
+  cross-family: 4.1 → final model choice
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+4.1 ran first try. No failed iterations.
+
+Related prior context:
+- 2.1: label 15 out of range → shift -1
+- 2.2: macro denominator fix (labels=range(1,16))
+- 2.3: dropout kwargs TypeError + IndentationError (triple-quote inside
+       function body) → # per line
+- 3.6: Graph disconnected (nested Functional) + layer name _1 suffix
+- 2.4-2.6, 3.1-3.5: clean.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+No code commented in 4.1 (new file only).
+
+Carried from prior edits:
+- DL_cnn_custom.py: 2.3 update (compile_custom optimizer arg) — old
+  compile_custom commented with #.
+- DL_search_custom.py: 2.3 fix (dropout kwargs removed) — old call
+  commented with #.
+- DL_gradcam_transfer.py: 3.6 two fixes (graph rebuild, layer-by-type).
+4.1 does not touch any of those files.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Selection rule hierarchy is honest.
+   CV mean primary (3-fold average, samples cross-clip from multiple
+   angles). Val secondary (1 observation, could be lucky). Size/timing
+   tie-break only within 0.01 CV mean — never primary.
+
+2. Why val-vs-CV disagreement doesn't flip the decision.
+   Custom wins val by +0.12, transfer wins CV mean by +0.12. If you pick
+   by val you're betting that clip 5 is representative. If you pick by
+   CV mean you average over 3 held-out clips. CV mean std 6.7x lower for
+   transfer means its 0.79 is a representative number; custom's 0.91 is
+   potentially an outlier. Standard ML practice: trust CV over val for
+   model selection.
+
+3. Inference timing surprise — both fast.
+   Per-crop Keras predict() is dominated by wrapper overhead, not compute.
+   Both models <70 ms p95 -> TR5 (<=1000 ms) passes with 15x headroom.
+   Small models (custom 0.85 MB) and big models (transfer 23.5 MB) are
+   within 25% of each other on per-crop latency because compute is
+   dwarfed by Python/oneDNN overhead.
+   Lesson: benchmark the DEPLOYMENT path (batch=1), not theoretical FLOPs.
+
+4. Val recomputation is the load-integrity check.
+   Loading the model + running val after retraining step 2.4/3.5 should
+   reproduce the number to 4 decimals. If it doesn't, something drifted:
+     - wrong preproc (e.g. /255 missing → different activations)
+     - wrong input_size (64 vs 96 → dimension error)
+     - wrong custom_objects (MacroF1 not loaded → metric error)
+   All 3 checks passed (0.9075 and 0.7852 matched exactly).
+
+5. Decision JSON as a contract.
+   selected_dl_model.json holds: selected name, model_path, preproc_path,
+   all metrics, and full comparison block. 4.3 and 5.x read this file
+   instead of hard-coding "transfer". If 4.3 later shows transfer
+   collapsed on clip 1, the report shows the selection was made on CV
+   evidence BEFORE seeing test — that's methodologically clean.
+   (Changing the decision AFTER 4.3 would be retuning → forbidden.)
+
+6. 4.2 is redundant.
+   Roadmap 4.2 "final DL model lock + preproc JSON" was written assuming
+   we'd copy to canonical names. 2.4/3.5/4.1 already produce the needed
+   artefacts: custom_cnn.keras + custom_cnn_preproc.json,
+   transfer_model.keras + transfer_preproc.json, selected_dl_model.json.
+   Skip 4.2 (documented in CARRY-FORWARD).
+
+7. What 4.1 does NOT establish.
+   - Not sealed test (4.3).
+   - Not deployment wrapper (5.1).
+   - Not TR5 verified (4.1 measured timing but 5.4 is the full deploy test).
+   - Not a claim that transfer is "always better" — it's better on the
+     honest metrics for THIS problem. A different problem (e.g.
+     deployment-constrained device) might prefer custom CNN's 0.85 MB.
+
+8. Symmetry with 2.3 / 3.4.
+   2.3 = HP search within custom family (8 configs, lr x bs x opt).
+   3.4 = HP search within transfer family (6 configs, unf x lr).
+   4.1 = selection ACROSS families (1 decision from 2 finalists).
+   Decision hierarchy is: per-family HP → final fit per family →
+   cross-family selection. Each stage uses CV mean as its metric.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_model_selection.py                                (new)
+DL\models\selected_dl_model.json                         (new, 1534 B)
+DL\log-devTracker3\log-devtracker3-4.1.txt               (tee)
+
+No data modified. No model retrained. No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 4.2 SKIPPED as redundant. selected_dl_model.json IS the model lock.
+  If the assessment requires canonical "final_dl_model" naming, do a
+  trivial copy at 5.1 or in the report artefact index. No training.
+- 4.3 (sealed test — THE MOMENT OF TRUTH):
+  - Load selected_dl_model.json -> read model_path, preproc_path.
+  - For transfer: load transfer_model.keras (compile=False, custom_objects
+    {"MacroF1": MacroF1}), read transfer_preproc.json for input_size (96)
+    and preproc ("float32 /255; Rescaling inside model").
+  - Predict 119 clip-1 test crops ONCE. No retune after.
+  - Emit: confusion matrix PNG, classification_report txt, macro-F1,
+    accuracy, min per-class F1, n_zero_f1.
+  - Compare to ML 0.2607 and SMART 0.50.
+  - Write DL\logs\4.3-test_summary.csv + 4.3-classification_report.txt.
+- 4.4 (error analysis): top off-diagonal confusions, class-12 sink check,
+  structural/shift/val-only classification for comparison to ML 3.3.
+  Compare to ML's class-12 magnet and this DL's C3→C7 colour confusion
+  (from 3.6 confident_wrong).
+- 4.5 (unexpected behaviour note): append to 4.3-test_report.txt.
+- 5.1 (predict wrapper): read selected_dl_model.json -> preproc_path ->
+  input_size + preproc mode. For transfer, Rescaling(2,-1) is inside
+  model (no data-side preprocessing beyond /255). For custom, /255 only.
+  Reuse mask_is_usable for FR4 reject.
+- 5.4 deploy tests: re-time on selected model (4.1 already measured
+  ~65 ms median / 70 ms p95 for transfer — TR5 <=1000 ms passes with
+  15x headroom; 5.4 confirms in the deploy harness).
+- TR8 check: transfer 23.53 MB -> under 200 MB with 8.5x headroom.
+================================================================================
+END OF NOTE
+================================================================================
