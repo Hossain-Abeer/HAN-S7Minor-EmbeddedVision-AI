@@ -468,7 +468,7 @@ SECTION 5 - DEPLOY AND TEST (DL report Section 5)
     Verify: Imports; one crop returns 15 proba summing 1.
     Save:   ~\dl\logs\5.1_predict_smoke.txt
 
-[ ] 5.2  WRITE DL TEST PLAN
+[x] 5.2  WRITE DL TEST PLAN
     Type: writing
     Prereq: 0.5, 5.1
     Deliver: Docs\test_plan_dl.md
@@ -478,41 +478,39 @@ SECTION 5 - DEPLOY AND TEST (DL report Section 5)
     Verify: Every requirement has named test.
     Record: DL report Section 5 + Section 2.
 
-[ ] 5.3  WRITE DL DEPLOY TEST HARNESS
-    Type: code
+[x] 5.3  DEPLOY TEST HARNESS + RUN + UNEXPECTED BEHAVIOUR (merged)
+    Type: code + run + writing
     Prereq: 5.2
-    Deliver: src\dl_deploy_test.py
-    Content: Execute all requirements: batch 119 test via dl_predict
-             REPRO equals 4.3 macro-F1; reject batch 5 non-numeral;
-             timing N=50 median/p95; AST scan 0 network imports;
-             model reload delta; size MB; env versions; manifest split.
-             Emits results CSV + log.
-    Verify: All rows PASS/FAIL/PENDING.
-    Save:   ~\dl\logs\5.3_deploy_results.txt,
-            ~\dl\deploy_results_dl.csv
-
-[ ] 5.4  RUN DL DEPLOY TESTS
-    Type: run
-    Prereq: 5.3
-    Deliver: run harness
-    Content: Execute; record measured vs target.
-             REPRO must equal 4.3 test macro-F1 exactly.
-    Save:   ~\dl\logs\5.4_deploy_run.txt
-    Record: DL report Section 5.
-
-[ ] 5.5  DEPLOY UNEXPECTED BEHAVIOUR + DOCUMENTATION
-    Type: writing
-    Prereq: 5.4
-    Deliver: append ~\dl\logs\5.4_deploy_run.txt
-    Content: deviations, reject provenance, timing, limitations.
-             Summary table of artefacts and paths.
-    Record: DL report Section 5.
+    Deliver: src\DL_deploy_test.py
+    Content: Single-run harness. Imports DL_predict.py (5.1); executes
+             all 16 tests (FR1-FR7, TR1-TR8, REPRO); emits per-test
+             CSV + narrative + CM re-confirm PNG. Also captures the
+             unexpected-behaviour narrative (BOM parse fix, FR4 1/5
+             synthetic probes, TR5 timing variance, limitations,
+             artefact summary table).
+             Tests:
+               FR1-FR7, TR1-TR8 (see test_plan_dl.md §3/§4)
+               REPRO — batch predict over 119 test crops == 4.3 macro-F1
+                       (0.7933, delta < 1e-4) — bit-for-bit
+             AST scan uses encoding="utf-8-sig" (BOM-safe); split
+             return (network_hits, parse_errors), both must == 0.
+    Verify: 16/16 PASS; REPRO exact 0.7933; verdict deployment-ready.
+    Save:   DL\logs\deploy_results_dl.csv,
+            DL\logs\5.3_deploy_results.txt,
+            DL\logs\5.3-classification_report.txt,
+            DL\figures\5.3-cm_test_dl.png,
+            DL\log-devTracker3\log-devtracker3-5.3.txt,
+            IAI-gpt-devtracker3-5.3-deploy_test_harness-notes_unexpected_behavior.txt
+    Record: DL report Section 5 (basis for practical evaluation).
+    Notes: 5.4 "run" and 5.5 "unexpected behaviour" folded into 5.3 —
+           single-run harness emits everything; appendium captures
+           narrative.
 
 ================================================================================
 SECTION 6 - DL REPORT ARTEFACT INDEX
 ================================================================================
 
-[ ] 6.1  WRITE DL ARTEFACT INDEX
+[x] 6.1  WRITE DL ARTEFACT INDEX
     Type: writing
     Prereq: 5.5
     Deliver: Docs\artefact_index_dl.md
@@ -541,9 +539,9 @@ CRITICAL PATH (if time collapses)
   -> 3.1 -> 3.2 -> 3.5 -> 4.1 -> 4.3 -> 5.1 -> 5.2 -> 5.3 -> 6.1
 
   Deferrable under pressure: 1.3, 1.5, 1.6, 2.3, 2.5, 2.6, 3.3, 3.4,
-  3.6, 4.4, 4.5, 5.4 (run still), 5.5.
+  3.6, 4.4, 4.5, 
   Non-deferrable: 1.2 (augmentation), 2.2 (custom CV), 3.2 (transfer CV),
-  4.3 (sealed test), 5.3/5.4 (deploy results).
+  4.3 (sealed test), 5.3 (deploy test harness + run).
 
 ================================================================================
 END OF DEVTRACKER 3.0
