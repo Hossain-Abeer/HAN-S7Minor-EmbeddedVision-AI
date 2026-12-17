@@ -1,0 +1,321 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 3.1 TRANSFER LEARNING MODEL DEFINITION
+================================================================================
+Step    : 3.1
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code + run (definition + compile + smoke)
+Prereq  : 1.1-1.6, 2.1-2.6 PASS
+Status  : PASS
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Defines the second DL model: MobileNetV2 (ImageNet pretrained) reused as a
+frozen feature extractor, with a small trainable Dense head (15 classes).
+
+Architecture (6-layer Keras Functional):
+  input_1  (96,96,3) float32 [0,1]
+  → rescaling (2x - 1)         → [-1, 1]   (MobileNetV2's expected range)
+  → MobileNetV2 base frozen    → (3,3,1280)  (150 internal layers hidden)
+  → GlobalAveragePooling2D     → (1280)
+  → Dropout(0.3)                → (1280)
+  → Dense(15, softmax)
+
+Two design choices worth knowing:
+  1. Rescaling INSIDE the model (not in the data pipeline). The pipeline
+     yields [0,1]; MobileNetV2's preprocess_input expects [-1,1] (equivalent
+     to standard preprocess_input on [0,255] data). Baking Rescaling(2,-1)
+     into the graph means deployment (5.1) just resizes + /255 and feeds
+     the model — no mode switching, no double-scaling risk.
+  2. base(x, training=False) during the frozen-base call. Setting
+     base.trainable=False freezes weights (kernel, BN gamma/beta). But BN's
+     moving_mean/moving_variance are non-trainable — they still update
+     during fit() by default. Calling base with training=False forces BN
+     to use ImageNet running stats, preserving pretrained statistics.
+     Standard transfer-learning BN discipline.
+
+No training here (3.2), no fine-tuning (3.3), no HP search (3.4),
+no persist (3.5), no Grad-CAM (3.6). Same pattern as 2.1.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 1.1-1.6, 2.1-2.6 PASS (Sections 1+2 closed).
+- venv active; TF 2.15 / Keras 2.
+- DL_cnn_custom.py present (imports MacroF1 metric).
+- Internet on first run: MobileNetV2 ImageNet weights (~14 MB) download to
+  ~/.keras/models/. Cached after first download; offline runs work.
+- DL\log-devTracker3\ writable.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+No prior file modified (new file only — no comment-out-and-replace).
+
+Create src\DL_transfer_mobilenet.py, then:
+  Test-Path src\DL_transfer_mobilenet.py
+  python src\DL_transfer_mobilenet.py   # tee -> log-devtracker3-3.1.txt
+
+--------------------------------------------------------------------------------
+CODE (src\DL_transfer_mobilenet.py, core)
+--------------------------------------------------------------------------------
+def build_transfer_model(input_shape=(96,96,3), n_classes=15,
+                         dropout=0.3, unfreeze_last_n=0):
+    L = tf.keras.layers
+    inputs = Input(shape=input_shape)
+    x = L.Rescaling(scale=2.0, offset=-1.0)(inputs)       # [0,1] -> [-1,1]
+
+    base = tf.keras.applications.MobileNetV2(
+        weights="imagenet", include_top=False, input_shape=input_shape)
+
+    if unfreeze_last_n == 0:
+        base.trainable = False
+        x = base(x, training=False)     # BN inference mode: preserves stats
+    else:
+        for layer in base.layers[:-unfreeze_last_n]:
+            layer.trainable = False
+        x = base(x)
+
+    x = L.GlobalAveragePooling2D()(x)
+    x = L.Dropout(dropout)(x)
+    outputs = L.Dense(n_classes, activation="softmax")(x)
+    return tf.keras.Model(inputs, outputs, name="transfer_mobilenetv2")
+
+def compile_transfer(model, lr=1e-3, optimizer="adam"):
+    Adam(lr) OR SGD(lr, momentum=0.9) +
+    SparseCategoricalCrossentropy() +
+    [SparseCategoricalAccuracy(name="accuracy"), MacroF1(15)]
+
+__main__:
+  build -> compile(Adam 1e-3) -> summary -> print config
+  base frozen check (ratio 0.00844, 2 trainable weight tensors)
+  Rescaling sanity (0.0, 0.5, 1.0 -> -1.0, 0.0, 1.0 exact)
+  forward-pass shape smoke (2, 96, 96, 3) -> (2, 15) row_sum 1.0000
+  PASS
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+Model: transfer_mobilenetv2
+input_1 (96,96,3)             0
+rescaling (96,96,3)           0
+mobilenetv2_1.00_96 (3,3,1280)  2257984
+global_average_pooling2d (1280) 0
+dropout (1280)                0
+dense (15)                    19215
+Total params: 2,277,199 (8.69 MB)
+Trainable params: 19,215 (75.06 KB)
+Non-trainable params: 2,257,984 (8.61 MB)
+
+total params             : 2277199
+trainable params         : 19215
+non-trainable params     : 2257984
+trainable weight tensors : 2
+optimizer                : Adam (lr=0.001)
+loss                     : SparseCategoricalCrossentropy
+metrics                  : accuracy, macro_f1 (MacroF1)
+
+trainable/total ratio : 0.00844
+OK: base frozen, only Dense(15) head trainable
+
+Rescaling sanity: channel means after rescaling [-1.0, 0.0, 1.0]
+
+forward-pass shape smoke:
+  input  (2, 96, 96, 3) float32 range 0..1
+  output (2, 15) float32 row_sum0=1.0000
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+None. First run. TF oneDNN/deprecation warnings informational.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS; what the numbers mean)
+--------------------------------------------------------------------------------
+1. Layer structure: 6 layers total. MobileNetV2's ~150 internal layers are
+   hidden inside one Functional block (its output is (3,3,1280)). Keras
+   treats the base as one layer in the parent model. Standard.
+
+2. Output (3,3,1280) — MobileNetV2 applies 5 stride-2 blocks:
+   96 -> 48 -> 24 -> 12 -> 6 -> 3 spatial. Then expand conv1x1 to 1280 ch.
+   Frozen features at that spatial resolution; GAP flattens to 1280.
+
+3. Trainable math: 1280 × 15 + 15 = 19,215 ✓ — only Dense is trainable.
+
+4. Trainable/total ratio 0.00844 (0.84%). If base.trainable=False had
+   silently failed, we'd see ~2.28M trainable. Check catches that.
+
+5. Rescaling verified exactly: [-1.0, 0.0, 1.0]. This means the pretrained
+   ImageNet filters receive data in their exact trained range. Without
+   rescaling, filters expecting [-1,1] would see [0,1] → silent feature
+   degradation (classic transfer-learning bug).
+
+6. base(x, training=False): BN uses inference mode → moving_mean/
+   moving_variance from ImageNet stay fixed. Without this, fit() would
+   slowly drift BN statistics on our 245 crops → corrupted pretrained
+   calibration. Standard BN discipline for frozen base.
+
+7. Compare to 2.1 custom CNN:
+     custom: 103,375 params / 102,927 trainable (99.6%) / 64x64
+     transfer: 2,277,199 params / 19,215 trainable (0.84%) / 96x96
+   Transfer has 22x params but 190x LESS trainable — the base is frozen.
+   Much less overfit-prone per trainable parameter, but the base features
+   are ImageNet-domain (natural images) not billiard-crop-domain.
+   3.2 will measure whether the features transfer.
+
+8. Model size 8.69 MB — under TR8 (200 MB) with 23x headroom.
+
+9. Forward pass: (2,96,96,3) -> (2,15), row sum 1.0 — softmax works,
+   model is Keras-ready for fit() and deployment.
+
+10. Keras 2.15 lazy metrics quirk (from 2.1): model.compiled_metrics.metrics
+    is empty until first fit; we printed metrics explicitly (accuracy,
+    macro_f1) rather than querying the container.
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+2.1 custom CNN: 64×64, all layers trainable, 103K params, learns from
+                scratch (783 crops).
+3.1 transfer:  96×96, base frozen (2.26M), head trainable (19K params),
+                borrows ImageNet features.
+
+Differs from 2.1: 2.1 = from-scratch CNN; 3.1 = pretrained feature
+extractor. Together they form the model COMPARISON pair that 4.1 will
+adjudicate ("custom CNN vs transfer learning" rubric requirement).
+
+3.1 is the analogous step to 2.1 in the transfer pipeline:
+  2.1 → 2.2 (CV) → 2.3 (HP search) → 2.4 (final) → 2.5 (LC) → 2.6 (viz)
+  3.1 → 3.2 (CV) → 3.3 (fine-tune) → 3.4 (HP search) → 3.5 (final) → 3.6 (Grad-CAM)
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+None. 3.1 ran first try.
+
+Related failures from prior sections (for context):
+- 2.1: label 15 out of range -> label -1 shift.
+- 2.2: same label fix + macro denominator fix.
+- 2.3: dropout kwargs TypeError + IndentationError (triple-quote inside
+       function body).
+- 2.4-2.6: clean.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+No code commented in 3.1. New file only.
+
+Carried from 2.3 edits (unchanged here):
+- DL_cnn_custom.py: original compile_custom commented with # (2.3 update).
+- DL_search_custom.py: dropout kwargs commented with # (2.3 fix).
+
+3.1 does NOT touch DL_cnn_custom.py; only imports MacroF1 from it.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Transfer learning in one paragraph.
+   ImageNet = 1.2M images, 1000 classes, trained on GPUs for days. The
+   early/mid conv layers learned GENERIC visual features (edges, textures,
+   shapes) that transfer to almost any image task. Fine-tuning those
+   features on 783 crops with 15 classes = "borrow someone else's feature
+   extractor, learn only the classifier." Head trainable, base frozen.
+
+2. Why base frozen at 3.1, not immediately fine-tuned.
+   Standard transfer-learning ladder:
+     Step A (3.1+3.2): frozen base + train head → measures whether the
+                       pretrained features are USABLE at all.
+     Step B (3.3): unfreeze last N base layers, low lr → fine-tunes
+                   pretrained features on our data.
+   If Step A works (CV good), Step B usually improves further. If Step A
+   is bad, Step B might not help. Diagnose stage 1 first.
+
+3. Rescaling inside the model vs preprocess_input on data.
+   Both work; rescaling-in-model is safer:
+     - Pipeline (1.1/1.4) yields [0,1]. No mode switching downstream.
+     - Deployment (5.1) reads custom_cnn_preproc-style JSON, resizes, feeds.
+     - Model handles the /255 → [-1,1] internally.
+   Preprocess_input on the data side would require the deployment wrapper
+   to know mode="transfer" and not double-scale. Rescaling avoids that class
+   of bug entirely.
+
+4. The BN gotcha for frozen base.
+   Setting base.trainable=False does NOT freeze BN moving stats by default.
+   BN has two kinds of params:
+     - gamma, beta: trainable (kernel-like) → frozen by trainable=False
+     - moving_mean, moving_variance: non-trainable → still update in fit()
+   Unless base(x, training=False) is called. Without it: ImageNet-calibrated
+   BN stats drift toward our (smaller, different-domain) data → feature
+   extractor degrades silently. With training=False: BN inference mode
+   throughout → stats stay ImageNet. Standard transfer-learning discipline.
+
+5. Frozen base = 2.26M params that don't train.
+   The "effective capacity" of the model is the frozen base's feature
+   space (1280 features from ImageNet). Trainable = only the linear probe
+   (Dense 15). This is why transfer learning works on tiny datasets —
+   you cannot overfit a linear probe easily (19K params vs 783 samples).
+
+6. Input size 96 vs 64.
+   MobileNetV2 was trained on 224×224 ImageNet images; 96×96 is a common
+   compromise for CPU training (still large enough to preserve numerals).
+   64 would also work but 96 gives the base more spatial detail. Custom
+   CNN used 64 because from-scratch training on small data prefers smaller
+   inputs (fewer params, faster, less overfit).
+
+7. Two models, two purposes.
+   Custom CNN (2.x): highest flexibility, learns from 783 samples, 103K
+                    trainable. Might overfit; might beat transfer if the
+                    domain is unique enough.
+   Transfer (3.x):   uses ImageNet prior, 19K trainable. Less overfit-prone;
+                    might underperform if ImageNet features are irrelevant.
+   Both required by the rubric. 4.1 compares.
+
+8. Model size 8.69 MB is fine but noteworthy.
+   If deployment ever needed TFLite/SBC (deferred, not required), 8.69 MB
+   would need quantisation. In current scope (CPU + .keras) it's fine.
+
+9. Metric MacroF1 reused from 2.1.
+   Same metric object imported. Same 15-class labels (0..14 after -1 shift).
+   Cross-model comparison is apples-to-apples.
+
+10. What 3.1 does NOT establish.
+    - Not whether transfer works (that's 3.2 CV).
+    - Not whether fine-tuning helps (3.3).
+    - Not whether transfer beats custom (4.1).
+    - Not a seal-test claim (clip 1 untouched).
+    - No training happened — the loss/accuracy numbers are meaningless
+      until 3.2 runs.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_transfer_mobilenet.py                          (new)
+DL\log-devTracker3\log-devtracker3-3.1.txt            (tee)
+~/.keras/models/mobilenetv2_*_96_no_top.h5            (weights cache, ~14 MB)
+
+No data modified. No model trained. No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 3.2 (transfer CV training): import build_transfer_model, compile_transfer;
+  LeaveOneGroupOut over train clips (same folds as 2.2); arrays at 96×96
+  via load_image(size=96, mode="standard"); per-fold augmentation (plan
+  on fold counts); EarlyStopping on val_macro_f1; epochs=50 (so ES fires,
+  fixing the D3 issue from 2.2).
+- 3.3 (fine-tune): rebuild model with unfreeze_last_n=30 (or similar),
+  lr 1e-5; compare frozen vs fine-tuned CV.
+- 3.4 (HP search): lr/dense-units/unfreeze-depth grid.
+- 3.5 (final fit): train on full 245, save transfer_model.keras.
+- 3.6 (Grad-CAM): attention maps on a val crop; explain what the
+  ImageNet features learned to look at on numerals.
+- 4.1 (comparison): custom CNN (2.4 val 0.9075, CV 0.6099) vs transfer
+  (3.5) — pick by CV mean, tie-break by size/speed.
+- Deployment (5.1): transfer's preproc JSON will differ (96 input, no
+  rescale needed — rescale is inside model). Deployment wrapper must
+  read its preproc JSON, not assume 64.
+================================================================================
+END OF NOTE
+================================================================================
