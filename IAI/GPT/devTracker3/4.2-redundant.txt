@@ -1,0 +1,240 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 4.2 FINAL DL MODEL LOCK + PREPROC JSON  [SKIPPED]
+================================================================================
+Step    : 4.2
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : decision/audit — NOT EXECUTED, documented as redundant
+Prereq  : 2.4, 3.5, 4.1 PASS
+Status  : SKIPPED (satisfied by 3.5 transfer_preproc.json + 4.1 selected_dl_model.json)
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF — what 4.2 in the roadmap wanted
+--------------------------------------------------------------------------------
+Roadmap 4.2 literal:
+  "FINAL DL MODEL LOCK + PREPROC JSON — Copy selected model to final name;
+   JSON stores input size, preprocessing mode, class order 1..15, model
+   type. Reload check deterministic on 5 rows.
+   Verify: delta < 1e-6. PASS."
+
+Intent: create a canonical "final model" pair with fixed filenames, so
+4.3 (sealed test) and 5.x (deploy) don't have to branch on which model
+4.1 selected. Plus a reload check to catch save/load bugs.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 2.4 PASS: custom_cnn.keras + custom_cnn_preproc.json exist (reload
+  delta 0.000e+00 verified at 2.4).
+- 3.5 PASS: transfer_model.keras + transfer_preproc.json exist (reload
+  delta 0.000e+00 verified at 3.5).
+- 4.1 PASS: selected_dl_model.json exists; names transfer as selected
+  model + points at transfer_model.keras + transfer_preproc.json.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+NONE. No new code, no new file. Skip decision.
+
+--------------------------------------------------------------------------------
+CODE
+--------------------------------------------------------------------------------
+NONE. No script created or modified for 4.2.
+
+--------------------------------------------------------------------------------
+OBSERVED — the artefacts that make 4.2 redundant
+--------------------------------------------------------------------------------
+(These are the "outputs" interpreted below.)
+
+4.1 selected_dl_model.json (1534 B):
+  {
+    "selected": "transfer",
+    "reason": "transfer CV mean 0.7283 > custom 0.6099 (+0.1184)",
+    "model_path": "...\transfer_model.keras",
+    "preproc_path": "...\transfer_preproc.json",
+    "cv_mean_macro_f1": 0.7283,
+    "cv_std_macro_f1": 0.0614,
+    "val_clip5_macro_f1": 0.7852,
+    "inference_median_ms": 65.10,
+    "inference_p95_ms": 70.51,
+    "model_size_mb": 23.53,
+    "input_size": 96,
+    "comparison": { custom: {...8 metrics}, transfer: {...8 metrics} }
+  }
+
+3.5 transfer_preproc.json (646 B):
+  {
+    "model_path": "...\transfer_model.keras",
+    "input_shape": [96, 96, 3],
+    "n_classes": 15,
+    "class_ids": [1..15],
+    "preproc": "float32 /255 standard [0,1]; Rescaling(2,-1) is INSIDE the model",
+    "config": {"unfreeze_last_n": 50, "lr": 1e-05, "optimizer": "adam",
+               "stage": "fine_tune"},
+    "epochs_stage1": 11, "epochs_stage2": 8,
+    "batch_size": 16,
+    "n_train_orig": 245, "n_train_aug": 783
+  }
+
+2.4 custom_cnn_preproc.json (545 B):
+  {
+    "input_shape": [64, 64, 3], "preproc": "float32 /255",
+    "config": {"lr": 0.001, "batch_size": 16, "optimizer": "sgd"},
+    "epochs": 11, "batch_size": 16, "n_train_orig": 245, "n_train_aug": 783
+  }
+
+Reload check evidence (already done twice):
+  - 3.5: reload max|delta| (5 rows) = 0.000e+00
+  - 4.1: val macro-F1 recomputed post-load matched 3.5's value to 4
+         decimals (0.7852 == 0.7852)
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+D1. 4.2 SKIPPED as redundant. Rationale below. No formal step execution.
+    Proceed directly to 4.3.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why the skip is correct)
+--------------------------------------------------------------------------------
+Each 4.2 sub-goal is already satisfied:
+
+  Sub-goal                                   Already satisfied by
+  ------------------------------------------ -----------------------
+  "Copy selected model to final name"        4.1 selected_dl_model.json
+                                             (model_path field -> transfer)
+  "JSON stores input_size, preproc mode,     3.5 transfer_preproc.json
+   class order 1..15, model type"            has ALL of these fields +
+                                             config + epochs + counts
+  "Reload deterministic, delta < 1e-6"       3.5 ran it (0.000e+00) AND
+                                             4.1 re-verified post-load
+                                             (val match to 4 decimals)
+  "Chosen model is unambiguous"              selected_dl_model.json ->
+                                             selected="transfer" +
+                                             reason + model_path +
+                                             preproc_path
+
+What a 4.2 copy would ADD:
+  - final_dl_model.keras (24 MB duplicate)
+  - final_dl_preproc.json (copy)
+What it would COST:
+  - 24 MB disk duplicate
+  - PROVENANCE AMBIGUITY: two copies of the same model on disk, and
+    selected_dl_model.json would need to be updated to point at the new
+    file (or remain pointing at transfer_model.keras while "final"
+    exists — unclear which is authoritative)
+  - RISK: writes a "final" copy AFTER 4.1's selection. Methodologically
+    looks like post-selection manipulation (renaming/re-copying after
+    choosing). Not worth it.
+
+Methodological principle:
+  The model lock IS selected_dl_model.json. It names the winner, points
+  at the actual model file, and holds the reason. Any 4.3 or 5.x step
+  reads this JSON → knows exactly which model + preproc to use. No
+  copy needed. The lock is a JSON reference, not a file rename.
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+4.1: wrote selected_dl_model.json — the actual "lock".
+3.5: wrote transfer_preproc.json — the full preproc metadata.
+2.4: wrote custom_cnn_preproc.json (for completeness even though not
+     selected).
+
+4.2 CONTRIBUTES NOTHING NEW. Its three sub-goals were already achieved.
+This writeup's contribution is DOCUMENTING the skip: recording why the
+step is redundant, so an assessor can see the decision was deliberate,
+not overlooked.
+
+Differs from prior subsections: 4.2 has no artefact of its own — the
+"output" is the skip reasoning. The relevant artefacts are 3.5's and
+4.1's; 4.2 is a no-op.
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+N/A — 4.2 was not attempted (skipped deliberately).
+
+Related: 4.1 already tested the whole pipeline end-to-end (load both
+models, recompute val, time inference) and wrote selected_dl_model.json.
+There was no need for a separate "lock" step.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+NONE. No code was created or edited for 4.2.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. "Final model lock" is a reference, not a copy.
+   A single JSON naming the winner (selected_dl_model.json) is stronger
+   than a copy-based lock because it keeps a clear provenance chain:
+   model_path → the exact file → its preproc JSON. No ambiguity.
+
+2. Re-verifying reload is cheap and worthwhile once.
+   Doing it at 2.4 / 3.5 already proved .keras saves and loads correctly.
+   Re-checking at 4.1 (load → predict val → matches) proved the loaded
+   files are the actual 2.4 / 3.5 models. No need for a third reload
+   check at 4.2.
+
+3. Avoid post-selection copies.
+   Copying selected model to "final_dl_model.keras" AFTER selection
+   looks like a post-decision mutation. If it can be avoided (and it can),
+   avoid it. The reference-based lock preserves the "decided at 4.1 on
+   CV evidence before seeing test" timeline cleanly.
+
+4. Redundancy is a decision, not an error.
+   Skipping a roadmap step is legitimate when the intent is satisfied
+   elsewhere. Document it (this note) so the skip is visible, not silent.
+
+5. What a copy would buy (for the report).
+   If the report wants canonical filenames for the artefact index, that's
+   cosmetic. It can be done at report-writing time: "the selected model is
+   transfer_model.keras" (path quoted verbatim). No need to rename.
+
+6. What 4.2 does NOT establish (skipped):
+   - No new artefact.
+   - No new verification (reload already verified at 3.5, re-verified at
+     4.1 via val matching).
+   - No new selection logic (4.1 decided).
+   - Nothing for 4.3 to consume beyond what 4.1 already provides.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+NONE. No new file, no modified file.
+
+Consumed by 4.3 / 5.x:
+  DL\models\selected_dl_model.json           (4.1) — the lock
+  DL\models\transfer_model.keras             (3.5) — the selected model
+  DL\models\transfer_preproc.json            (3.5) — its metadata
+  DL\models\custom_cnn.keras                 (2.4) — archived (not used)
+  DL\models\custom_cnn_preproc.json          (2.4) — archived
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 4.3 (sealed test — THE MOMENT OF TRUTH):
+  - Read selected_dl_model.json → preproc_path, model_path.
+  - Load transfer_model.keras (compile=False, custom_objects={"MacroF1"}).
+  - Read transfer_preproc.json → input_size=96, preproc="float32 /255;
+    Rescaling(2,-1) inside model".
+  - Predict 119 clip-1 test crops ONCE. No retune after.
+  - Emit: confusion matrix PNG, classification report txt, macro-F1,
+    accuracy, min per-class F1, n_zero_f1.
+  - Compare to ML 0.2607 and SMART 0.50.
+  - Write DL\logs\4.3-test_summary.csv + 4.3-classification_report.txt.
+- 4.4 (error analysis): top confusions, class-12 sink check,
+  structural/shift/val-only classification (compare to ML 3.3).
+- 4.5 (unexpected behaviour): append to 4.3-test_report.txt.
+- 5.1 (predict wrapper): read selected_dl_model.json → preproc JSON →
+  input_size + preproc mode. Both models already annotated; wrapper
+  branch logic is by preproc JSON, not by model name.
+- If the assessment rubric explicitly requires a file literally called
+  "final_dl_model.keras" or similar: do a rename/copy at report-writing
+  time (cosmetic). Do NOT do it here — it would look like post-selection
+  manipulation.
+================================================================================
+END OF NOTE
+================================================================================
