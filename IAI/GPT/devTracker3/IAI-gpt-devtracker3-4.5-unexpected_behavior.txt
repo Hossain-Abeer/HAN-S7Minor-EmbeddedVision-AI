@@ -1,0 +1,394 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 4.5 UNEXPECTED BEHAVIOUR NOTE
+================================================================================
+Step    : 4.5
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : writing (narrative note; no script)
+Prereq  : 4.1, 4.3, 4.4 PASS
+Status  : COMPLETE
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Records deviations, surprises, CV-vs-test gap, augmentation effect vs ML,
+no-retune statement, and limitations for the sealed test result (4.3:
+macro-F1 0.7933). Complements 4.3-test_report.txt (numbers) and 4.4 writeup
+(confusion analysis). Makes §5/§6 reporting self-contained — an assessor
+can read this file plus the 4.3 report without cross-referencing
+intermediate writeups.
+
+No new computation. All numbers from 4.3, 4.4, 3.4, 3.5, 2.3, 2.4.
+No retune. No retrain. No sealed test reuse.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 4.1 PASS: selected_dl_model.json (transfer).
+- 4.3 PASS: sealed test 0.7933, accuracy 0.8571, 17 errors, 1 zero-F1 class.
+- 4.4 PASS: 5 confusion pairs (C13->C5 = 8, C10->C12 = 5, C3->C7 = 2,
+  C15->C11 = 1, C13->C9 = 1); DL structural [10]; 5 of 6 ML zero classes fixed.
+- 3.4 transfer CV 0.7283 ± 0.0614; 3.5 val 0.7852.
+- 2.3 custom CNN CV 0.6099 ± 0.4112; 2.4 val 0.9075.
+- ML reference: test 0.2607, val 0.3425, CV 0.7193 (leaky), structural
+  {9,10,13}, shift-only {5,7,15}, val-only {2,4,8}, class-12 magnet
+  26 preds / 6 correct / P=0.231.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+NONE. No script. Narrative-only note.
+
+--------------------------------------------------------------------------------
+CODE
+--------------------------------------------------------------------------------
+NONE.
+
+--------------------------------------------------------------------------------
+DEVIATIONS / SURPRISES
+--------------------------------------------------------------------------------
+D1. Test 0.7933 > val 0.7852 (+0.0081).
+    Expectation: unseen clip 1 should be slightly harder than diagnostic
+    val clip 5. Reality: both are "favourable" clips; CV fold 3 (clip 4,
+    0.6513) was the true outlier. Test matched val prediction to within
+    0.008 — the 3.5 val was a remarkably accurate forecast.
+
+D2. Confusion is CONCENTRATED, not diffuse.
+    Expectation from ML parallel: DL would inherit an ML-like diffuse
+    class-12 magnet. Reality: 5 pairs only; top-2 (C13->C5 = 8, C10->C12
+    = 5) = 76% of all 17 errors. Fixing those 2 pairs would raise macro-F1
+    to ~0.94.
+
+D3. Class-12 sink 90% fixed.
+    ML: 26 preds / 6 correct / P=0.231 (diffuse).
+    DL: 11 preds / 6 correct / P=0.545; all 5 wrong from C10.
+    DL C12 is no longer a diffuse magnet — it is a specific C10<->C12
+    colour confusion (blue stripe -> purple stripe).
+
+D4. C10 structural failure persists — SAME class ML failed.
+    val F1 = 0 (2 samples), test F1 = 0 (5 samples). All 5 test samples
+    -> C12. Train support 5. Blue/purple boundary at 96x96 striped balls
+    is at the CNN resolution limit. Cross-family hard class: ML's class-12
+    magnet caught it too, just diffusely.
+
+D5. L6/L7 rotation pairs ALL FIXED.
+    ML 3.3 rotation-ambiguity hypotheses (6<->9, 4<->9, 11<->1, 2<->5)
+    and 3<->4 — all zero errors in DL test CM. CNN's spatial patterns
+    don't suffer the rotation ambiguity handcrafted features had.
+
+D6. SMART reversed: FAIL -> PASS.
+    ML 0.2607 (FAIL by -0.239), DL 0.7933 (PASS by +0.293).
+    DL +0.533 absolute over ML (3.04x multiplier, +204% relative).
+
+--------------------------------------------------------------------------------
+CV vs TEST GAP — CLIP RANKING
+--------------------------------------------------------------------------------
+Transfer model per-clip macro-F1 (all clips; CV + val + test):
+
+  clip 2 (CV fold 1) : 0.8016   <- highest
+  clip 1 (test)      : 0.7933   <- sealed test
+  clip 5 (val)       : 0.7852   <- diagnostic val
+  clip 3 (CV fold 2) : 0.7319
+  clip 4 (CV fold 3) : 0.6513   <- lowest
+  CV mean            : 0.7283 (std 0.0614)
+
+Reading:
+  - Clip 4 is the outlier — drags CV mean down by ~0.02.
+  - Clip 1 (test) sits at the top of the range, like clips 2 and 5.
+  - CV mean (0.7283) < test (0.7933) by +0.065 — test beat CV mean
+    prediction. CV mean was the honest selection metric; the sealed test
+    landed at the ceiling of the predicted range (0.65-0.80).
+  - Val (3.5: 0.7852) predicted test (4.3: 0.7933) to +0.008 — the
+    3.5 val diagnostic was the strongest single predictor.
+  - If custom CNN (std 0.4112) had been selected: clip 1 could have
+    landed anywhere from 0.02-0.08 (extrapolation collapse) to 0.93.
+    Transfer's std 0.0614 made test predictable; custom's didn't.
+    The 4.1 selection on CV mean (transfer over custom) is validated.
+
+--------------------------------------------------------------------------------
+AUGMENTATION EFFECT vs ML
+--------------------------------------------------------------------------------
+ML:
+  - No image augmentation applicable (RF trained on 492 tabular features
+    directly; no pixel-level aug exists for that pipeline).
+  - CV 0.7193 (leaky, row-KFold), val 0.3425, test 0.2607.
+  - 6 zero-F1 classes: {5, 7, 9, 10, 13, 15}.
+
+DL:
+  - 3x train augmentation (245 -> 783; imbalance 8.6:1 -> 4.3:1) via
+    augment_image (1.2); rotation +/-10 deg, scale 0.85-1.15, translate
+    8%, brightness +/-15%, contrast 0.85-1.15, noise sigma 3/255; no flips.
+  - CV 0.7283 (honest LOGO over clips 2/3/4), val 0.7852, test 0.7933.
+  - 1 zero-F1 class: {10}.
+
+DIRECT augmentation effect is NOT isolable:
+  - Different feature spaces: ML handcrafted features (23 features, 15
+    retained) vs CNN pixels (96x96x3).
+  - DL-with-aug beat ML-no-aug by 3.04x on test, but this is the COMBINED
+    effect of (a) CNN feature learning from raw pixels and (b) 3x
+    augmentation. Not a clean ablation.
+  - Would need a "custom CNN without augmentation" ablation to isolate;
+    not in scope (detour from the primary DL-vs-ML comparison).
+
+CLASSES WHERE AUGMENTATION LIKELY HELPED (ML zero -> DL positive):
+  C5  (0 -> 0.60): ML shift-only failure -> DL healthy
+  C7  (0 -> 0.50): ML shift-only -> DL healthy (test support 1)
+  C9  (0 -> 0.93): ML structural -> DL healthy
+  C13 (0 -> 0.47): ML structural -> DL partial (pattern loss)
+  C15 (0 -> 0.86): ML shift-only -> DL healthy
+
+CLASSES WHERE AUGMENTATION DID NOT HELP:
+  C10 (0 -> 0.00): ML structural, DL structural. 5 train samples -> 30
+    augmented insufficient for blue-purple separation. Augmentation alone
+    cannot fix a 5-sample class at 96x96 resolution limit.
+
+TAKEAWAY: augmentation is a contributing lever (helps 5 of 6 ML-failed
+classes), but not the only one — CNN's spatial features (which fixed
+L6/L7 rotation pairs and reduced the C12 magnet) contribute independently.
+C10 is at the data+resolution ceiling for both approaches.
+
+--------------------------------------------------------------------------------
+NO-RETUNE STATEMENT
+--------------------------------------------------------------------------------
+Timeline (critical for methodologically honest reporting):
+
+  T1 (2.3/3.4): HP search inside each model family on CV. Custom -> sgd
+                bs16 lr1e-3; transfer -> unf=50 lr=1e-5 adam.
+  T2 (2.4/3.5): final fit of each model family on full 245 train.
+                Val (clip 5) diagnostic: custom 0.9075, transfer 0.7852.
+  T3 (4.1):     MODEL SELECTION — transfer chosen on CV mean 0.7283 vs
+                custom 0.6099 (+0.1184 > 0.01 threshold; no tie-break).
+                Locked in selected_dl_model.json BEFORE 4.3.
+  T4 (4.3):     SEALED TEST — one-shot evaluation on clip 1 (119).
+                Result: 0.7933. This is the FIRST and ONLY test pass.
+  T5 (4.4):     error analysis — read-only post-hoc inspection of 4.3
+                predictions. No model change.
+  T6 (4.5):     this note. No model change.
+
+NO POST-HOC RETUNING of: epochs, lr, unfreeze depth, batch size, optimizer,
+augmentation policy, preprocessing, model selection, or class handling.
+
+Had 4.3 produced <0.50 (SMART fail):
+  Honest writeup would be: "SMART fail; selection was made on CV evidence
+  at 4.1 before seeing test; DL iteration did not reach SMART on sealed
+  test; improvement paths listed."
+  NO fallback retune. NO re-selection of custom CNN. NO "try again with
+  different lr" after seeing test.
+  Test is final.
+
+Methodological significance: the passing result (0.7933, SMART PASS)
+  is meaningful ONLY because no test information leaked backward into
+  training/selection. If we had tuned after seeing 4.3, the 0.7933 would
+  not be an honest estimate of unseen-clip performance.
+
+Val (3.5: 0.7852) predicted test (4.3: 0.7933) within 0.008 — this is
+evidence the selection was sound, not retuning evidence.
+
+--------------------------------------------------------------------------------
+LIMITATIONS
+--------------------------------------------------------------------------------
+1. DATA SIZE
+   Total 492 crops / 245 train / 128 val / 119 test. Thin classes:
+   C10 (5 train, 5 test), C13 (7 train, 13 test). Test support as low
+   as 1 (C7, C15=4, C2/C10/C11/C14=5) means per-class F1 is coarse.
+
+2. INPUT RESOLUTION
+   96x96 chosen as a MobileNetV2 compromise (CPU training, small data).
+   Numeral "10" on striped ball is faint at 96x96. Larger input
+   (224x224) might help C10, but costs inference time and retraining.
+   Not applied.
+
+3. COLOUR-HEAVY WEIGHTING
+   9 of 17 test errors are colour confusions (blue<->purple, red<->dark
+   red, orange<->yellow, maroon<->red). The 3.6 Grad-CAM "confident_wrong"
+   sample (C3->C7, conf 0.968) was also colour-driven. The model weights
+   colour over stripe pattern. Class-pair-specific hue augmentation or a
+   hierarchical head (solid/stripe + numeral) would address this.
+   Not applied.
+
+4. PATTERN LOSS ON C13
+   C13 -> C5 (8 errors): model learned "orange -> C5" strongly enough to
+   override the stripe cue. Colour right, pattern wrong. 4 of 13 correct.
+   Fixable via class-pair augmentation or hierarchical head; not applied.
+
+5. SINGLE SEED (SEED=42)
+   No multi-seed averaging. Transfer CV std is 0.0614 — low enough that
+   variance isn't a concern. Custom CNN std 0.4112 would have been a
+   concern if it had been selected; it wasn't.
+
+6. NO TEST-TIME AUGMENTATION (TTA)
+   Not used. Could give marginal gains (predict on multiple augmented
+   versions of each test crop, average probabilities). Out of scope.
+
+7. TRANSFER BACKBONE CHOICE
+   MobileNetV2 only. Other backbones (EfficientNetB0, ResNet50, ViT)
+   not explored. 3.1 picked MobileNetV2 for size/CPU fit + ImageNet
+   weight availability. Viable alternatives exist but require new
+   pipeline runs.
+
+8. DATASET SPLIT POLICY
+   Group-by-clip split (train clips 2/3/4, val clip 5, test clip 1).
+   Preserves cross-clip generalisation as the challenge. Alternative
+   splits (clip-level stratified, random) would inflate results.
+   Group-by-clip is the honest choice; ML also used it.
+
+9. TRAINING BUDGET
+   Final fits: 2.4 custom = 11 epochs; 3.5 transfer = 11 stage-1 + 8
+   stage-2 epochs. Fixed epoch counts from CV median/max, no early
+   stopping in final fit (no val for ES in final training). Early
+   stopping budget capped at 50 epochs in CV searches. Not exhaustive.
+
+10. NO HIERARCHICAL CLASSIFIER
+    A two-stage classifier (solid vs stripe -> numeral) would address
+    both colour confusion (C10) and pattern loss (C13). Not in scope —
+    requires a different architecture and separate training.
+
+11. NO MULTI-CLASS CONFIDENCE THRESHOLD FOR REJECT
+    The 3.6 Grad-CAM showed softmax is over-confident (conf 0.968 on a
+    wrong class). A probability threshold (e.g. reject if max proba
+    < 0.95) would have flagged some errors as "uncertain" but the model
+    doesn't calibrate. FR4 reject works via mask_is_usable, not proba.
+    Out of scope for 4.5.
+
+12. UNTESTED ON EXTERNAL DATA
+    All numbers are on this dataset. Deployment to other billiard sets,
+    cameras, cloth colours, lighting is not evaluated. Source-data
+    assumptions (fixed viewpoint, single cloth colour) hold only for
+    this recording.
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+4.3: number + artefacts (CM, classification report, summary, narrative).
+4.4: confusion pattern analysis + ML comparison (structural/shift/val).
+4.5: THIS note — narrative interpretation layer above the numbers:
+     surprises, CV/test gap, augmentation vs ML effect, no-retune
+     statement, limitations.
+
+Differs from 4.3: 4.3 is the measured result; 4.5 is the "what does this
+mean for the reader" summary.
+Differs from 4.4: 4.4 is quantitative confusion analysis; 4.5 is broader
+(deviation/limitation narrative, not confined to confusion pairs).
+Makes §5/§6 self-contained — an assessor reading this file + 4.3 report
+does not need to cross-reference earlier writeups.
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+N/A — 4.5 is a writing note, first attempt.
+
+Related context (if helpful):
+- 2.3 custom CNN HP search: found sgd bs16 (adam collapsed folds 1/3).
+- 3.4 transfer HP search: found unf=50 lr=1e-5 (1e-5 is the sweet spot).
+- 4.1 model selection: transfer picked on CV mean (honest); val discrepancy
+  (custom val 0.9075 > transfer 0.7852) was documented as a trade-off but
+  did not override CV-mean selection.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+NONE. No code modified.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Expected vs actual gap tells you what you learned.
+   Expected test slightly worse than val; got +0.008 improvement. Expected
+   diffuse confusion; got concentrated 2-pair. Expected ML-like sink;
+   got specific pair. Each surprise is a finding worth reporting.
+
+2. "No retune" is a methodology statement, not a detail.
+   Without it, the 0.7933 is not a valid estimate of unseen-clip
+   performance. Selection at 4.1 on CV evidence BEFORE seeing test — the
+   timeline matters. Any post-hoc tuning would invalidate the whole
+   methodology. This is why the roadmap insists on "no retune after 4.3".
+
+3. Val predicted test. CV mean under-predicted. Why?
+   Val (clip 5) is unseen during training, one favourable clip → matched
+   test (clip 1, also favourable). CV mean averages across 3 folds
+   including the hardest (clip 4, 0.6513) → under-predicted the favourable
+   clips. This is normal: CV is a conservative estimate; test/val on
+   favourable clips can beat it.
+
+4. Isolating augmentation is hard in end-to-end pipelines.
+   ML (no aug) → DL (aug + CNN) is a bundle. Augmentation's specific
+   contribution can't be separated from CNN's spatial feature learning
+   without an ablation. 4.5 documents the ambiguity rather than
+   over-claiming.
+
+5. Per-class F1 tells you more than macro-F1 alone.
+   Macro-F1 0.7933 hides: C10=0.00 (structural failure), C13=0.47
+   (weak), C5=0.60 (colour confusion), and 8 classes at 1.00 (perfect).
+   The report should show both macro-F1 AND per-class F1 side by side.
+   This note + 4.3 classification report does that.
+
+6. Limitations belong in the report, not buried.
+   12 limitations listed. Not all need §6 mention — but the report
+   shows the author thought about what the number does NOT mean.
+   Thin classes, resolution, colour weighting, single seed — these are
+   the report's honest boundary conditions.
+
+7. C10 persists across model families — informative.
+   RF (ML) and MobileNetV2 (DL) both fail C10 (5 train samples).
+   When two very different model families fail the same class, the limit
+   is data-side not model-side. The fix is more C10 training data or
+   hierarchical head, not a better backbone.
+
+8. Grad-CAM validation at test time.
+   3.6 Grad-CAM (val) showed colour-heavy attention on a wrong C3->C7
+   sample (conf 0.968). 4.3 test has 2 more C3->C7 errors. The failure
+   mode found on val repeats on test — Grad-CAM's finding was predictive,
+   not cherry-picked. §4 can cite this as method validation.
+
+9. Concentration of errors is actionable.
+   ML: 6 zero-F1 classes, diffuse C12 magnet. Hard to fix.
+   DL: 2 pairs cause 76% of errors. Fix 2 pairs → macro-F1 ~0.94.
+   The report should highlight this — "one more augmentation or
+   hierarchical head away from 0.9+".
+
+10. What 4.5 does NOT establish.
+    - Not a new sealed test (4.3 is the only test)
+    - Not model changes (no retune)
+    - Not ablation results (no augmentation-only or model-only study)
+    - Not external validation (same data)
+    - Not improvement actions (suggestions only, not executed)
+
+--------------------------------------------------------------------------------
+ARTEFACTS
+--------------------------------------------------------------------------------
+This file: IAI-gpt-devtracker3-4.5-unexpected_behavior.txt
+
+No new code, no new model, no new figures. Pure narrative.
+
+Referenced by:
+  §5 test plan (deployment — cites limitation 6 no TTA, 11 confidence)
+  §6 conclusion (cites D6 SMART reversal, D4 C10 persistence, CV/test gap)
+  §4 discussion (cites D2 concentration, D5 L6/L7 fix)
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 5.1 (DL predict wrapper): load selected_dl_model.json -> transfer model +
+  preproc JSON. Handle input_size 96, preproc inside model (Rescaling(2,-1)).
+  Reuse mask_is_usable for FR4 reject. Layer name gotchas (rescaling_1 etc) —
+  lookup by type (3.6 lesson).
+- 5.2 (DL test plan): FR1-FR7, TR1-TR8. Timing TR5 measured at 4.1
+  (median 65.10 ms, p95 70.51 ms, both << 1000 ms). Size TR8 23.53 MB
+  << 200 MB. AST scan TR6 0 network imports.
+- 5.3 (deploy test harness): 119 test crops via predict wrapper, expect
+  REPRO = 0.7933 exactly; reject 5 non-numeral probes; timing; AST;
+  reload; size; env.
+- 5.4 (deploy run): verify all TRs PASS.
+- 5.5 (deploy unexpected behaviour): append to deploy log.
+- 6.1 (DL artefact index): map all DL artefacts to §4/§5/§6 sections.
+- §4 report discussion: cite 4.3-test_summary.csv (0.7933 macro-F1),
+  4.3-cm_test_dl.png (confusion matrix), 4.3-classification_report.txt
+  (per-class), 4.4-error_pairs.png (top-20 + ML recovery), 4.5 note
+  (CV/test gap + augmentation discussion + no-retune).
+- §6 conclusion: SMART PASS (0.7933 vs ML 0.2607, 3.04x); 5 of 6 ML
+  zero-F1 classes fixed; C10 persistent structural failure across both
+  families; 2 pairs = 76% of errors; future-work list (data, hierarchical
+  head, TTA, larger input).
+================================================================================
+END OF NOTE
+================================================================================
