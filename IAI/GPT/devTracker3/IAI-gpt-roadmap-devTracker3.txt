@@ -330,7 +330,7 @@ SECTION 2 - CUSTOM CNN: DESIGN, TRAINING, CV (DL report Section 4)
 SECTION 3 - TRANSFER LEARNING (DL report Section 4)
 ================================================================================
 
-[ ] 3.1  DEFINE TRANSFER MODEL
+[x] 3.1  DEFINE TRANSFER MODEL
     Type: code
     Prereq: 1.4
     Deliver: src\transfer_model.py
@@ -344,7 +344,7 @@ SECTION 3 - TRANSFER LEARNING (DL report Section 4)
     Verify: base frozen; trainable params only top.
     Save:   ~\dl\logs\3.1_transfer_summary.txt
 
-[ ] 3.2  TRANSFER GROUP CV TRAINING
+[x] 3.2  TRANSFER GROUP CV TRAINING
     Type: run
     Prereq: 3.1
     Deliver: src\train_transfer.py
@@ -354,7 +354,7 @@ SECTION 3 - TRANSFER LEARNING (DL report Section 4)
     Verify: 3 fold reports; mean/std macro-F1.
     Save:   ~\dl\logs\3.2_transfer_cv.txt
 
-[ ] 3.3  TRANSFER FINE-TUNE STAGE
+[x] 3.3  TRANSFER FINE-TUNE STAGE
     Type: run
     Prereq: 3.2
     Deliver: ~\dl\logs\3.3_transfer_finetune.txt
@@ -364,7 +364,7 @@ SECTION 3 - TRANSFER LEARNING (DL report Section 4)
              Choose fine-tune depth by CV.
     Verify: table frozen vs fine-tuned.
 
-[ ] 3.4  TRANSFER HYPERPARAMETER SEARCH
+[x] 3.4  TRANSFER HYPERPARAMETER SEARCH
     Type: run
     Prereq: 3.3
     Deliver: ~\dl\models\best_params_transfer.json
@@ -373,7 +373,7 @@ SECTION 3 - TRANSFER LEARNING (DL report Section 4)
              Group CV; record best.
     Save:   ~\dl\logs\3.4_transfer_search.txt
 
-[ ] 3.5  FINAL TRANSFER MODEL FIT + PERSIST
+[x] 3.5  FINAL TRANSFER MODEL FIT + PERSIST
     Type: code + run
     Prereq: 3.4
     Deliver: src\finalize_transfer.py
