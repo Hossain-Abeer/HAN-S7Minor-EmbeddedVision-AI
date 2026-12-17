@@ -1,0 +1,385 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 4.3 SEALED TEST EVALUATION
+================================================================================
+Step    : 4.3
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : run (one-shot sealed test, no retune)
+Prereq  : 1.1-1.6, 2.1-2.6, 3.1-3.6, 4.1 PASS (4.2 skipped as redundant)
+Status  : PASS — 0.7933 macro-F1, SMART 0.50 PASS, ML 0.2607 beaten 3.04x
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+THE MOMENT OF TRUTH. Single one-shot evaluation of the 4.1-selected transfer
+model on clip 1 (119 crops, never touched in any prior step). No retune after.
+
+What "sealed" means here:
+  - Clip 1 was never used in training (clips 2/3/4), model selection (4.1
+    on CV over clips 2/3/4), HP search (2.3/3.4 on CV), or val (3.5 on
+    clip 5). 119 crops are the first time the model sees clip 1.
+  - ML's sealed test result was 0.2607 on this same clip 1 — direct
+    comparison.
+  - No retune after this line. If the number is bad, that is the honest
+    answer. Selection was decided at 4.1 on CV evidence BEFORE this step.
+
+Reads:
+  - DL\models\selected_dl_model.json  -> selected=transfer, paths
+  - DL\models\transfer_model.keras    -> loaded (compile=False, MacroF1)
+  - DL\models\transfer_preproc.json   -> input_size=96, preproc mode
+  - DL\manifest\DL_manifest.csv       -> role=="test" rows (119, clip 1)
+
+Emits:
+  - DL\figures\4.3-cm_test_dl.png            (15x15 confusion matrix)
+  - DL\logs\4.3-classification_report.txt    (per-class P/R/F1/support)
+  - DL\logs\4.3-test_summary.csv             (metrics + comparison)
+  - DL\logs\4.3-test_report.txt              (narrative report)
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 4.1 PASS: selected_dl_model.json names transfer.
+- 3.5 PASS: transfer_model.keras + transfer_preproc.json present.
+- DL_cnn_custom.py (imports MacroF1 for load_model custom_objects).
+- venv active; TF 2.15 / Keras 2 / sklearn / matplotlib / pandas / numpy.
+- DL\figures\, DL\logs\, DL\log-devTracker3\ writable.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+No prior file modified (new file only).
+
+Create src\DL_evaluate_test.py, then:
+  Test-Path src\DL_evaluate_test.py
+  Test-Path DL\models\selected_dl_model.json
+  Test-Path DL\models\transfer_model.keras
+  python src\DL_evaluate_test.py   # tee -> log-devtracker3-4.3.txt
+  check 4 artefacts exist
+
+--------------------------------------------------------------------------------
+CODE (src\DL_evaluate_test.py, core)
+--------------------------------------------------------------------------------
+main():
+    sel = json.loads(selected_dl_model.json)     # -> model_path, preproc_path
+    preproc = json.loads(sel["preproc_path"])    # -> input_size=96
+    model = load_model(sel["model_path"], compile=False,
+                       custom_objects={"MacroF1": MacroF1})
+
+    test_df = manifest[role=="test"]              # 119, clip 1
+    X_test  = stack([load_image(p, input_size) for p in test_df.rel_path])
+    y_test  = test_df["label"].to_numpy()         # 1..15
+
+    proba = model.predict(X_test, verbose=0)      # ONE SHOT
+    y_pred = argmax(proba) + 1
+
+    acc      = accuracy_score(y_test, y_pred)
+    macro_f1 = f1_score(y_test, y_pred, labels=range(1,16), average="macro",
+                        zero_division=0)
+    per_class = f1_score(y_test, y_pred, labels=range(1,16),
+                         average=None, zero_division=0)
+    n_zero    = count(per_class == 0)
+    min_cls   = per_class.min()
+
+    print comparison: ML 0.2607, DL = macro_f1, delta, SMART 0.50 PASS/FAIL
+
+    confusion_matrix(y_test, y_pred, labels=1..15) -> imshow -> save PNG
+
+    classification_report(labels=1..15, zero_division=0) -> save txt
+
+    summary CSV: model, n_test, macro_f1, acc, min_class_f1, n_zero,
+                 ml_baseline, delta, smart_target, smart_pass
+
+    narrative report txt: metrics, comparison, per-class F1, no-retune note
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+selected model : transfer
+model_path     : D:\...\transfer_model.keras
+input_size     : 96
+preproc        : float32 /255 standard [0,1]; Rescaling(2,-1) INSIDE model
+
+test crops     : 119  (clip_ids: [1])
+X_test shape   : (119, 96, 96, 3)
+
+=== METRICS ===
+macro-F1 (15 class)   : 0.7933
+accuracy              : 0.8571
+n_zero_f1 classes     : 1/15
+min per-class F1      : 0.0000
+
+=== COMPARISON ===
+ML sealed test (0.2607) : 0.2607
+DL sealed test          : 0.7933
+DL - ML                 : +0.5326
+SMART target            : 0.5000
+SMART verdict           : PASS
+
+Per-class F1 (classification report):
+  C 1: 1.00  C 2: 1.00  C 3: 0.92  C 4: 1.00  C 5: 0.60
+  C 6: 1.00  C 7: 0.50  C 8: 1.00  C 9: 0.93  C10: 0.00
+  C11: 0.91  C12: 0.71  C13: 0.47  C14: 1.00  C15: 0.86
+
+wrote 4.3-cm_test_dl.png (image)
+wrote 4.3-classification_report.txt
+wrote 4.3-test_summary.csv
+wrote 4.3-test_report.txt
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+None. First run PASS. One-shot evaluation exactly as specified.
+No retuning. No model modification. No test set reuse.
+
+Note: 4.2 was skipped as redundant (writeup 4.2 records why) — 4.3 reads
+selected_dl_model.json directly, which IS the model lock.
+
+TF oneDNN/deprecation warnings informational.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (the DL report's headline result)
+--------------------------------------------------------------------------------
+HEADLINE:
+  DL sealed test: macro-F1 = 0.7933, accuracy = 0.8571
+  ML sealed test: macro-F1 = 0.2607, accuracy = 0.3025
+  Improvement: +0.5326 absolute (3.04x multiplier), +204% relative
+  SMART target 0.50: PASS with +0.293 margin
+  n_zero_f1: 1 (C10) vs ML's 6 (C5/C7/C9/C10/C13/C15) — 5 fixed
+
+PREDICTION vs ACTUAL:
+  Predicted range from 3.4 CV (0.7283) + 3.5 val (0.7852): 0.65-0.80
+  Actual: 0.7933 — top of the predicted range.
+  Confirms: honest LOGO CV + clean pre-test selection = accurate forecast
+  of an unseen clip. Clip 1 behaves like clip 5 (easy) and like the
+  favourable CV folds, not like clip 4's collapsed fold.
+
+PER-CLASS BREAKDOWN (DL F1 vs ML):
+  Class   DL     ML    Note
+  C1    1.00   nz    perfect (17 samples)
+  C2    1.00   —     perfect (5)
+  C3    0.92   —     2/14 errors -> C7 (red solid -> dark-red solid)
+  C4    1.00   —     perfect (10)
+  C5    0.60   0     +0.60; recall 1.00 (all 6 correct), precision 0.43
+                     (8 false positives from C13 — orange stripe -> orange)
+  C6    1.00   —     perfect (8)
+  C7    0.50   0     +0.50; support 1 in test — one sample, correct.
+                     (Only class with 1 sample — F1 is binary-ish)
+  C8    1.00   —     perfect (13)
+  C9    0.93   0     +0.93; ML structural failure FIXED. 7/7 recall,
+                     1 false positive from C13 (orange -> yellow stripe)
+  C10   0.00   0     THE ONE REMAINING ZERO. All 5 C10 samples predicted
+                     as C12 (blue stripe -> purple stripe). Persistent hard
+                     class — ML also failed C10 (class-12 sink caught it).
+  C11   0.91   —     5/5 recall, 1 false positive from C15 (maroon -> red)
+  C12   0.71   sink  6/6 recall, precision 0.55 (5 false positives = ALL
+                     from C10). ML had 26 predictions of C12, 6 correct
+                     (precision 0.23). DL's C12 is no longer a diffuse
+                     sink — it's a specific C10->C12 pair confusion.
+  C13   0.47   0     +0.47; 4/13 correct, 8 -> C5 (orange stripe -> orange
+                     solid), 1 -> C9 (orange -> yellow stripe). Precision
+                     1.00 (no false positives of C13) but recall 0.31.
+                     Pattern lost: model learns "orange -> C5" so strongly
+                     it overrides the stripe cue.
+  C14   1.00   —     perfect (5)
+  C15   0.86   0     +0.86; 3/4 correct, 1 -> C11 (maroon -> red stripe)
+
+CONFUSION PATTERN — COLOUR-DRIVEN (confirms 3.6 Grad-CAM):
+  17 total errors, classified:
+    C13 -> C5   : 8  pattern lost (orange colour right, stripe wrong)
+    C10 -> C12  : 5  colour confused (stripe right, blue -> purple)
+    C3  -> C7   : 2  colour confused (red solid -> dark-red solid)
+    C13 -> C9   : 1  colour confused (orange -> yellow stripe)
+    C15 -> C11  : 1  colour confused (maroon -> red stripe)
+  Colour-driven: 9/17 (53%), pattern-driven: 8/17 (47%).
+
+  3.6 Grad-CAM "confident_wrong" sample was C3 -> C7 (conf 0.968) —
+  colour-driven red surface attention. 4.3 confirms this class pair (2
+  samples in test). The model weights colour heavily; pattern secondary.
+
+METRIC MATH CHECK:
+  macro-F1 = (1.00+1.00+0.92+1.00+0.60+1.00+0.50+1.00+0.93+0.00+0.91+
+              0.71+0.47+1.00+0.86) / 15 = 11.90 / 15 = 0.7933 ✓
+  accuracy = (119 - 17) / 119 = 0.8571 ✓
+
+CLASS-12 SINK COMPARISON (ML vs DL):
+  ML: 26 predictions of C12, 6 correct (precision 0.231) — diffuse sink
+  DL: 11 predictions of C12, 6 correct (precision 0.545) — C10->C12 driven
+  DL's C12 is no longer a general magnet — it's one specific class-pair
+  confusion. The other ML zero-F1 classes were fixed elsewhere.
+
+SELECTION VALIDATION (4.1 was right on CV evidence):
+  Transfer's 0.7933 sits in its predicted low-variance range (CV std 0.0614
+  meant predictable ~0.73±0.06; actual 0.79 is favourable).
+  If custom CNN had been selected (CV std 0.4112), clip 1 could have
+  landed anywhere from 0.02-0.08 (extrapolation collapse) to 0.93. The
+  CV-mean selection chose the reliable model — the reliable model
+  delivered.
+
+WHAT THIS DOES NOT ESTABLISH:
+  - Not error analysis classification (4.4)
+  - Not deployment wrapper (5.x)
+  - Not that custom CNN would have failed on clip 1 — we don't know
+    (only transfer was evaluated on test, per 4.1 selection)
+  - Not the final SMART verdict — SMART was 0.50, met. The "beat ML 0.2607"
+    was also met. Both objectives achieved on sealed test.
+
+VERDICT: PASS. DL transfer beats ML classical 3.04x on sealed test,
+clears SMART 0.50 floor by 0.29, fixes 5 of 6 ML zero-F1 classes.
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+3.5: persisted the transfer model + val diagnostic 0.7852 (clip 5)
+3.6: Grad-CAM on val samples; confident_wrong C3->C7 colour-driven
+4.1: selected transfer over custom CNN on CV mean + std
+4.3: ONE-SHOT sealed test on clip 1 → 0.7933 macro-F1 (SMART PASS, ML 3.04x)
+
+Differs from 3.5 (val diagnostic): 3.5 evaluated on val clip 5 (seen by
+neither training nor selection, but only diagnostic). 4.3 evaluates on
+test clip 1 (never touched in any prior step, sealed). 4.3 is the number
+that goes in the abstract.
+
+Differs from 4.1 (model selection): 4.1 compared CV evidence — that's a
+prior-decision. 4.3 is the AFTER-DECISION result. Confirms the selection
+was correct without letting test information leak backwards.
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+4.3 ran first try. No failed iterations.
+
+Related failures from prior sections (context):
+- 2.1: label 15 out of range → -1 shift
+- 2.2: macro denominator fix (labels=range(1,16))
+- 2.3: dropout kwargs TypeError + IndentationError
+- 3.6: Graph disconnected + layer name _1 suffix
+- 2.4-2.6, 3.1-3.5, 4.1: clean.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+No code commented in 4.3 (new file only).
+
+Carried from prior edits (not modified here):
+- DL_cnn_custom.py: 2.3 update (compile_custom optimizer arg)
+- DL_search_custom.py: 2.3 dropout kwargs fix
+- DL_gradcam_transfer.py: 3.6 graph rebuild + layer-by-type
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Honest CV predicts unseen-clip performance.
+   3.4 CV mean 0.7283 + 3.5 val 0.7852 → predicted 0.65-0.80.
+   4.3 actual 0.7933 → top of predicted range.
+   Honest LOGO CV (no leakage) + clean pre-test selection = accurate
+   forecast. The methodology paid off.
+
+2. Selection by CV mean (4.1) is validated.
+   Transfer CV std 0.0614 predicted "reliable ~0.73"; actual 0.79 is
+   favourable and within range. Custom's std 0.4112 would have given
+   uncertain results (potentially 0.02-0.08). The reliable choice won.
+
+3. Sealed test = one shot. No peeking.
+   Clip 1 is the FINAL unopened fold. Predictions were: 0.65-0.80 range
+   (from CV/val), 0.79 actual. No tuning after this point.
+   Retuning after seeing test would invalidate the whole methodology.
+   Four-point artefact suite (CM, classification report, summary CSV,
+   narrative report) is the evidence bundle.
+
+4. Per-class F1 vs accuracy — what they tell differently.
+   Accuracy 0.8571 looks good but is dominated by frequent classes.
+   Macro-F1 0.7933 is lower because rare classes pull it down (C10 zero,
+   C13 0.47, C5 0.60).
+   Both metrics in the report. Macro-F1 is the SMART criterion (ML also
+   used it) so direct comparison to 0.2607 is fair.
+
+5. ML vs DL failure-mode comparison.
+   ML failed 6 classes (5,7,9,10,13,15) = 40% of class space. DL fails 1
+   class (C10) = 6.7%. DL fixed 5 of ML's 6. The remaining failure (C10
+   blue-stripe → C12 purple-stripe) was ALSO an ML failure (caught by
+   ML's class-12 sink). So C10/C12 has been hard in both — a genuine
+   colour boundary.
+
+6. Class-12 sink is weaker and more specific in DL.
+   ML: 26 predictions of C12, 6 correct → precision 0.231 (diffuse).
+   DL: 11 predictions of C12, 6 correct → precision 0.545 (concentrated
+   from C10). DL's C12 is no longer a magnet — it's a specific pair
+   confusion.
+
+7. Pattern loss vs colour confusion.
+   C13 -> C5 (8 samples): model learns "orange -> C5" strongly enough
+   to override the stripe cue. This is a PATTERN failure (colour right).
+   C10 -> C12 (5 samples): stripe pattern correct, colour wrong. This is
+   a COLOUR failure.
+   Two failure modes, roughly 50/50 (8 vs 9 of 17). The CNN doesn't
+   uniformly fail one way.
+
+8. 3.6 Grad-CAM confirmed at test time.
+   Confident_wrong in 3.6 was C3 -> C7 (colour-driven). 4.3 has 2 such
+   samples in test — same class pair. The model's colour-heavy decision
+   pattern is real and reproducible across val and test.
+
+9. Confusion matrix shape tells the story.
+   Dense diagonal (mostly 1.0s) with two off-diagonal hotspots:
+     - C13 -> C5 column (8 errors, pattern loss)
+     - C10 -> C12 (5 errors, colour confusion)
+   Everything else sparse. Much cleaner than ML's diffuse class-12 sink.
+
+10. What 4.4 will do.
+    Error analysis: top off-diagonal pairs, structural/shift/val-only
+    classification for comparison to ML 3.3, C10/C12 deep dive, C13/C5
+    deep dive. Compare to ML's structural {9,10,13} and shift {5,7,15}.
+
+11. What 5.x will do.
+    Deployment wrapper for the selected transfer model: load
+    selected_dl_model.json -> preproc_path -> input_size 96 + preproc
+    mode. Handle FR4 reject via mask_is_usable. Time TR5 (already
+    measured at 4.1: 65 ms median, TR5 ≤1000 ms pass). Reload check.
+
+12. No-peeking discipline maintained.
+    The 4.1 decision (transfer over custom) was locked BEFORE this step.
+    If transfer had failed (e.g. <0.50), the honest writeup would be
+    "SMART fail, selection was made on CV evidence, DL iteration did not
+    reach SMART on sealed test." No post-hoc rescue. As it happens, it
+    passed — but the discipline is what makes the pass meaningful.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_evaluate_test.py                          (new)
+DL\figures\4.3-cm_test_dl.png                    (confusion matrix)
+DL\logs\4.3-classification_report.txt            (per-class P/R/F1)
+DL\logs\4.3-test_summary.csv                     (metrics + comparison)
+DL\logs\4.3-test_report.txt                      (narrative)
+DL\log-devTracker3\log-devtracker3-4.3.txt       (tee)
+
+No data modified. No model retrained. Test set used ONCE (as required).
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 4.4 (error analysis): top-20 off-diagonal test pairs; class-12 sink
+  deep dive (C10->C12, 5/5); pattern-loss class C13 (8->C5); structural
+  vs shift classification for comparison to ML 3.3 (ML structural {9,10,13},
+  shift-only {5,7,15}, val-only {2,4,8}); L6/L7 pair check (6/9, 4/9,
+  11/1, 2/5, 3/4, 13/12, 10/12).
+- 4.5 (unexpected behaviour): append to 4.3-test_report.txt. No retune.
+- 5.1 (predict wrapper): load selected_dl_model.json -> transfer_model.keras
+  + transfer_preproc.json. Handle input_size=96, preproc (Rescaling in
+  model). Layer name gotchas from 3.6 (rescaling_1 etc) — lookup by type.
+  Reuse mask_is_usable for FR4 reject.
+- 5.2 (DL test plan): update FR/TR with transfer model's preproc + timing
+  (4.1 measured ~65 ms median, TR5 pass).
+- 5.3 (deploy test harness): 119 test crops via predict wrapper, expect
+  REPRO == 4.3 (0.7933); reject batch; timing; AST scan; reload check.
+- 5.4 (run deploy tests): verify all TRs PASS.
+- §4 report sections: cite 4.3-test_summary.csv (headline), 4.3-cm_test_dl.png
+  (confusion matrix), 4.3-classification_report.txt (per-class), 4.3-test_report.txt
+  (narrative), and 4.1 comparison table (custom vs transfer selection).
+- §6 conclusion: DL beats ML 3.04x on sealed test, SMART 0.50 PASS,
+  fixes 5/6 ML zero-F1 classes; remaining failure mode C10->C12
+  (colour confusion persistent across both model families).
+================================================================================
+END OF NOTE
+================================================================================
