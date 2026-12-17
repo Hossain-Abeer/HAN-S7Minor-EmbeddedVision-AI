@@ -1,0 +1,334 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 3.3 TRANSFER LEARNING FINE-TUNE STAGE
+================================================================================
+Step    : 3.3
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code + run
+Prereq  : 1.1-1.6, 2.1-2.6, 3.1, 3.2 PASS
+Status  : PASS (all 3 folds improved; +0.015 mean, variance slightly reduced)
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Two-stage transfer fine-tune on LeaveOneGroupOut CV. Per fold:
+  Stage 1: frozen base (3.2 config: adam lr=1e-3 bs16) — reproduces 3.2
+  Stage 2: copy weights, unfreeze last 30 MobileNetV2 layers, lr=1e-5
+Compare stage 2 vs stage 1 CV mean.
+
+Why 2-stage (not 1-stage fine-tune from scratch):
+  - Head starts random; at lr=1e-5 it barely moves (~0.007 over 20 epochs).
+  - Stage 1 calibrates the head on frozen features.
+  - Stage 2 refines head + last 30 base layers at low lr.
+
+Why lr=1e-5 (not 1e-3):
+  - ImageNet-calibrated base is sensitive — lr 1e-3 wrecks it on 245 crops.
+  - At 1e-5 base adapts slowly, preserving features.
+  - Head already calibrated from stage 1 → small refinement only.
+  - Rule of thumb: fine-tune lr ≈ 1/100 to 1/1000 of head lr.
+
+Why unfreeze_last_n=30:
+  - MobileNetV2 has 17 inverted residual blocks (~154 layers).
+  - Last 30 layers ≈ last 2 blocks — most class-specific features.
+  - Early layers are generic (edges, textures) — re-training wastes data.
+  - Roadmap literal 30; alternative depths to test in 3.4.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 1.1-1.6, 2.1-2.6, 3.1, 3.2 PASS.
+- DL_transfer_mobilenet.py with build_transfer_model(unfreeze_last_n=...)
+  (3.1 already supports it).
+- MobileNetV2 ImageNet weights cached (~/.keras/models/).
+- venv active; TF 2.15 / Keras 2 / sklearn.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+No prior file modified (new file only).
+
+Create src\DL_finetune_transfer.py, then:
+  Test-Path src\DL_finetune_transfer.py
+  python src\DL_finetune_transfer.py   # tee -> log-devtracker3-3.3.txt
+  check 3.3_finetune.json exists
+
+--------------------------------------------------------------------------------
+CODE (src\DL_finetune_transfer.py, core)
+--------------------------------------------------------------------------------
+UNFREEZE_LAST_N = 30
+FINE_TUNE_LR = 1e-5
+
+main():
+    logo = LeaveOneGroupOut() over clip_id
+    for each fold:
+        build_fold_arrays(96x96, per-fold aug) -> X_tr, y_tr, X_va, y_va
+        # Stage 1 — frozen base
+        m1 = build_transfer_model(unfreeze_last_n=0)
+        h1 = run_stage(m1, lr=1e-3, optimizer="adam",
+                       X_tr, y_tr, X_va, y_va,
+                       epochs=50, patience=8)
+        fm1, fa1, nz1 = eval_fold(m1, X_va, y_va)   # sklearn f1 labels=1..15
+
+        # Stage 2 — fine-tune
+        m2 = build_transfer_model(unfreeze_last_n=UNFREEZE_LAST_N)
+        m2.set_weights(m1.get_weights())             # weight copy
+        # verify copy
+        max_delta = max(|a-b|.max() for a,b in zip(m1.get_weights(), m2.get_weights()))
+        assert max_delta < 1e-7
+        h2 = run_stage(m2, lr=FINE_TUNE_LR, optimizer="adam",
+                       X_tr, y_tr, X_va, y_va,
+                       epochs=50, patience=8)
+        fm2, fa2, nz2 = eval_fold(m2, X_va, y_va)
+        delta = fm2 - fm1
+
+    aggregate: frozen mean/std vs fine-tuned mean/std
+    cross-check against 3.2_histories.json (stage 1 should match)
+    write 3.3_finetune.json
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+train rows: 245  clips: [2, 3, 4]
+unfreeze_last_n: 30  fine-tune lr: 1e-05
+
+=== FOLD 1/3 : val_clip=2 ===
+  stage 1: epochs_run=19  best_ep=11  fold_macro=0.7289  acc=0.8983  n_zero=3/15
+  stage 2: weight copy max|delta|: 0.000e+00
+           epochs_run=18  best_ep=10  fold_macro=0.7452  acc=0.9153  n_zero=3/15
+           delta: +0.0163
+
+=== FOLD 2/3 : val_clip=3 ===
+  stage 1: epochs_run=22  best_ep=14  fold_macro=0.7255  acc=0.8818  n_zero=3/15
+  stage 2: weight copy max|delta|: 0.000e+00
+           epochs_run=9   best_ep=1   fold_macro=0.7323  acc=0.8909  n_zero=3/15
+           delta: +0.0069
+
+=== FOLD 3/3 : val_clip=4 ===
+  stage 1: epochs_run=15  best_ep=7   fold_macro=0.6513  acc=0.6974  n_zero=3/15
+  stage 2: weight copy max|delta|: 0.000e+00
+           epochs_run=11  best_ep=3   fold_macro=0.6728  acc=0.7105  n_zero=3/15
+           delta: +0.0215
+
+=== AGGREGATE (LeaveOneGroupOut) ===
+frozen   (unf= 0): mean=0.7019  std=0.0358  folds=[0.7289, 0.7255, 0.6513]
+fine-tune(unf=30): mean=0.7168  std=0.0316  folds=[0.7452, 0.7323, 0.6728]
+delta mean       : +0.0149
+
+3.2 reference: mean=0.7019  std=0.0358  folds=[0.7289, 0.7255, 0.6513]
+  (stage 1 matches — same seeds, same data, same config)
+
+wrote 3.3_finetune.json (2086 B)
+total wall time: 235.3s
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+None. First run PASS. Stage 1 matches 3.2 exactly (reproducibility check).
+Weight copy delta 0.000e+00 (weights transferred cleanly).
+All 3 folds: ES fired (epochs_run == best_epoch + 8).
+
+TF oneDNN/deprecation warnings informational.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS; what the result teaches)
+--------------------------------------------------------------------------------
+HEADLINE — consistent improvement on all 3 folds:
+  frozen   0.7019 ± 0.0358  [0.7289, 0.7255, 0.6513]
+  fine-tuned 0.7168 ± 0.0316  [0.7452, 0.7323, 0.6728]
+  delta +0.0149 mean, std slightly reduced (0.0358 → 0.0316).
+
+STAGE 1 REPRODUCIBILITY — EXACT:
+  [0.7289, 0.7255, 0.6513] matches 3.2 to 4 decimals. Same seeds,
+  same data, same config → deterministic. Confirms no config drift.
+
+WEIGHT COPY — EXACT:
+  max|delta| = 0.000e+00 between stage-1-end weights and stage-2-start
+  weights. If this had been wrong, stage 2 would start from random init
+  and the comparison would be meaningless. Verified programmatically.
+
+THE LEARNING-RATE STORY:
+  Stage 2 lr = 1e-5 (100× lower than stage 1's 1e-3).
+  - Base layers ImageNet-calibrated → low lr preserves features
+  - Head calibrated from stage 1 → small refinement
+  - Rule: fine-tune lr ≈ 1/100 to 1/1000 of head lr
+
+WHY EVERY FOLD IMPROVED — AND BY HOW MUCH:
+  fold 1: n_train_aug=627  delta=+0.0163  best_ep_s2=10
+  fold 2: n_train_aug=546  delta=+0.0069  best_ep_s2=1   ← smallest gain
+  fold 3: n_train_aug=645  delta=+0.0215  best_ep_s2=3   ← largest gain
+
+  PATTERN: more training data → bigger fine-tune gain.
+  Fold 2 (smallest 546) barely benefits — base has less signal to adapt.
+  Fold 3 (largest 645) gets the biggest improvement.
+  Textbook small-data transfer: base adaptation needs data.
+
+FOLD 2's BEST_EPOCH=1 (notable):
+  ES fires at epoch 9 (1+8). After 1 epoch of fine-tuning, further epochs
+  WORSENED val. Means: stage-1 head + frozen features were near-optimal
+  for fold 2's training set. Base adaptation on 546 samples adds noise.
+  Fold 1 (627 aug, best at epoch 10) → more data → more to learn.
+
+ES FIRING CORRECTLY (D3 fix from 2.3 honoured):
+  All 3 folds: epochs_run == best_epoch + 8:
+    fold 1: 18 = 10 + 8
+    fold 2:  9 =  1 + 8
+    fold 3: 11 =  3 + 8
+  Stage 1 also: 19=11+8, 22=14+8, 15=7+8.
+  Unlike 2.2 fold 2 (D3 bug where ES didn't fire, post-hoc ≠ peak).
+
+WHY +0.015, NOT +0.10:
+  - Frozen ImageNet features already near-ceiling (~0.72)
+  - Base is ImageNet-domain (natural images); last 30 layers only
+  - 245 train crops — not much signal for base re-tuning
+  - More capacity (deeper unfreeze) → more overfit risk; test at 3.4
+
+POSITION VS CUSTOM CNN:
+  Custom CNN best (2.3): 0.6099 ± 0.4112  [0.030, 0.933, 0.867]
+  Transfer fine-tuned (3.3): 0.7168 ± 0.0316  [0.745, 0.732, 0.673]
+  Delta +0.107 mean, 13× lower variance.
+  Transfer is now the clear winner.
+
+PREDICTION FOR SEALED TEST (4.3):
+  If clip 1 behaves like clips 2/3/4 → test ≈ 0.70 ± 0.04 → SMART 0.50
+  PASS, ML 0.2607 beaten by ~2.7×. 4.3 will confirm.
+
+FOR 3.4 HP SEARCH:
+  Test fine-tune lr {1e-5, 3e-5, 1e-6} and unfreeze depth {0, 30, 50}
+  keeping stage 1 at 3.2 config. Expect ±0.02 gains. If lr=3e-5 or
+  unfreeze=50 gives +0.03, that's the 3.5 winner.
+
+WHAT 3.3 DOES NOT ESTABLISH:
+  - Not HP-optimal (3.4 will search)
+  - Not the final model (3.5 persists)
+  - Not the sealed test result (4.3)
+  - Not Grad-CAM visualisation (3.6)
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+3.1: transfer model definition (frozen base, head, rescaling)
+3.2: transfer CV baseline (frozen) → 0.7019
+3.3: fine-tune stage — unfreeze last 30, lr=1e-5 → 0.7168 (+0.015)
+     Consistent improvement, verified weight copy, ES fires properly.
+
+Differs from 3.2: 3.2 = frozen-only measurement. 3.3 = unfreeze adaptation,
+                 2-stage per fold, comparison frozen vs fine-tuned.
+
+Differs from 2.3 (custom CNN HP search):
+  - 2.3 = full grid search over 8 configs (needed because 2.2 baseline
+    was 0.3164, desperate for improvement)
+  - 3.3 = single fine-tune configuration (baseline 0.7019 is already good;
+    fine-tune is incremental refinement, not rescue)
+
+Together 3.2+3.3 establish that transfer (frozen or fine-tuned) beats
+custom CNN on mean AND variance.
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+3.3 ran first try. No failed iterations.
+
+Related prior failures (context):
+- 2.1: label 15 out of range → shift -1
+- 2.2: macro denominator fix (labels=range(1,16))
+- 2.3: dropout kwargs TypeError + IndentationError (triple-quote inside
+       function body) → # per line
+- 2.4, 2.5 (heuristic fix), 2.6, 3.1, 3.2: clean.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+No code commented in 3.3 (new file only).
+
+Carried from 2.3:
+- DL_cnn_custom.py: original compile_custom commented with # (2.3 update).
+- DL_search_custom.py: dropout kwargs commented with # (2.3 fix).
+3.3 does not touch those files; only imports MacroF1 via DL_transfer_mobilenet.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Two-stage fine-tune is standard, not optional.
+   Head starts random; at lr=1e-5 it doesn't learn in 20 epochs. Stage 1
+   calibrates head on frozen features. Stage 2 adapts both at low lr.
+   Skipping stage 1 = near-random CV.
+
+2. Fine-tune lr rule of thumb.
+   1/100 to 1/1000 of head lr. Stage 1 was 1e-3; stage 2 is 1e-5 (1/100).
+   At 1e-3 base would be wrecked on 245 crops; at 1e-5 drift is safe.
+
+3. Unfreeze depth vs data size.
+   More unfrozen layers = more capacity to adapt but more overfit risk.
+   30 layers was chosen; 3.4 will test 0/30/50. On 245 crops, likely
+   diminishing returns past 30.
+
+4. Weight copy verification.
+   max|delta|=0.0 check ensures stage 2 starts from stage 1's end state.
+   Without this check, a bug in set_weights could silently start stage 2
+   from random init → comparison meaningless.
+
+5. ES firing check.
+   epochs_run == best_epoch + patience confirms ES fired and restore
+   applied. D3 bug from 2.2 (ES didn't fire at max_epochs cap) is fixed
+   by epochs=50 in 3.2/3.3. Verifies correct behaviour.
+
+6. Data-size correlation with fine-tune gain.
+   Fold 2 (546) → +0.007; fold 3 (645) → +0.021. Base adaptation needs
+   data. This is a general transfer-learning principle: on very small
+   data, frozen features may beat fine-tuned because base adaptation
+   overfits. On 245 total crops, the +0.015 is modest.
+
+7. Fold 2 saturating at epoch 1.
+   After 1 epoch of fine-tuning, further epochs worsen val. Not a bug —
+   stage-1 was already near-optimal for that fold's training set. Fold 1
+   (627 aug, best at epoch 10) had more room. This is why ES patience=8
+   + epochs=50 works — the algorithm decides per-fold whether fine-tune
+   has more to give.
+
+8. Transfer learning hierarchy of wins.
+   Transfer beats custom CNN by +0.107 on CV mean, 13× less variance.
+   Fine-tune adds +0.015 on top of frozen. The bulk of the win comes from
+   the ImageNet features, not fine-tuning. Fine-tune is marginal polish.
+
+9. Adam vs SGD for transfer.
+   3.2 and 3.3 both use Adam lr=1e-3. Custom CNN needed SGD (2.3). Frozen
+   base + linear head prefers Adam's per-param adaptation. Stage 2 fine-
+   tune also Adam at 1e-5. 3.4 could test sgd for completeness.
+
+10. Predicts sealed test.
+    If clip 1 behaves like clips 2/3/4 → test ≈ 0.72. If clip 1 is like
+    clip 2 in the 2.2 collapse sense, transfer may still hold up (frozen
+    features don't collapse per-clip). Not a guarantee though — 4.3 will
+    settle. Do NOT retune before 4.3.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_finetune_transfer.py                              (new)
+DL\log-devTracker3\log-devtracker3-3.3.txt                (tee)
+DL\log-devTracker3\3.3_finetune.json                      (new, 2086 B)
+
+No data modified. No model persisted (3.5 will save). No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 3.4 (HP search): small grid over fine-tune lr {1e-5, 3e-5, 1e-6} and
+  unfreeze depth {0, 30, 50}, stage 1 fixed at 3.2 config.
+  Save best_params_transfer.json for 3.5. Expect ±0.02 gains.
+  Consider: if no config beats 3.3 (lr=1e-5, unf=30), 3.4's "best" is 3.3
+  itself — document that no search beat the default.
+- 3.5 (final fit): train on full 245 (aug) with winning config, 2-stage.
+  Save transfer_model.keras + transfer_preproc.json.
+  Reload delta < 1e-6 check. Val (clip 5) diagnostic.
+- 3.6 (Grad-CAM): attention maps on a val crop.
+- 4.1 (model selection): transfer (3.5, CV 0.7168) vs custom CNN (2.4, CV
+  0.6099). Transfer wins on CV mean AND variance. Likely picks transfer
+  for sealed test at 4.3.
+- 4.3 (sealed test): load transfer_model.keras; evaluate clip 1 (119) ONCE.
+  Compare to ML 0.2607 and SMART 0.50.
+- 5.x deploy: read transfer_preproc.json (96 input, rescale inside model).
+================================================================================
+END OF NOTE
+================================================================================
