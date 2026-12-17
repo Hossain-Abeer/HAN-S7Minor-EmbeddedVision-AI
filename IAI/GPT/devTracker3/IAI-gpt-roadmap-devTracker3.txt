@@ -395,7 +395,7 @@ SECTION 3 - TRANSFER LEARNING (DL report Section 4)
 SECTION 4 - MODEL SELECTION, SEALED TEST, ERROR ANALYSIS (DL report Section 4/6)
 ================================================================================
 
-[ ] 4.1  COMPARE CUSTOM VS TRANSFER
+[x] 4.1  COMPARE CUSTOM VS TRANSFER
     Type: decision
     Prereq: 2.4, 3.5
     Deliver: ~\dl\logs\4.1_model_selection.txt
@@ -406,7 +406,7 @@ SECTION 4 - MODEL SELECTION, SEALED TEST, ERROR ANALYSIS (DL report Section 4/6)
              Save selected model name to ~\dl\models\selected_dl_model.json.
     Record: DL report Section 4 (model comparison + selection).
 
-[ ] 4.2  FINAL DL MODEL LOCK + PREPROC JSON
+[x] 4.2  FINAL DL MODEL LOCK + PREPROC JSON
     Type: code
     Prereq: 4.1
     Deliver: ~\dl\models\final_dl_model.keras,
@@ -417,7 +417,7 @@ SECTION 4 - MODEL SELECTION, SEALED TEST, ERROR ANALYSIS (DL report Section 4/6)
              Reload check deterministic on 5 rows.
     Verify: delta < 1e-6.
 
-[ ] 4.3  ONE-SHOT SEALED TEST EVALUATION
+[x] 4.3  ONE-SHOT SEALED TEST EVALUATION
     Type: run
     Prereq: 4.2
     Deliver: src\evaluate_dl_test.py
@@ -432,7 +432,7 @@ SECTION 4 - MODEL SELECTION, SEALED TEST, ERROR ANALYSIS (DL report Section 4/6)
             ~\dl\logs\4.3-test_report.txt
     Record: DL report Section 4 + Section 6 (vs ML 0.2607).
 
-[ ] 4.4  ERROR ANALYSIS
+[x] 4.4  ERROR ANALYSIS
     Type: run
     Prereq: 4.3
     Deliver: src\dl_error_analysis.py
@@ -444,7 +444,7 @@ SECTION 4 - MODEL SELECTION, SEALED TEST, ERROR ANALYSIS (DL report Section 4/6)
             ~\dl\figures\4.4-error_pairs.png
     Record: DL report Section 4 + 6.
 
-[ ] 4.5  UNEXPECTED BEHAVIOUR NOTE
+[x] 4.5  UNEXPECTED BEHAVIOUR NOTE
     Type: writing
     Prereq: 4.3, 4.4
     Deliver: append ~\dl\logs\4.3-test_report.txt
@@ -456,7 +456,7 @@ SECTION 4 - MODEL SELECTION, SEALED TEST, ERROR ANALYSIS (DL report Section 4/6)
 SECTION 5 - DEPLOY AND TEST (DL report Section 5)
 ================================================================================
 
-[ ] 5.1  WRITE DL PREDICT WRAPPER
+[x] 5.1  WRITE DL PREDICT WRAPPER
     Type: code
     Prereq: 4.2
     Deliver: src\dl_predict.py

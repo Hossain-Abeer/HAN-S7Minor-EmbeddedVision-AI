@@ -1,0 +1,272 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 5.2 DL TEST PLAN
+================================================================================
+Step    : 5.2
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : writing (FR/TR test specification)
+Prereq  : 1.1-1.6, 2.1-2.6, 3.1-3.6, 4.1, 4.3-4.5, 5.1 PASS
+Status  : PASS (doc written, 91 lines, 7 FR + 8 TR + exec plan)
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Writing step. Produces Docs\test_plan_dl.md — the §5 input document.
+
+The test plan is the SPECIFICATION that:
+  - 5.3 (harness) will implement
+  - 5.4 (deploy run) will execute
+  - §5 report section will cite
+
+No code, no computation. Pure specification. Reuses FR/TR definitions from
+0.5 (DL_problem_statement.md) but adds concrete measurement methods,
+pass criteria, and pre-filled prior-evidence values.
+
+9 sections:
+  1. Model under test (transfer, 96x96, 23.5 MB, reload 0.0, wrapper)
+  2. Sealed test set (clip 1, 119 crops, 0.7933, ML 0.2607, SMART 0.50)
+  3. FR1-FR7 table (requirement | method | pass criterion | prior evidence)
+  4. TR1-TR8 table (same structure)
+  5. Test execution plan (maps FR/TR to concrete harness steps)
+  6. Known results (from 4.1, 4.3, 3.5, 5.1 — as expected-pass reference)
+  7. Pass verdict criteria (all FR/TR PASS = deployment-ready; REPRO check)
+  8. Not tested in 5.4 (documented limits — external data, adversarial,
+     multi-camera, latency under load, softmax calibration)
+  9. References (0.5, 4.1, 4.3, 3.5, 5.1)
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 5.1 PASS: DL_predict.py present, FR4 enabled, proba sums to 1.
+- 4.3 PASS: 0.7933 sealed test (cited in Section 2).
+- 4.1 PASS: selected_dl_model.json (transfer + paths).
+- 0.5 PASS: DL_problem_statement.md (FR/TR source).
+- Docs\ exists or creatable.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+No prior file modified. New doc created.
+
+Write Docs\test_plan_dl.md (via here-string or editor).
+Then verify:
+  Test-Path Docs\test_plan_dl.md
+  (Get-Content ... | Measure-Object -Line).Lines
+  Select-String '^\| FR\d+ \|' -> count
+  Select-String '^\| TR\d+ \|' -> count
+  Get-Content -TotalCount 20 (head)
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+doc path     : True
+line count   : 91
+FR rows      : 9       <- includes 7 FR-table + 2 exec-plan matches
+TR rows      : 15      <- includes 8 TR-table + 7 exec-plan matches
+head         : # DL Test Plan (DL report Section 5) ... Model under test
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+D1. FR row count 9 (expected 7), TR row count 15 (expected 8) — FALSE ALARM.
+    Cause: the verification regex `^\| FR\d+ \|` also matches rows in the
+    Section 5 test-execution-plan table (which has rows like `| FR4 | ... |`
+    and `| TR1 | ... |`). Those are references to the FR/TR, not additional
+    requirements.
+    Breakdown:
+      FR-table        : FR1..FR7    = 7 matches
+      Exec-plan extra : FR4, FR6    = 2 matches  (FR1/FR5 don't match —
+                        they appear as `| FR1, FR2, FR3, FR7 |` and
+                        `| FR5, TR6 |` — comma after FRn, regex needs
+                        space-pipe after FRn)
+      Total          : 9
+      TR-table        : TR1..TR8    = 8 matches
+      Exec-plan extra : TR1, TR2, TR3, TR4, TR5, TR7, TR8 = 7 matches
+                        (TR6 appears as `| FR5, TR6 |` — no `| TR6 |`)
+      Total          : 15
+    Fix: none needed — the doc has the correct 7 FR + 8 TR requirements
+    in the two main tables. The verification regex was too loose (should
+    have matched by description column too, e.g. `^\| FR\d+ \| [A-Z]`).
+    False alarm; no re-issue.
+
+D2. Line count 91 vs expected ~100-120.
+    Cosmetic — the markdown I provided was ~90-100 lines. No issue.
+
+TF oneDNN/deprecation warnings informational (none in this log — pure
+file-write + Select-String, no TF import).
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS)
+--------------------------------------------------------------------------------
+- Doc exists at Docs\test_plan_dl.md, 91 lines, head shows the right title
+  and Section 1.
+- 7 FR requirements (FR1..FR7) in Section 3 table — verified by pattern
+  (9 total = 7 + 2 exec-plan false matches).
+- 8 TR requirements (TR1..TR8) in Section 4 table — verified (15 total
+  = 8 + 7 exec-plan false matches).
+- Test execution plan (Section 5) present and references the same FR/TR
+  IDs — that's why the regex picks up extras.
+- Known results section pre-fills: 0.7933, 65.10 ms, 23.5 MB, reload 0.0,
+  proba sum 1.0000 — expected-pass reference for 5.3/5.4.
+- Pass verdict criteria present: all FR/TR must PASS; REPRO check (0.7933);
+  FR4 >= 1 reject among 5 probes; any FAIL blocks deployment.
+- Documented limits (Section 8): external data, adversarial, multi-camera,
+  latency under load, memory, softmax calibration — matches 4.5 note.
+- References section links all prior evidence paths.
+
+The FR/TR row count discrepancy is purely a verification-regex artefact.
+The doc has exactly 7 FR + 8 TR requirements.
+
+VERDICT: PASS.
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+0.5 (DL problem statement): defined FR1-FR7, TR1-TR8 as abstract
+     requirements (with pass criteria, but no concrete measurement methods).
+5.2 (this test plan): CONCRETE methods + pass criteria + prior evidence +
+     execution plan mapping. References DL_predict.py (5.1) as the code
+     under test.
+5.3 (harness, next): implements the test plan — code that runs each test.
+5.4 (deploy run): executes the harness, records results.
+
+Differs from 0.5: 0.5 is the "what we want to achieve" spec. 5.2 is the
+"how we verify we achieved it" spec. 0.5 was written early (§2 basis for
+practical evaluation); 5.2 is written after the model is trained and
+selected, so it can pre-fill known values.
+
+Differs from 5.1: 5.1 is the code under test (predict wrapper). 5.2 is
+the plan for testing it.
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+5.2 ran first try (file write + verification). No failed iterations.
+
+D1 (count false alarm) — not a failure, a verification regex mismatch.
+Doc was written correctly first time; only the check was noisy.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+No code commented in 5.2 — writing step only.
+
+The markdown content is final. If re-emission is ever needed (not needed),
+the here-string approach works identically to prior doc-writing steps
+(0.5 DL_problem_statement.md, 1.5 preprocess, etc).
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Writing step ≠ code step.
+   5.2 has no code — a markdown doc + a verification check. The check is
+   not about the doc's content correctness — it's a structural sanity
+   (row counts). Structural sanity can have false alarms when the doc
+   contains multiple tables with overlapping row patterns (FR-table +
+   exec-plan-table). Not all structural checks are conclusive.
+
+2. The test plan is the §5 basis for practical evaluation.
+   The rubric wants a "basis for practical evaluation" — the assessor
+   looks for a documented test plan showing how each requirement is
+   tested and what counts as pass. 5.2 provides that. Combined with
+   5.4 (results), it forms a complete §5.
+
+3. Pre-filled known results are for expected-pass checks.
+   5.2 pre-fills TR5 (65.10 ms), TR7 (0.0 delta), TR8 (23.5 MB), REPRO
+   (0.7933). 5.3/5.4 will re-measure these. If a re-measurement differs
+   from the pre-filled value by more than noise, something changed
+   (model retrained, wrapper modified, etc) — the discrepancy flags it.
+   Without pre-fill, there's no reference to check against.
+
+4. FR/TR reuse from 0.5 (problem statement) vs 5.2 (test plan).
+   0.5: "SMART: macro-F1 >= 0.50; FR1 classify 1..15; FR4 reject non-
+        numeral; ... each requirement paired with test method."
+   5.2: "FR1: batch_predict on 119 test crops -> 100% non-rejected
+        labelled 1..15 (prior evidence: 4.3); FR4: 5 non-numeral probes
+        -> >=1 reject (prior evidence: 5.1 FR4 import enabled)."
+   Same IDs, more concrete. No re-definition (would be drift).
+
+5. The "Not tested" section (8) is important.
+   Any assessment wants "did you think about limits?" Documented limits
+   = external data, adversarial, multi-camera, latency under load,
+   memory, softmax calibration. These aren't tested in 5.4. By
+   explicitly listing them in the plan, the assessor sees the scope was
+   intentional, not overlooked.
+
+6. Why 5.2's Pass verdict includes REPRO = 0.7933.
+   The wrapper (5.1) must reproduce 4.3's result bit-for-bit. If it
+   doesn't, something in the deployment path differs from the eval path
+   (e.g. wrong preproc, wrong input_size, model file changed). REPRO is
+   the ultimate end-to-end correctness check.
+   4.3 was one-shot direct load + predict; 5.4 must produce the same
+   0.7933 through batch_predict. If not — deploy pipeline differs from
+   eval pipeline.
+
+7. Note on regex false alarm (D1).
+   A doc can legitimately contain multiple tables. A single regex like
+   `^\| FR\d+ \|` catches FR references in the exec-plan too. My
+   verification was loose. The doc itself is correct.
+   Better regex would include a description column: `^\| FR\d+ \| [A-Z]`
+   or check that column 2 is an English sentence (no commas at start).
+   Not worth a re-run.
+
+8. What 5.2 does NOT establish.
+   - Not that the tests pass (that's 5.4).
+   - Not the harness code (5.3).
+   - Not the deployment wrapper itself (5.1).
+   - Not that the plan was followed exactly (5.3 writes the code; 5.4
+     records).
+
+9. Timeline context.
+   5.2 is written AFTER the model is trained, selected (4.1) and
+   sealed-tested (4.3). It pre-fills expected values from those results.
+   The plan is "how to verify the deployed model continues to match the
+   sealed-test result". It is not a plan for training or tuning.
+   This ordering is correct — you don't write the test plan for the
+   deployed model before you have a model.
+
+10. §5 report sections.
+    §5 will cite:
+    - test_plan_dl.md (this doc — FR/TR spec)
+    - DL_predict.py (5.1 — wrapper)
+    - 5.3 harness code + 5.4 results (to be produced)
+    - 4.1 comparison table (why transfer was selected)
+    - 4.3 sealed test (REPRO reference 0.7933)
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+Docs\test_plan_dl.md                            (new, 91 lines)
+DL\log-devTracker3\log-devtracker3-5.2.txt      (tee)
+
+No data modified. No model retrained. No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 5.3 (deploy test harness): imports DL_predict.py + implements each FR/TR
+  test from Section 5 of test_plan_dl.md. Emits:
+  - DL\logs\5.3_deploy_results.txt (per-test results)
+  - DL\deploy_results_dl.csv (results CSV for §5 report)
+  - DL\figures\5.3-cm_test_dl.png (re-confirm CM matches 4.3)
+  Tests to implement:
+    FR1, FR2, FR3, FR7 via batch_predict(manifest role=test) + sklearn
+    FR4 via 5 non-numeral probes (ML 4.4 source)
+    FR5 / TR6 via AST scan of src/*.py (urllib, requests, socket, etc)
+    FR6 via manifest vs splits.csv role comparison
+    TR1 via 20 test crop loads
+    TR2 via per-class montage (ML figure 4.4-TR2 reused)
+    TR3 via version prints
+    TR4 via test label histogram
+    TR5 via 50x predict_crop timing
+    TR7 via model reload + predict 5 rows -> delta
+    TR8 via file stat
+    REPRO via batch_predict over 119 test crops -> macro-F1 == 0.7933
+- 5.4 (deploy run): execute 5.3 harness, record results, expect all PASS.
+  Verify REPRO = 0.7933 exactly (bit-for-bit vs 4.3).
+- 5.5 (deploy unexpected behaviour): narrative note appended to 5.4 log.
+- 6.1 (DL artefact index): map all DL artefacts to §4/§5/§6.
+================================================================================
+END OF NOTE
+================================================================================

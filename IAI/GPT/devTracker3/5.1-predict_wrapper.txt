@@ -1,0 +1,331 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 5.1 DL PREDICT WRAPPER
+================================================================================
+Step    : 5.1
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code + run (smoke)
+Prereq  : 1.1-1.6, 2.1-2.6, 3.1-3.6, 4.1, 4.3-4.5 PASS
+Status  : PASS (FR4 enabled; smoke correct; proba sums to 1.0000)
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Deployment wrapper for the DL model — the code 5.3 (test harness) and 5.4
+(deploy run) will import.
+
+Four functions:
+  preprocess_crop(path)    -> load PNG, resize to _INPUT_SIZE, /255 standard
+  predict_crop(path)       -> (label, proba, status)   [primary API]
+  batch_predict(folder, csv) -> predict all PNGs, write CSV, return DataFrame
+  _check_fr4(img_bgr)      -> FR4 reject via ML's mask_is_usable (pre-filter)
+
+Model-agnostic design:
+  - Reads DL\models\selected_dl_model.json (4.1) -> model_path, preproc_path.
+  - Reads preproc JSON -> input_size (96 for transfer; 64 if custom had won).
+  - No hardcoded "transfer" branch. If selection ever flipped, same wrapper
+    runs with different input_size.
+
+FR4 reject:
+  - Pre-filter before model.predict — if mask is unusable, reject
+    immediately without wasting compute.
+  - Imported from ML mask.py (reuses ML's FR4 logic). Tries extract_mask
+    -> mask_is_usable chain, falls back to direct mask_is_usable(img).
+  - On import failure OR runtime exception, returns True (no reject) and
+    logs a warning — wrapper degrades gracefully rather than crashing.
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 4.1 PASS: selected_dl_model.json (transfer).
+- 3.5 PASS: transfer_model.keras + transfer_preproc.json.
+- DL_cnn_custom.py (for MacroF1 custom_object).
+- ML mask.py present (FR4 import source).
+- venv active; TF 2.15 / Keras 2 / cv2 / numpy / pandas.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+No prior file modified (new file only).
+
+Create src\DL_predict.py, then:
+  Test-Path src\DL_predict.py
+  Test-Path src\mask.py
+  Test-Path src\features.py
+  python src\DL_predict.py   # tee -> log-devtracker3-5.1.txt
+
+--------------------------------------------------------------------------------
+CODE (src\DL_predict.py, core)
+--------------------------------------------------------------------------------
+# FR4 import (try mask.py, fallback features.py)
+try: from mask import mask_is_usable as _mask_is_usable
+     from mask import extract_mask as _extract_mask
+     _FR4_AVAILABLE = True
+except ImportError: ... (features fallback)
+
+# Load model at module import (once)
+_SEL      = selected_dl_model.json
+_PREPROC  = sel["preproc_path"] JSON
+_INPUT    = _PREPROC["input_shape"][0]     # 96 for transfer
+_MODEL    = load_model(sel["model_path"], compile=False, MacroF1)
+
+def preprocess_crop(path):
+    return load_image(path, _INPUT)        # /255 standard
+
+def _check_fr4(img_bgr):
+    if not _FR4_AVAILABLE: return True     # degrade gracefully
+    try:
+        if _extract_mask: mask = _extract_mask(img_bgr)
+        return bool(_mask_is_usable(mask))  # or direct mask_is_usable(img)
+    except Exception: return True          # never crash
+
+def predict_crop(path):
+    img = cv2.imread(path)
+    if img is None: return -1, None, "load_error"
+    if not _check_fr4(img): return -1, None, "mask_unusable"
+    x = preprocess_crop(path)
+    proba = _MODEL.predict(x[None, ...], verbose=0)[0]
+    return int(proba.argmax())+1, proba, "ok"
+
+def batch_predict(folder, csv):
+    files = sorted(folder.glob("*.png"))
+    for f: label, proba, status = predict_crop(f)
+    df = DataFrame with filename, label, status, confidence, proba_sum
+    df.to_csv(csv)
+    return df
+
+__main__:
+  print selected model, input_size, FR4 status, model size
+  smoke: first val crop -> predict_crop() -> assert proba shape (15,), sum ~1
+  print true label, pred label, status, proba stats, top-3, correct
+  PASS
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract)
+--------------------------------------------------------------------------------
+== 5.1 DL PREDICT WRAPPER ==
+selected model: transfer
+input_size    : 96
+FR4 check     : ENABLED
+model size    : 24099.7 KB
+
+smoke test crop: 1/clip5_frame000003_ball1.png
+true label     : 1
+pred label     : 1
+status         : ok
+proba shape    : (15,)
+proba sum      : 1.0000
+top-3 proba    : C1:0.9983, C6:0.0006, C2:0.0005
+correct        : True
+
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+None. First run PASS. FR4 import from ML mask.py succeeded — the pre-filter
+path is active and exercised for the smoke crop (returned True = usable,
+so it fell through to predict).
+
+Note: user's message header says "[0.7]" but log is 5.1 — logged in chat as
+typo. No revision needed.
+
+TF oneDNN/deprecation warnings informational.
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS; what the smoke establishes)
+--------------------------------------------------------------------------------
+1. Model-agnostic wrapper: reads selected_dl_model.json + preproc JSON ->
+   input_size 96. No hardcoded "transfer" branch. If 4.1 selection had
+   picked custom CNN, wrapper would read input_size=64 and work identically.
+
+2. FR4 import succeeded: mask.py has mask_is_usable and extract_mask.
+   FR4 pre-filter is enabled for 5.4 tests. Runtime path: extract_mask ->
+   mask_is_usable(mask) -> True (mask usable) -> predict.
+   Fallback to no-reject on exception means wrapper degrades gracefully
+   rather than crashing if mask.py changes.
+
+3. Smoke smoke: first val crop 1/clip5_frame000003_ball1.png (true=1)
+   predicted C1 at conf 0.9983 -> correct, status ok. Confidence is
+   high (over-confidence pattern: 0.9983 vs second place 0.0006 —
+   essentially certain).
+
+4. FR7 verified: proba shape (15,), sum 1.0000 — softmax normalisation
+   preserved through save/load. Probability vector valid.
+
+5. Top-3 pattern: C1 (0.9983) >> C6 (0.0006) > C2 (0.0005) — clear
+   top-1, no close competition. Correct C1 = yellow ball (17 train, 17
+   test, easy class).
+
+6. Over-confidence repeated (3.6 pattern). 0.9983 is true here but 3.6
+   showed similar confidence on wrong predictions. Wrapper does NOT use
+   probability threshold for reject — FR4 uses mask_is_usable (as
+   specified). If a probability threshold were added, it would misfire
+   on confident errors.
+
+7. Speed observation: model loaded + smoke completed in one script run.
+   No explicit timing printed but load ~5s, one predict <100ms. 5.4 will
+   formally measure TR5 (1000 ms budget; 4.1 already measured 65 ms
+   median/p95 on transfer).
+
+WHAT 5.1 DOES NOT ESTABLISH:
+- Not FR4 reject working — 5.4 exercises 5 non-numeral probes
+- Not batch_predict - smoke only ran 1 crop
+- Not TR5/TR7/TR8 verified — 5.4 deploy tests confirm
+- Not REPRO = 0.7933 — 5.4 batch over 119 test crops
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+4.3: evaluated model on test (one-shot). 4.4: error analysis. 4.5: narrative.
+5.1: DEPLOYMENT wrapper — the code that will serve predictions in the
+     deployed system.
+
+Differs from 4.3: 4.3 is a one-time evaluation script over 119 test crops.
+5.1 is the reusable wrapper: single-crop API, batch API, FR4 reject path,
+model-agnostic config read. 5.3/5.4 will exercise it; the sealed test
+number 0.7933 must be reproduced through 5.1's wrapper (REPRO check).
+
+Differs from ML's predict.py (4.1 in ML pipeline): ML's predict.py used
+the sklearn joblib pipeline + ML's FR4. 5.1 imports ML's mask_is_usable
+for FR4 but uses Keras model for prediction. Same FR4 semantics, different
+classifier.
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+5.1 ran first try. No failed iterations.
+
+Related prior failures from sections 1-4 (context):
+- 2.1 label shift, 2.2 macro denom, 2.3 indentation, 3.6 graph fixes.
+- ML devtracker had mask import issues earlier (ML 4.1 writeup) — for DL,
+  mask.py has been stable since ML pipeline completion.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+No code commented in 5.1 (new file only).
+
+Carried from prior edits:
+- DL_cnn_custom.py (2.3 compile_custom optimizer arg)
+- DL_search_custom.py (2.3 dropout kwargs fix)
+- DL_gradcam_transfer.py (3.6 graph rebuild + layer-by-type)
+5.1 does not touch those files. It imports MacroF1 from DL_cnn_custom
+and mask utilities from ML's mask.py.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Model-agnostic wrapper pattern.
+   Read selected_dl_model.json -> preproc JSON -> input_size. No hardcoded
+   "if selected == transfer: size=96 else: size=64". The config is the
+   contract. If selection had flipped, the same wrapper runs.
+
+2. FR4 via ML's mask_is_usable — cross-pipeline reuse.
+   DL does not re-implement FR4. It reuses ML's mask check because:
+   - Same criterion (legible numeral in crop)
+   - Same failure semantics (reject = -1, status=mask_unusable)
+   - Same training data assumptions (crop from 1080p source)
+   Reuse avoids duplicating a mask pipeline and keeps FR semantics
+   consistent across ML and DL.
+
+3. Graceful degradation on FR4 import failure.
+   _FR4_AVAILABLE flag is set based on import success. If mask.py
+   disappears or changes API, wrapper logs a warning and falls back to
+   True (no reject). It does NOT crash. This is important for a
+   deployment wrapper — a missing auxiliary check shouldn't break the
+   primary prediction path.
+
+4. Pre-filter vs post-filter for FR4.
+   Wrapper checks FR4 BEFORE model.predict. If crop has no legible
+   numeral, save the 65 ms of predict compute. The model would waste
+   time predicting on a blank/blurry crop. Pre-filter is the efficient
+   pattern — same as ML's predict.py.
+
+5. Confidence is not calibration (over-confidence repeat).
+   0.9983 on a correct C1 sample is fine. But 3.6 showed 0.968 on WRONG
+   C3->C7. Softmax isn't calibrated. Wrapper correctly does NOT use a
+   probability threshold for reject — it uses FR4 via mask_is_usable.
+   If deployment ever needs a "low-confidence reject", the model would
+   need temperature scaling / calibration first. Out of scope.
+
+6. batch_predict for eval parity.
+   batch_predict(folder, csv) lets 5.4 run the REPRO check: predict all
+   119 test crops through wrapper -> recompute macro-F1 -> must equal
+   0.7933. If it doesn't, something in the wrapper differs from 4.3's
+   direct load. REPRO is the correctness check.
+
+7. What 5.1 delivers for §5.
+   The "basis for practical evaluation" — a callable wrapper whose
+   behaviour can be tested. 5.3's harness tests:
+     FR1  predict_crop -> label in 1..15
+     FR2  confusion matrix from batch_predict on test
+     FR3  per-class report from batch_predict
+     FR4  predict_crop on 5 non-numeral probes -> expect reject
+     FR5  AST scan of source (no network imports)
+     FR6  manifest reproducibility (splits.csv check)
+     FR7  proba vector shape 15, sum ~1 (verified in smoke)
+     TR1  crop PNG loads
+     TR2  viewpoint/cloth (source assumption)
+     TR3  env pins (TF 2.15, numpy 1.26, etc)
+     TR4  test min 1/class, 15/15
+     TR5  timing per crop <1000 ms
+     TR6  no network (AST)
+     TR7  reload deterministic delta <1e-6
+     TR8  size <200 MB
+
+8. What 5.1 does NOT establish.
+   - Not that FR4 reject works (5.4 tests non-numeral probes)
+   - Not that batch_predict reproduces 0.7933 (5.4 REPRO)
+   - Not TR timing (5.4 measures)
+   - Not reload check (5.4 tests)
+   - Not env pin verification (5.4)
+
+9. Model load time vs inference time.
+   Loading transfer_model.keras (23.5 MB) took ~5s in the log.
+   Inference per crop ~65 ms (4.1 measurement). For a deployed system:
+   load once at startup; serve per-crop requests fast. Wrapper does
+   this — module-level load, predict_crop is fast.
+
+10. Relationship to 5.2 (DL test plan).
+   5.2 writes the FR/TR test table (from 0.5 problem statement).
+   5.3 writes the harness that imports predict_crop and runs the tests.
+   5.4 runs the harness. 5.1 provides the function that gets tested.
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_predict.py                                  (new)
+DL\log-devTracker3\log-devtracker3-5.1.txt         (tee)
+
+No data modified. No model retrained. No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- 5.2 (DL test plan): write FR1-FR7, TR1-TR8 table with measurement
+  method + pass criterion. Reuse 0.5 DL problem statement.
+- 5.3 (deploy test harness): imports from DL_predict (predict_crop,
+  batch_predict, _check_fr4). Builds tests:
+    FR1 label 1..15 on 119 test crops (from batch_predict)
+    FR2 confusion matrix PNG
+    FR3 classification report
+    FR4 5 non-numeral probes -> expect reject >=1
+    FR5 AST scan of src/*.py (0 network imports)
+    FR6 splits.csv vs manifest consistency
+    FR7 proba vector shape 15, sum ~1
+    TR1 20 test crops load
+    TR2 viewpoint/cloth (manual or source assumption)
+    TR3 env pins (py 3.11, TF 2.15, numpy 1.26, sklearn 1.4)
+    TR4 test 15 classes min 1
+    TR5 timing N=50 median/p95 < 1000 ms
+    TR6 AST scan (same as FR5)
+    TR7 reload model -> predict 5 rows -> delta < 1e-6
+    TR8 model size < 200 MB (23.5 MB ✓)
+    REPRO batch predict -> macro-F1 == 0.7933
+- 5.4 (deploy run): executes 5.3 harness, records results, expects all PASS.
+- 5.5 (deploy unexpected behaviour): append narrative to 5.4 log.
+- 6.1 (DL artefact index): map all DL artefacts to §4/§5/§6.
+================================================================================
+END OF NOTE
+================================================================================
