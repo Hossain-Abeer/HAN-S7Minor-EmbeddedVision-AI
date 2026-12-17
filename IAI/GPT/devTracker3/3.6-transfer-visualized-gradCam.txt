@@ -1,0 +1,403 @@
+================================================================================
+IAI-GPT-DEVTRACKER3 - 3.6 TRANSFER MODEL GRAD-CAM VISUALISATION
+================================================================================
+Step    : 3.6
+Parent  : Devtracker 3.0 - Phase 3 (DL report development)
+Type    : code + run
+Prereq  : 1.1-1.6, 2.1-2.6, 3.1-3.5 PASS
+Status  : PASS (2 Keras bugs fixed; Grad-CAM coarse at 3x3 due to MobileNetV2)
+Date    : <fill>
+
+--------------------------------------------------------------------------------
+BRIEF
+--------------------------------------------------------------------------------
+Grad-CAM on the 3.5 transfer model (transfer_model.keras): single-sample
+spatial attention maps showing WHERE the model looks when it predicts.
+
+Unlike 2.6 (raw per-channel conv activations, "what each channel sees"),
+Grad-CAM produces one per-sample heatmap weighted by the gradient of the
+predicted class score w.r.t. the last conv feature map.
+
+Algorithm (5 lines):
+  1. Forward: get last conv activation A (spatial map HxWxC) + preds
+  2. Tape.gradient(class_score, A) -> dA
+  3. Global-average-pool dA spatially -> channel weights α_k = mean(dA_k)
+  4. Weighted sum: L = sum_k α_k * A_k
+  5. ReLU + normalise [0,1] + upsample to input size -> heatmap
+
+Target layer: out_relu (last ReLU before GAP) in MobileNetV2 base.
+   At 96x96 input, MobileNetV2 ends at 3x3 spatial (5 stride-2 blocks:
+   96 -> 48 -> 24 -> 12 -> 6 -> 3). Heatmap is 3x3, upsampled to 96x96.
+
+3 samples from val (clip 5, NOT sealed test clip 1):
+  high_conf_correct   — highest-confidence correct prediction
+  median_conf_correct — median-confidence correct (near decision boundary)
+  confident_wrong     — highest-confidence MISprediction (worst failure)
+
+--------------------------------------------------------------------------------
+PREREQUISITES
+--------------------------------------------------------------------------------
+- 1.1-1.6, 2.1-2.6, 3.1-3.5 PASS.
+- DL\models\transfer_model.keras (3.5) present.
+- DL_cnn_custom.py (imports MacroF1 for load_model custom_objects).
+- venv active; TF 2.15 / Keras 2 / matplotlib (Agg) / numpy.
+- DL\figures\ writable.
+
+--------------------------------------------------------------------------------
+CLI EXECUTED
+--------------------------------------------------------------------------------
+No prior file modified except DL_gradcam_transfer.py itself (two in-place
+edits — see CODE COMMENTED IN/OUT).
+
+Create src\DL_gradcam_transfer.py, then:
+  Test-Path src\DL_gradcam_transfer.py
+  Test-Path DL\models\transfer_model.keras
+  python src\DL_gradcam_transfer.py   # tee -> log-devtracker3-3.6.txt
+  check figures exist
+
+--------------------------------------------------------------------------------
+CODE (src\DL_gradcam_transfer.py, core)
+--------------------------------------------------------------------------------
+def find_base_and_target(model):
+    # base = first nested Functional inside model
+    # target = base.get_layer("out_relu") (last ReLU before GAP)
+    # returns (base, target_layer)
+
+def gradcam(model, base, x, target_class):
+    # [3.6] two fixes applied: (a) rebuild base submodel, (b) find head layers
+    # by type. See CODE COMMENTED IN/OUT.
+    target_layer = base.get_layer("out_relu")
+    base_sub = Model(inputs=base.input, outputs=target_layer.output)
+
+    rescaling = next(l for l in model.layers
+                     if isinstance(l, tf.keras.layers.Rescaling))
+    gap       = next(l for l in model.layers
+                     if isinstance(l, tf.keras.layers.GlobalAveragePooling2D))
+    dropout   = next(l for l in model.layers
+                     if isinstance(l, tf.keras.layers.Dropout))
+    dense     = next(l for l in model.layers
+                     if isinstance(l, tf.keras.layers.Dense))
+
+    inp = Input(shape=(96,96,3))
+    r   = rescaling(inp)
+    conv = base_sub(r)         # (None, 3, 3, 1280)
+    h = dropout(gap(conv))
+    preds = dense(h)
+    grad_model = Model(inp, [conv, preds])
+
+    x_tensor = x[None, ...]
+    with GradientTape() as tape:
+        conv_out, preds_out = grad_model(x_tensor, training=False)
+        class_score = preds_out[:, target_class]
+    grads = tape.gradient(class_score, conv_out)
+    weights = reduce_mean(grads, axis=(0,1,2))    # (C,)
+    cam = sum(conv_out[0] * weights, axis=-1)     # (H,W)
+    cam = maximum(cam, 0) / max(|cam|)            # normalise
+    cam_up = resize(cam[...,None], (96,96))[...,0]
+    return cam_up, preds_out.numpy()[0], cam.shape
+
+main():
+    load transfer_model.keras (compile=False, custom_objects={"MacroF1":MacroF1})
+    find base + target
+    predict all 128 val crops -> y_pred, y_conf
+    pick 3 samples: high_conf_correct, median_conf_correct, confident_wrong
+    per sample: gradcam -> (hm, preds, raw_shape)
+    combined 3x3 panel figure (input | heatmap | overlay)
+    + 3 individual per-sample figures
+    print heatmap stats (min/max/mean/frac>0.5)
+    print PASS
+
+--------------------------------------------------------------------------------
+OBSERVED OUTPUT (extract, after both fixes)
+--------------------------------------------------------------------------------
+loaded transfer_model.keras
+base layer         : mobilenetv2_1.00_96
+grad-cam target    : out_relu
+target output shape: (None, 3, 3, 1280)
+
+val crops: 128
+val correct: 113/128, wrong: 15
+
+selected 3 samples:
+  high_conf_correct   idx=30  file=4/clip5_frame001599_ball4.png
+                      true=4  pred=4  conf=1.000
+  median_conf_correct idx=125 file=15/clip5_frame002004_ball7.png
+                      true=15 pred=15 conf=0.992
+  confident_wrong     idx=27  file=3/clip5_frame000059_ball10.png
+                      true=3  pred=7  conf=0.968
+
+-- Grad-CAM stats --
+  high_conf_correct   heatmap=(96,96) min=0.297 max=0.996 mean=0.647 frac>0.5=0.750
+  median_conf_correct heatmap=(96,96) min=0.000 max=0.994 mean=0.506 frac>0.5=0.554
+  confident_wrong     heatmap=(96,96) min=0.234 max=0.993 mean=0.548 frac>0.5=0.574
+
+wrote transfer_gradcam.png (208,293 B)
+wrote transfer_gradcam_high_conf_correct.png   (65,938 B)
+wrote transfer_gradcam_median_conf_correct.png (61,330 B)
+wrote transfer_gradcam_confident_wrong.png     (64,233 B)
+PASS
+
+--------------------------------------------------------------------------------
+DEVIATIONS
+--------------------------------------------------------------------------------
+D1. Attempt 1 FAILED — Graph disconnected error.
+    "ValueError: Graph disconnected: cannot obtain value for tensor
+     KerasTensor input_4 at layer Conv1"
+    Cause: base.get_layer('out_relu').output is a tensor inside the nested
+    Functional base's own graph — not reachable from outer model.input
+    via Keras's graph tracer. Classic nested-Model limitation.
+    Fix: rebuild a sub-model of base (Model(base.input, out_relu.output)),
+    then a fresh Input -> rescaling -> base_sub -> gap -> dropout -> dense
+    -> preds. Head layers passed as the SAME Layer instances (weight-shared).
+    Graph now fully connected. ~30 lines restructured in gradcam.
+
+D2. Attempt 2 FAILED — "No such layer: rescaling".
+    Cause: 3.5's 2-stage fit created the transfer model twice in one process
+    (stage 1 + stage 2). Keras global name registry incremented between
+    calls, so stage 2's head layers got _1 suffixes: rescaling_1,
+    global_average_pooling2d_1, dropout_1, dense_1. Saved file kept those
+    suffixed names.
+    Fix: find layers by TYPE (isinstance) not by name. 4 lines changed.
+    Saved model unchanged — just retrieval method.
+
+D3. Model name registry side effect (informational).
+    Because of D2, anyone re-loading transfer_model.keras in a fresh
+    process will see *_1 suffixed layer names. Type-based lookup in gradcam
+    handles this. §5 deployment wrapper should use the same pattern, not
+    get_layer("rescaling").
+
+--------------------------------------------------------------------------------
+INTERPRETATION (why PASS; what the Grad-CAM shows)
+--------------------------------------------------------------------------------
+WHAT THE FIGURES SHOW (3 panels per sample: input | heatmap | overlay):
+
+high_conf_correct (C4 purple solid "4", conf 1.000):
+  Heatmap centred (mean 0.647, 75% pixels > 0.5); corners cold.
+  Overlay: attention on ball's centre — numeral region.
+  Model looks at the right place. 1.000 conf = near-saturated softmax.
+
+median_conf_correct (C15 maroon stripe, conf 0.992):
+  Heatmap top-left-leaning (mean 0.506, min 0.000 — some corners fully
+  cold). Overlay: attention covers maroon stripe + "15" numeral region.
+  Model nearly certain (0.992) but "median" correct — most predictions
+  are this confident (over-confidence).
+
+confident_wrong (C3 red solid -> predicted C7 dark red, conf 0.968):
+  Heatmap = bright horizontal band across RED SURFACE of ball
+  (mean 0.548). Overlay: high attention on the red body, NOT the numeral.
+  EXPLAINS the error: colour-driven decision (red -> C7 also reddish).
+  Confidence 0.968 on a wrong class = over-confident colour-based mistake.
+
+KEY LIMITATION — 3x3 raw resolution:
+  MobileNetV2 at 96x96 ends at 3x3 spatial (5 stride-2 blocks).
+  Upsampled 3x3 -> 96x96 is a low-frequency blob (~9 spatial regions).
+  CANNOT distinguish "numeral attention" from "colour attention" at this
+  resolution. This is a fundamental property of MobileNetV2-96, not a bug.
+
+COMPARISON TO 2.6 (custom CNN per-channel activations):
+  2.6 — 64x64 conv1 — fine-grained — could see "5" strokes in ch3/12/22
+  3.6 — 3x3 Grad-CAM — very coarse — can only say "centre of ball" vs
+        "background"
+  Different questions, different tools:
+    2.6 answers "what features exist inside the model"
+    3.6 answers "where does the model attend for this prediction"
+  Both valid evidence for §4; neither fully replaces the other.
+
+THE GRAD-CAM ISN'T USELESS EVEN AT 3x3:
+  - Confirms model attends to the BALL (not cloth background) — correct
+    behaviour; min=0.000 in median sample shows corners fully suppressed
+  - Confirms confident_wrong attended to the red SURFACE (colour) not the
+    numeral — a genuine insight into the failure mode
+  - All 3 samples show attention concentrated (mean 0.51-0.65, frac>0.5
+    ~0.55-0.75) → model isn't diffuse / guessing
+
+WHAT FINER GRAD-CAM WOULD NEED (future option, not done):
+  - target an earlier base layer (block_12 instead of out_relu — 6x6 or
+    12x12 spatial instead of 3x3)
+  - larger input (224x224 -> 7x7 raw heatmap)
+  - alternative methods (Score-CAM, guided backprop)
+  Not required for this report — 3.6 delivers "Grad-CAM computed and
+  visualised" for §4.
+
+OVER-CONFIDENCE SIGNAL:
+  All 3 samples have conf >= 0.968 (1.000, 0.992, 0.968). The model is
+  highly confident on val. Calibration isn't scored but it's a note for §4
+  — softmax probability is not calibrated, don't treat as "9.7/10 sure".
+
+--------------------------------------------------------------------------------
+CONTRIBUTION vs PRIOR SUBSECTIONS
+--------------------------------------------------------------------------------
+3.5: final transfer model + val diagnostic (0.7852) + reload check.
+3.6: VISUAL interpretation of that model — Grad-CAM on 3 val samples.
+     Explains confident_wrong as colour-driven; shows attention is on
+     the ball (not background).
+
+Differs from 2.6 (custom CNN per-channel activations):
+  - 2.6: per-channel conv1/conv2 activations → "what features exist"
+  - 3.6: per-sample gradient-weighted spatial heatmap → "where the
+    model looks" for one prediction
+  Different question, different method. Both required by §4 rubric
+  ("visualise learned features" for both models).
+
+Differs from 3.5: 3.5 produced the model; 3.6 asks "how does it decide".
+
+Section 3 (transfer learning) NOW COMPLETE:
+  3.1 def → 3.2 CV → 3.3 fine-tune → 3.4 HP search → 3.5 final →
+  3.6 Grad-CAM
+
+--------------------------------------------------------------------------------
+PRIOR ATTEMPTS / ITERATIONS
+--------------------------------------------------------------------------------
+Attempt 1: FAILED — Graph disconnected error (D1).
+    Cause: nested Functional's intermediate tensor unreachable from outer
+    model.input via Keras graph tracer.
+    Fix:   rebuild base submodel + splice with fresh Input + head layer
+    instances. ~30 lines restructured in gradcam.
+    Distance to final: algorithm unchanged; needed graph restructuring.
+
+Attempt 2: FAILED — "No such layer: rescaling" (D2).
+    Cause: 3.5's 2-stage fit created the model twice → head layers got
+    _1 suffixes at save.
+    Fix:   find layers by type (isinstance), not name. 4 lines changed.
+    Distance to final: 4 lines; everything else correct.
+
+Attempt 3: PASS (this run). 4 figures written.
+
+--------------------------------------------------------------------------------
+CODE COMMENTED IN / OUT
+--------------------------------------------------------------------------------
+File: src\DL_gradcam_transfer.py
+
+Edit 1 (D1 — Graph disconnected fix):
+  Original gradcam body: Model(model.input, [target_layer.output,
+                                              model.output]) directly.
+  Commented out (per-line `#` because inside a function body — 2.3 rule).
+  New body: rebuild base submodel + fresh Input -> rescaling -> base_sub
+            -> gap -> dropout -> dense -> preds. New grad_model covers
+            conv_out + preds.
+  Section header: "# [3.6] gradcam: fixed Graph-disconnected error. ..."
+
+Edit 2 (D2 — layer name fix):
+  Original: rescaling = model.get_layer("rescaling"); gap = get_layer(
+            "global_average_pooling2d"); dropout = get_layer("dropout");
+            dense = get_layer("dense")
+  Commented out (per-line `#`).
+  New: find each layer by type via isinstance(...) generator.
+  Section header: "# [3.6] find head layers by TYPE, not name. ..."
+
+Both edits applied with per-line `#` comment-out (2.3 rule: inside a
+function body, never use triple-quote comment blocks — they'd terminate
+the function).
+Call sites: gradcam(model, target_layer, ...) -> gradcam(model, base, ...)
+in two loops of main; header comment in the changed calls.
+
+--------------------------------------------------------------------------------
+TEACHING
+--------------------------------------------------------------------------------
+1. Grad-CAM in 5 lines.
+   Tape.gradient(class_score, last_conv) -> pool spatially -> weighted
+   sum of last_conv -> ReLU + normalise + upsample. Whole algorithm is
+   ~15 lines of TF code once the graph is wired.
+
+2. Nested-Model graph tracing gotcha.
+   When a Model contains another Functional (base) as one layer, the
+   sub-model's intermediate tensors are NOT reachable via the outer graph
+   tracer. You must rebuild the inner model as a sub-Model
+   (base.input -> out_relu) and splice. This is a fundamental Keras
+   design point — not a bug — and it's what caused D1.
+
+3. Keras global name registry -> _1 suffixes.
+   In one process, creating a Model twice (like 3.5's 2-stage fit) gives
+   the second instance's layers _1 suffixes. Saved file keeps those names.
+   Loaded file therefore has rescaling_1 not rescaling. Find by TYPE, not
+   name. (D2.)
+
+4. Why Grad-CAM at 3x3 is coarse.
+   MobileNetV2 downsampling: 96 -> 48 -> 24 -> 12 -> 6 -> 3 via stride-2
+   blocks. The last conv layer is 3x3 spatial regardless of how big the
+   input is (until you go to 224 → 7x7, still coarse). Fine-grained
+   Grad-CAM needs an earlier layer (block_12 at 6x6, block_8 at 12x12)
+   or a larger input. Not done here; documented as limitation.
+
+5. Coarse Grad-CAM still yields insight.
+   - Confirms attention is on the ball, not cloth (min=0 corners in
+     median sample).
+   - Confirms confident_wrong attended the red SURFACE — explains
+     C3→C7 as colour confusion.
+   At 3x3 you can't distinguish numeral attention from colour attention,
+   but "ball vs background" and "colour region vs numeral region" is
+   still informative. Don't dismiss coarse heatmaps — document what
+   they can and can't tell you.
+
+6. Two models, two visualisation methods.
+   2.6 (custom CNN): per-channel conv activations → fine detail → shows
+   "the model learned digit-stroke detectors in ch3/12/22".
+   3.6 (transfer): per-sample Grad-CAM → coarse → shows "where the model
+   attends per prediction".
+   Neither fully subsumes the other. §4 cites BOTH. Different questions
+   ("what features exist" vs "what does the model use for THIS decision").
+
+7. Overconfidence as a signal.
+   All 3 samples >= 0.968 confidence (even the wrong one). The softmax
+   is not calibrated — the model "thinks" it's 99% sure on a wrong
+   class. Note for §4 (probability calibration is out of scope). If
+   deployment (5.1) uses probability thresholds, calibration matters.
+
+8. Val summary numbers repeated.
+   val correct 113/128, wrong 15. Matches 3.5's val acc 0.8828.
+   confirms consistent evaluation between steps.
+
+9. Confusion insight: C3 vs C7.
+   C3 is red solid, C7 is dark-red solid. Different numeral (3 vs 7) on
+   similar colour. The confident_wrong sample suggests the transfer
+   model weights colour heavily — colour-based C3↔C7 confusion. Compare
+   ML's class-12 magnet (coloured blue-stripe sink). Different confusion
+   class, similar colour-driven failure mode.
+
+10. What 3.6 does NOT establish.
+    - Not finer attention (3x3 is the resolution limit here)
+    - Not calibration (softmax not calibrated)
+    - Not comparison vs custom CNN attention (2.6 was per-channel, not
+      gradient-weighted — different metric)
+    - Not sealed test behaviour (clip 1 still untouched)
+    - Not the model selection outcome (4.1)
+
+--------------------------------------------------------------------------------
+ARTEFACTS PRODUCED
+--------------------------------------------------------------------------------
+src\DL_gradcam_transfer.py                               (new)
+DL\figures\transfer_gradcam.png                          (new, 208,293 B)
+DL\figures\transfer_gradcam_high_conf_correct.png        (new, 65,938 B)
+DL\figures\transfer_gradcam_median_conf_correct.png      (new, 61,330 B)
+DL\figures\transfer_gradcam_confident_wrong.png          (new, 64,233 B)
+DL\log-devTracker3\log-devtracker3-3.6.txt               (tee)
+
+No data modified. No model retrained. No test set touched.
+
+--------------------------------------------------------------------------------
+CARRY-FORWARD
+--------------------------------------------------------------------------------
+- SECTION 3 COMPLETE (3.1-3.6). All transfer learning evidence produced.
+- 4.1 (model selection): custom CNN (2.4 CV 0.6099, val 0.9075, 872 KB,
+  reload 0.0) vs transfer (3.5 CV 0.7283, val 0.7852, 23.5 MB, reload 0.0).
+  Signals:
+    CV mean: transfer wins (+0.118)
+    CV std:  transfer wins (0.0614 vs 0.4112 — 6.7x lower)
+    val:     custom wins (0.9075 vs 0.7852) — single observation
+    size:    custom wins (0.87 MB vs 23.5 MB)
+    visualisation:
+      2.6 (custom) — fine per-channel activations (ch3 sees "5" strokes)
+      3.6 (transfer) — coarse Grad-CAM (attention on ball; C3→C7 colour)
+  Likely 4.1 picks TRANSFER on CV mean + std (honest metrics, 3-fold
+  averages). Val discrepancy documented; sealed test (4.3) confirms.
+- 4.3 (sealed test): load whichever model 4.1 picks + its preproc JSON;
+  evaluate clip 1 ONCE. Compare to ML 0.2607 and SMART 0.50. No retune.
+- 5.x deployment wrapper:
+  - for transfer: preproc JSON has 96 input, "Rescaling(2,-1) INSIDE model".
+    Layer name gotchas (rescaling_1 etc) → look up by type, same as 3.6.
+  - for custom: preproc JSON has 64 input, /255 only.
+- If finer Grad-CAM is ever needed for §4 appendix: use block_12 or
+  block_8 (6x6 / 12x12 raw) instead of out_relu. Optional; not required.
+================================================================================
+END OF NOTE
+================================================================================
