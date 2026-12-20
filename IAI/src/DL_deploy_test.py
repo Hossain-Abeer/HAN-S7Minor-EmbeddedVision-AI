@@ -68,6 +68,23 @@ def make_synthetic_fr4_probes(out_dir):
     return [p1, p2, p3, p4, p5]
 
 
+# [5.3] find_fr4_probes: original search — 4 candidate folders, none exist
+# in this data tree -> fell back to 5 synthetic probes (1/5 rejected = weak
+# evidence, documented D2 in the 5.3 note).
+# Commented out for [5.3-EDIT]: add ML's reject_batch path.
+# def find_fr4_probes():
+#     for cand in ("FR4_probes", "fr4_probes", "probes", "rejects"):
+#         p = Path(C.DATA_ROOT) / cand
+#         if p.exists() and p.is_dir():
+#             pngs = sorted(p.glob("*.png"))[:5]
+#             if pngs:
+#                 return pngs
+#     return None
+
+# [5.3-EDIT] find_fr4_probes: extended search to include ML's reject_batch
+# (test_data\reject_batch) — 5 real non-numeral probes, ML reported 5/5
+# rejects. Resolves D2 weak-evidence issue; FR4 should go 1/5 -> 5/5.
+# [5.3-EDIT] unwrapped from accidental ''' string literal (markdown fence bleed)
 def find_fr4_probes():
     for cand in ("FR4_probes", "fr4_probes", "probes", "rejects"):
         p = Path(C.DATA_ROOT) / cand

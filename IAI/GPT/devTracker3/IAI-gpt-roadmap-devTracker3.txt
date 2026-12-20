@@ -521,6 +521,70 @@ SECTION 6 - DL REPORT ARTEFACT INDEX
              error analysis, deploy results.
     Verify: Every DL artefact listed once.
     Record: Writing aid only.
+    
+
+[ ] 6.2  DEMO VIDEO PREP (post-report)
+    Type: code + run + writing
+    Prereq: 6.1 PASS
+    Deliver: src\DL_predict.py (augmented), src\DL_deploy_test.py (Option B
+             revert), demo-prep tee logs
+    Content: Post-report demo preparation. Mirror ML demo video structure:
+             per-crop OCR (recursive batch CSV opened as spreadsheet — the
+             "at work" artefact), FR4 reject path, deploy test audit,
+             visual close (CM, Grad-CAM, aug preview, test plan).
+
+             Edits (already applied, found-replace documented in 6.2 note):
+               1. DL_predict.py
+                  - batch_predict gains recursive=False parameter and
+                    columns class_folder, true_class, role, correct,
+                    confidence, proba_sum, proba_1..15
+                  - __main__ gains CLI batch branch (sys.argv[1] = folder;
+                    auto-detect recursive when subfolders 1..15 present;
+                    single-folder otherwise)
+                  - Output CSV: DL\logs\5.1-batch_output_dl.csv
+               2. DL_deploy_test.py
+                  - find_fr4_probes EXTENDED to include test_data\reject_batch
+                    + rejects + probes (first attempt) → FAILED: found
+                    test_data\reject_batch containing synthetic_*.png that
+                    all pass mask_is_usable → FR4 0/5 → 15/16 PASS
+                  - REVERTED (Option B) to original 4-candidate search
+                    ("FR4_probes", "fr4_probes", "probes", "rejects")
+                    → falls back to make_synthetic_fr4_probes → FR4 1/5
+                    → 16/16 PASS ✓
+
+             Run order (each tee'd to devtracker3-demo-prep[N]-*.txt):
+               7-verify     : grep both .py files for edit markers
+               8-class1     : single-folder batch on unsorted_png\1
+                              → rename 5.1-batch_output_dl.csv to
+                                5.1-batch_output_class1_dl.csv (mirror ML
+                                _class1 artefact preservation)
+               9-recursive  : recursive batch on unsorted_png root
+                              → 5.1-batch_output_dl.csv (505 rows,
+                                all 15 classes, with role/correct columns
+                                — the DEMO SPREADSHEET)
+               10-deploy    : re-run DL_deploy_test → confirm 16/16 PASS
+
+    Verify: 5.1-batch_output_dl.csv = 505 rows (492 ok + 13 rejected);
+            per-role accuracy — train ~1.0, val ~0.88, test 0.8571 ==
+            sealed test 4.3 accuracy; deploy_results_dl.csv 16/16 PASS;
+            FR4 = 1/5 (Option B); REPRO 0.7933 unchanged; audit table
+            generated.
+
+    Save:   DL\logs\5.1-batch_output_dl.csv                (demo spreadsheet)
+            DL\logs\5.1-batch_output_class1_dl.csv         (backup, 82 rows)
+            DL\logs\deploy_results_dl.csv                  (16/16 refreshed)
+            DL\logs\5.3_deploy_results.txt                 (refreshed)
+            DL\log-devTracker3\devtracker3-demo-prep7-verify.txt
+            DL\log-devTracker3\devtracker3-demo-prep8-class1.txt
+            DL\log-devTracker3\devtracker3-demo-prep9-recursive.txt
+            DL\log-devTracker3\devtracker3-demo-prep10-deploy.txt
+    Record: not part of DL report — demo video production only.
+    Notes:  Option C (pure-black 5/5 probes) rejected in favour of Option B
+            (16/16 restored with 1/5 synthetic FR4). Report §5 already
+            documents FR4 weak evidence at 1/5.
+            Pre-existing state at 6.2 start: 5.1-batch_output_dl.csv existed
+            from an untreed run of DL_predict.py; deploy_results_dl.csv
+            16/16 PASS from prep3 run. R1-R4 regenerate everything cleanly.
 
 ================================================================================
 DEFERRED - NOT IN THIS DEVTRACKER

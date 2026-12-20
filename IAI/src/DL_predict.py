@@ -91,20 +91,69 @@ def predict_crop(path):
     return label, proba, "ok"
 
 
-def batch_predict(folder, out_csv):
-    """Predict all PNGs in folder, write CSV. Returns DataFrame."""
+# [5.1] batch_predict: original single-folder batch predictor.
+# Commented out for [DEMO-5.1] augmentation (recursive mode + richer columns).
+# def batch_predict(folder, out_csv):
+#     """Predict all PNGs in folder, write CSV. Returns DataFrame."""
+#     folder = Path(folder)
+#     files = sorted(folder.glob("*.png"))
+#     rows = []
+#     for f in files:
+#         label, proba, status = predict_crop(f)
+#         row = {
+#             "filename": f.name,
+#             "label": label,
+#             "status": status,
+#             "confidence": float(proba.max()) if proba is not None else None,
+#             "proba_sum": float(proba.sum()) if proba is not None else None,
+#         }
+#         rows.append(row)
+#     df = pd.DataFrame(rows)
+#     df.to_csv(out_csv, index=False)
+#     return df
+
+# [DEMO-5.1] batch_predict: recursive mode + class_folder / true_class /
+# role / correct / proba_1..15 columns for self-documenting demo CSV.
+# role is joined from DL_manifest.csv by filename so per-role accuracy
+# (train / val / test) can be shown in the demo.
+def _infer_true_class(p):
+    """Return int 1..15 if parent folder name is a class digit, else None."""
+    try:
+        v = int(Path(p).parent.name)
+        return v if 1 <= v <= 15 else None
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
+def batch_predict(folder, out_csv, recursive=False):
+    """Predict all PNGs under folder, write CSV. Returns DataFrame."""
     folder = Path(folder)
-    files = sorted(folder.glob("*.png"))
+    pattern = "**/*.png" if recursive else "*.png"
+    files = sorted(folder.glob(pattern))
+# [6.2-fix] role_lookup: manifest filename has class prefix ("1/clip1_...")
+# — key by basename so f.name (clip1_...) resolves.
+    m = load_manifest()
+    role_lookup = {Path(fn).name: role
+                   for fn, role in zip(m["filename"], m["role"])}
     rows = []
     for f in files:
         label, proba, status = predict_crop(f)
+        true_c = _infer_true_class(f)
         row = {
             "filename": f.name,
-            "label": label,
+            "class_folder": f.parent.name,
+            "true_class": true_c if true_c is not None else -1,
+            "role": role_lookup.get(f.name, "unknown"),
             "status": status,
+            "predicted_label": label if label is not None else -1,
+            "correct": (true_c == label)
+                       if (true_c is not None and label is not None) else None,
             "confidence": float(proba.max()) if proba is not None else None,
             "proba_sum": float(proba.sum()) if proba is not None else None,
         }
+        if proba is not None:
+            for i in range(proba.shape[0]):
+                row[f"proba_{i+1}"] = round(float(proba[i]), 6)
         rows.append(row)
     df = pd.DataFrame(rows)
     df.to_csv(out_csv, index=False)
@@ -118,6 +167,49 @@ if __name__ == "__main__":
     print(f"FR4 check     : {'ENABLED' if _FR4_AVAILABLE else 'DISABLED'}")
     print(f"model size    : "
           f"{Path(_SEL['model_path']).stat().st_size / 1024:.1f} KB")
+
+# [DEMO-5.1] batch CLI mode: pass a folder path as argv[1]. Auto-detects
+# recursive (all 15 class folders) vs single folder. Smoke-test block
+# below stays unchanged for no-arg runs.
+    if len(sys.argv) > 1:
+        target = Path(sys.argv[1])
+        if not target.exists():
+            print(f"ERROR: target not found: {target}")
+            sys.exit(1)
+        subdirs = {d.name for d in target.iterdir() if d.is_dir()} \
+                  if target.is_dir() else set()
+        recursive = all(str(i) in subdirs for i in range(1, 16))
+        mode = ("recursive (all 15 class folders)" if recursive
+                else "single folder")
+        print(f"\nmode    : {mode}")
+        print(f"target  : {target}")
+        out = Path(C.DL_LOGS_DIR) / "5.1-batch_output_dl.csv"
+        df = batch_predict(target, out, recursive=recursive)
+        n_ok = int((df["status"] == "ok").sum())
+        n_rej = len(df) - n_ok
+        print(f"processed: {len(df)} crops  |  ok: {n_ok}  |  rejected: {n_rej}")
+        if n_rej:
+            for s, c in df[df["status"] != "ok"]["status"].value_counts().items():
+                print(f"  reject[{s}] = {c}")
+        if recursive and "correct" in df.columns:
+            df_ok = df[df["status"] == "ok"].copy()
+            per_class = df_ok.groupby("class_folder").agg(
+                n=("filename", "count"),
+                correct=("correct", lambda s: s.eq(True).sum()),
+            )
+            per_class["acc"] = (per_class["correct"] / per_class["n"]).round(3)
+            print("\nper-class accuracy:")
+            print(per_class.to_string())
+            per_role = df_ok.groupby("role").agg(
+                n=("filename", "count"),
+                correct=("correct", lambda s: s.eq(True).sum()),
+            )
+            per_role["acc"] = (per_role["correct"] / per_role["n"]).round(4)
+            print("\nper-role accuracy:")
+            print(per_role.to_string())
+        print(f"wrote   : {out}")
+        print("\nPASS")
+        sys.exit(0)
 
     # Smoke: one val crop
     m = load_manifest()
