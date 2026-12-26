@@ -1630,8 +1630,16 @@ void EVDK_FinalAssignment(void)
         uint32_t num_blobs = labelTwoPass(binary, labeled, CONNECTED_EIGHT, 4096);
 
         // 5. Feature Extraction & Classification
-        char result_str[64] = "Unknown";
+        //devTacker-6.1
+        // char result_str[64] = "Unknown";
         
+        // [DEVTRACKER 6.2] Multi-blob declarations
+        char overlay[64] = "";
+        const char *seen[3] = {NULL, NULL, NULL};
+        int n_seen = 0;
+
+        // devTracker-6.1
+        /*
         // Find the LARGEST blob (to ignore noise)
         uint32_t largest_blob = 0;
         uint32_t max_area = 0;
@@ -1671,12 +1679,59 @@ void EVDK_FinalAssignment(void)
                 PRINTF("Detected: %s | C: %d | Area: %d\r\n", result_str, (int)(info.circularity * 100), info.area);
             }
         }
+        */
+
+
+                // [DEVTRACKER 6.2] Per-blob classification loop
+        for (uint32_t i = 1; i <= num_blobs; i++) {
+            blobinfo_t info;
+            area(labeled, &info, i);
+            if (info.area < 10) continue;
+
+            perimeter(labeled, &info, i);
+            circularity(labeled, &info, i);
+
+            const char *full = NULL;
+            const char *short_tok = NULL;
+            if (info.circularity > 0.95f) {
+                full = "Circle";   short_tok = "Cir";
+            } else if (info.circularity > 0.78f) {
+                full = "Square";   short_tok = "Sq";
+            } else if (info.circularity > 0.45f) {
+                full = "Triangle"; short_tok = "Tri";
+            } else {
+                continue; // unknown: silent serial + overlay
+            }
+
+            // Serial: one line per blob
+            PRINTF("Detected: %s | C: %d | Area: %d\r\n",
+                   full, (int)(info.circularity * 100), info.area);
+
+            // Dedupe for overlay (first appearance wins)
+            int already = 0;
+            for (int k = 0; k < n_seen; k++) {
+                if (strcmp(seen[k], full) == 0) { already = 1; break; }
+            }
+            if (!already && n_seen < 3) {
+                seen[n_seen++] = full;
+                if (overlay[0] != '\0') strcat(overlay, ", ");
+                strcat(overlay, short_tok);
+            }
+        }
+
+        if (overlay[0] == '\0') {
+            strcpy(overlay, "Unknown");
+        }
 
         // 6. Draw the result text directly onto the source image (no copy needed)
         textSetfont(Dialog_plain_12);
         textSetUint8Colors(0, 255); // Black background, white text
         textSetxy(10, 10);
-        textPutstring(src, result_str);
+        // devTracker-6.1
+        // textPutstring(src, result_str);
+        
+        //devTracker-6.2
+        textPutstring(src, overlay);
 
         // 7. Convert uint8_pixel_t image to bgr888_pixel_t image for USB
         convertUint8ToBgr888(src, usb);
